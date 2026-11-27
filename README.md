@@ -99,7 +99,7 @@ The app checks for a new OpenDash and a new version of itself each time you open
 
 ## Privacy
 
-The app talks only to your scooter and to GitHub (`api.github.com` and the release downloads). It sends nothing about you, your phone or your scooter, and has no analytics, crash reporting or account. Its log stays on the phone; it leaves only when you share it.
+The app talks to your scooter and to GitHub (`api.github.com` and the release downloads). When OpenDash's **Count this install** setting is on, it can send OpenDash's anonymous install-count message from the phone's connection after installing OpenDash. It sends the same limited scooter/version details OpenDash would send itself; it sends no VIN, serial, MAC address or other per-unit ID. Turn that setting off in OpenDash to stop the message. The companion has no account or crash reporting. Its log stays on the phone; it leaves only when you share it.
 
 ## Building from Source
 
@@ -124,7 +124,7 @@ A debug build can't update itself (it isn't signed with the release key) and can
 
 1. Set `version:` in `pubspec.yaml`, commit and push to `main`.
 2. Tag it: `git tag v0.1.0 && git push origin v0.1.0`, or run the Release workflow by hand on `main`.
-3. The [Release workflow](.github/workflows/release.yml) runs the tests, then [`scripts/release.sh`](scripts/release.sh) with the signing key from the `release` environment. The script refuses to build when the APK's certificate isn't `COMPANION_CERT_SHA256`. The workflow leaves a **draft** release with the APK and `companion-release.json`.
+3. The [Release workflow](.github/workflows/release.yml) runs the tests, then [`scripts/release.sh`](scripts/release.sh) with the signing key from the `release` environment. Set `USAGE_PING_URL` in that environment to the OpenDash usage endpoint to enable phone-side reporting; leave it unset to disable it. The script refuses to build when the APK's certificate isn't `COMPANION_CERT_SHA256`. The workflow leaves a **draft** release with the APK and `companion-release.json`.
 4. Read the draft, edit its notes, publish. Installed copies see the update only once it is published.
 
 The same script builds a release locally, with the key in `android/key.properties`.

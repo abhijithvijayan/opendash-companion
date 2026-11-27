@@ -5,11 +5,17 @@ import 'ids.dart';
 ({String? versionName, int? versionCode}) parseDumpsysVersion(String out) {
   final code = RegExp(r'versionCode=(\d+)').firstMatch(out);
   final name = RegExp(r'versionName=(\S+)').firstMatch(out);
-  return (versionName: name?.group(1), versionCode: code == null ? null : int.parse(code.group(1)!));
+  return (
+    versionName: name?.group(1),
+    versionCode: code == null ? null : int.parse(code.group(1)!),
+  );
 }
 
 String? parseHomeActivity(String out) {
-  final lines = out.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty && l.contains('/') && !l.contains(' '));
+  final lines = out
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty && l.contains('/') && !l.contains(' '));
   return lines.isEmpty ? null : lines.last;
 }
 
@@ -23,18 +29,28 @@ String? parseHomeActivity(String out) {
 }
 
 List<String> parseThirdPartyPackages(String out) => [
-      for (final line in out.split('\n'))
-        if (line.trim().startsWith('package:'))
-          if (line.trim().substring(8) case final pkg when pkg.isNotEmpty && !isStockPackage(pkg) && pkg != kCompanionPackage) pkg,
-    ];
+  for (final line in out.split('\n'))
+    if (line.trim().startsWith('package:'))
+      if (line.trim().substring(8) case final pkg
+          when pkg.isNotEmpty &&
+              !isStockPackage(pkg) &&
+              pkg != kCompanionPackage)
+        pkg,
+];
 
 /// OpenDash's answer: send updates by itself ([auto]), the build it runs and
 /// the build its rider skipped.
 class OpenDashAccepts {
-  const OpenDashAccepts({required this.auto, required this.installed, required this.skipped});
+  const OpenDashAccepts({
+    required this.auto,
+    required this.installed,
+    required this.skipped,
+    this.usage,
+  });
   final bool auto;
   final int installed;
   final int skipped;
+  final Map<String, Object?>? usage;
 }
 
 Map<String, Object?>? _json(String out) {
@@ -52,7 +68,16 @@ OpenDashAccepts? parseAccepts(String out) {
   final installed = m?['installed'];
   final skipped = m?['skipped'];
   if (auto is! bool || installed is! int || skipped is! int) return null;
-  return OpenDashAccepts(auto: auto, installed: installed, skipped: skipped);
+  final usage = m?['usage'];
+  return OpenDashAccepts(
+    auto: auto,
+    installed: installed,
+    skipped: skipped,
+    usage: usage is Map ? usage.cast<String, Object?>() : null,
+  );
 }
 
-int? parseStagedBuild(String out) => switch (_json(out)?['build']) { final int b => b, _ => null };
+int? parseStagedBuild(String out) => switch (_json(out)?['build']) {
+  final int b => b,
+  _ => null,
+};

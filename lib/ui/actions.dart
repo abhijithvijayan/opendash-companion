@@ -15,39 +15,69 @@ import 'widgets.dart';
 
 final hostApiProvider = Provider<AdbHostApi>((ref) => AdbHostApi());
 
-const _uninstallNote = 'OpenDash turned off the stock dashboard\'s update auto-download. Use OpenDash\'s '
+const _uninstallNote =
+    'OpenDash turned off the stock dashboard\'s update auto-download. Use OpenDash\'s '
     '"Restore stock update settings" first, or turn it on later in the stock dashboard.';
 
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProgressScreen()));
+  Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const ProgressScreen()));
   return done;
 }
 
-Future<void> installFromGitHub(BuildContext context, WidgetRef ref, Release r, {required bool update}) async {
-  final ok = await confirm(context,
-      title: update ? 'Update to OpenDash ${r.version}?' : 'Install OpenDash ${r.version}?', body: kParkedWarning, confirm: update ? 'Update' : 'Install');
+Future<void> installFromGitHub(
+  BuildContext context,
+  WidgetRef ref,
+  Release r, {
+  required bool update,
+}) async {
+  final ok = await confirm(
+    context,
+    title: update
+        ? 'Update to OpenDash ${r.version}?'
+        : 'Install OpenDash ${r.version}?',
+    body: kParkedWarning,
+    confirm: update ? 'Update' : 'Install',
+  );
   if (!ok || !context.mounted) return;
   _run(
-      context,
-      ref,
-      githubInstallOps(ref.read(adbProvider), ref.read(httpProvider), r, ref.read(downloadDirProvider),
-          inspect: ref.read(inspectProvider), makeHome: ref.read(prefsProvider).makeHome));
+    context,
+    ref,
+    githubInstallOps(
+      ref.read(adbProvider),
+      ref.read(httpProvider),
+      r,
+      ref.read(downloadDirProvider),
+      inspect: ref.read(inspectProvider),
+      makeHome: ref.read(prefsProvider).makeHome,
+    ),
+  );
 }
 
 /// Leaves the update on the scooter for OpenDash to offer. Nothing restarts,
 /// so no "parked" question.
 void sendToScooter(BuildContext context, WidgetRef ref, Release r) => _run(
-    context,
-    ref,
-    sendToScooterOps(ref.read(adbProvider), ref.read(httpProvider), r, ref.read(downloadDirProvider),
-        inspect: ref.read(inspectProvider), manual: true));
+  context,
+  ref,
+  sendToScooterOps(
+    ref.read(adbProvider),
+    ref.read(httpProvider),
+    r,
+    ref.read(downloadDirProvider),
+    inspect: ref.read(inspectProvider),
+    manual: true,
+  ),
+);
 
 /// The picker hands over a copy of the rider's file in this app's cache: that
 /// copy is removed when this ends, however it ends. The rider's own file is
 /// never touched.
 Future<void> installFromFile(BuildContext context, WidgetRef ref) async {
-  final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['apk']);
+  final picked = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['apk'],
+  );
   final path = picked?.files.single.path;
   if (path == null || !context.mounted) {
     await _clearPicked();
@@ -70,7 +100,11 @@ Future<void> _clearPicked() async {
 }
 
 /// True once the install has started; it then clears the copy itself.
-Future<bool> _installPicked(BuildContext context, WidgetRef ref, String path) async {
+Future<bool> _installPicked(
+  BuildContext context,
+  WidgetRef ref,
+  String path,
+) async {
   final verdict = verifyApk(
     fileSha256: await sha256OfFile(path),
     info: await ref.read(inspectProvider)(path),
@@ -81,62 +115,139 @@ Future<bool> _installPicked(BuildContext context, WidgetRef ref, String path) as
   switch (verdict) {
     case Rejected(:final why):
       await showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-                title: const Text("Can't install this file"),
-                content: Text(why),
-                actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
-              ));
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text("Can't install this file"),
+          content: Text(why),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
       return false;
     case Unofficial():
-      final go = await confirm(context,
-          title: 'Not an official build',
-          body: "This APK is not signed with OpenDash's release key. Install it only if you built it yourself.",
-          confirm: 'Install anyway',
-          danger: true);
+      final go = await confirm(
+        context,
+        title: 'Not an official build',
+        body: "This APK is not signed with OpenDash's release key. Install it only if you built it yourself.",
+        confirm: 'Install anyway',
+        danger: true,
+      );
       if (!go || !context.mounted) return false;
     case Official():
       break;
   }
   if (!context.mounted) return false;
-  final ok = await confirm(context, title: 'Install this OpenDash build?', body: kParkedWarning, confirm: 'Install');
+  final ok = await confirm(
+    context,
+    title: 'Install this OpenDash build?',
+    body: kParkedWarning,
+    confirm: 'Install',
+  );
   if (!ok || !context.mounted) return false;
-  _run(context, ref, installOps(ref.read(adbProvider), path, makeHome: ref.read(prefsProvider).makeHome, cleanup: _clearPicked));
+  _run(
+    context,
+    ref,
+    installOps(
+      ref.read(adbProvider),
+      path,
+      makeHome: ref.read(prefsProvider).makeHome,
+      cleanup: _clearPicked,
+      usageReport: kUsagePingUrl.isEmpty
+          ? null
+          : (
+              OpStep('usage', 'Report this install'),
+              (step, changed) async {
+                try {
+                  await sendCompanionUsagePing(
+                    ref.read(adbProvider),
+                    ref.read(httpProvider),
+                    kUsagePingUrl,
+                    step,
+                  );
+                } on StepWarning {
+                  rethrow;
+                } catch (_) {
+                  throw const StepWarning(
+                    'OpenDash will retry reporting this install when it can reach the server.',
+                  );
+                }
+              },
+            ),
+    ),
+  );
   return true;
 }
 
-Future<void> launchOpenDash(BuildContext context, WidgetRef ref, {required bool viaHome}) async {
-  final ok = await confirm(context, title: 'Start OpenDash?', body: kParkedWarning, confirm: 'Start');
+Future<void> launchOpenDash(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool viaHome,
+}) async {
+  final ok = await confirm(
+    context,
+    title: 'Start OpenDash?',
+    body: kParkedWarning,
+    confirm: 'Start',
+  );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchOps(ref.read(adbProvider), viaHome: viaHome));
 }
 
 /// Brings the stock Ola dashboard back — the recovery for a white screen after a
 /// restart with no OpenDash. [viaHome] is true when the stock dash is the home app.
-Future<void> launchStockDash(BuildContext context, WidgetRef ref, {required bool viaHome}) async {
-  final ok = await confirm(context, title: 'Start the stock dashboard?', body: kParkedWarning, confirm: 'Start');
+Future<void> launchStockDash(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool viaHome,
+}) async {
+  final ok = await confirm(
+    context,
+    title: 'Start the stock dashboard?',
+    body: kParkedWarning,
+    confirm: 'Start',
+  );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchStockOps(ref.read(adbProvider), viaHome: viaHome));
 }
 
 /// Force-stop + relaunch (launchOps does a fresh-Surface start), to recover a crashed or white-screened dashboard.
-Future<void> restartOpenDash(BuildContext context, WidgetRef ref, {required bool viaHome}) async {
-  final ok = await confirm(context, title: 'Restart OpenDash?', body: kParkedWarning, confirm: 'Restart');
+Future<void> restartOpenDash(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool viaHome,
+}) async {
+  final ok = await confirm(
+    context,
+    title: 'Restart OpenDash?',
+    body: kParkedWarning,
+    confirm: 'Restart',
+  );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchOps(ref.read(adbProvider), viaHome: viaHome));
 }
 
 /// Keep the stored prior mode unless the whole uninstall succeeded, so a retry can still restore it.
-Future<void> forgetPriorModeIfUninstalled(Operation op, Prefs prefs, String? key) async {
+Future<void> forgetPriorModeIfUninstalled(
+  Operation op,
+  Prefs prefs,
+  String? key,
+) async {
   if (key != null && !op.failed) await prefs.clearPriorScooterMode(key);
 }
 
 Future<void> uninstallOpenDash(BuildContext context, WidgetRef ref) async {
-  final ok = await confirm(context,
-      title: 'Uninstall OpenDash?',
-      body: '$kParkedWarning\n\nThe stock dashboard becomes the home screen again.\n\n$_uninstallNote',
-      confirm: 'Uninstall',
-      danger: true);
+  final ok = await confirm(
+    context,
+    title: 'Uninstall OpenDash?',
+    body:
+        '$kParkedWarning\n\nThe stock dashboard becomes the home screen again.\n\n$_uninstallNote',
+    confirm: 'Uninstall',
+    danger: true,
+  );
   if (!ok || !context.mounted) return;
   final prefs = ref.read(prefsProvider);
   final host = ref.read(connectionProvider).host;
@@ -149,28 +260,50 @@ Future<void> uninstallOpenDash(BuildContext context, WidgetRef ref) async {
   await forgetPriorModeIfUninstalled(op, prefs, key);
 }
 
-Future<void> uninstallOther(BuildContext context, WidgetRef ref, String pkg) async {
-  final ok = await confirm(context,
-      title: 'Uninstall $pkg?', body: 'This removes $pkg and its data from the scooter.', confirm: 'Uninstall', danger: true);
+Future<void> uninstallOther(
+  BuildContext context,
+  WidgetRef ref,
+  String pkg,
+) async {
+  final ok = await confirm(
+    context,
+    title: 'Uninstall $pkg?',
+    body: 'This removes $pkg and its data from the scooter.',
+    confirm: 'Uninstall',
+    danger: true,
+  );
   if (!ok || !context.mounted) return;
   _run(context, ref, uninstallOtherOps(ref.read(adbProvider), pkg));
 }
 
-Future<void> updateCompanion(BuildContext context, WidgetRef ref, Release r) async {
+Future<void> updateCompanion(
+  BuildContext context,
+  WidgetRef ref,
+  Release r,
+) async {
   final api = ref.read(hostApiProvider);
   if (!await api.canInstallOnPhone()) {
     if (!context.mounted) return;
-    final go = await confirm(context,
-        title: 'Allow updates',
-        body: 'Android needs your permission for this app to install its own updates. Turn on "Allow from this source", then come back.',
-        confirm: 'Open settings');
+    final go = await confirm(
+      context,
+      title: 'Allow updates',
+      body: 'Android needs your permission for this app to install its own updates. Turn on "Allow from this source", then come back.',
+      confirm: 'Open settings',
+    );
     if (go) await api.openInstallPermission();
     return;
   }
   if (!context.mounted) return;
   _run(
-      context,
-      ref,
-      companionUpdateOps(ref.read(httpProvider), r, ref.read(downloadDirProvider),
-          inspect: ref.read(inspectProvider), pinnedCert: kCompanionCertSha256, handOff: api.installOnPhone));
+    context,
+    ref,
+    companionUpdateOps(
+      ref.read(httpProvider),
+      r,
+      ref.read(downloadDirProvider),
+      inspect: ref.read(inspectProvider),
+      pinnedCert: kCompanionCertSha256,
+      handOff: api.installOnPhone,
+    ),
+  );
 }
