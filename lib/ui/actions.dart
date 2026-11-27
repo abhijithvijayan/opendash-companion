@@ -156,6 +156,9 @@ Future<bool> _installPicked(
       path,
       makeHome: ref.read(prefsProvider).makeHome,
       cleanup: _clearPicked,
+      beforeLaunch: kUsagePingUrl.isEmpty
+          ? null
+          : companionUsagePreparation(ref.read(adbProvider)),
       usageReport: kUsagePingUrl.isEmpty
           ? null
           : (

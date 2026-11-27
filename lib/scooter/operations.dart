@@ -178,8 +178,14 @@ Operation installOps(
   required bool makeHome,
   Future<void> Function()? cleanup,
   (OpStep, StepAction)? usageReport,
+  (OpStep, StepAction)? beforeLaunch,
 }) => Operation('Installing OpenDash', [
-  ...installSteps(adb, () => apkPath, makeHome: makeHome),
+  ...installSteps(
+    adb,
+    () => apkPath,
+    makeHome: makeHome,
+    beforeLaunch: beforeLaunch,
+  ),
   ?usageReport,
 ], cleanup: cleanup);
 
@@ -189,6 +195,7 @@ List<(OpStep, StepAction)> installSteps(
   Adb adb,
   String Function() apkPath, {
   required bool makeHome,
+  (OpStep, StepAction)? beforeLaunch,
 }) => [
   // The display density is left alone. The stock software sets it as an
   // override for the scooter's screen (e.g. 236 dpi) and re-applies it on
@@ -227,6 +234,7 @@ List<(OpStep, StepAction)> installSteps(
         "Couldn't make it the home screen. Pick OpenDash when the scooter asks which home app to use.",
       ),
     ),
+  ?beforeLaunch,
   (
     OpStep('launch', 'Start OpenDash'),
     _launch(

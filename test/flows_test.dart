@@ -89,6 +89,14 @@ void main() {
       ),
       hasLength(3),
     );
+    expect(
+      adb.log.indexWhere(
+        (line) =>
+            line.startsWith('push ') &&
+            line.contains('usage-pending.json.part'),
+      ),
+      lessThan(adb.log.indexWhere((line) => line.contains('am start'))),
+    );
     expect(markerWrites, hasLength(1));
     final marker = jsonDecode(
       String.fromCharCodes(markerWrites.single.value),
@@ -99,9 +107,9 @@ void main() {
     expect(ping['new'], isTrue);
     expect(ping['stock'], '5.0.4');
     expect(body['n'], isA<int>());
-    final digest = sha256.convert(
-      utf8.encode('${body['ping']}:${body['n']}'),
-    ).bytes;
+    final digest = sha256
+        .convert(utf8.encode('${body['ping']}:${body['n']}'))
+        .bytes;
     var leadingZeroBits = 0;
     for (final byte in digest) {
       if (byte == 0) {
@@ -114,7 +122,7 @@ void main() {
     expect(leadingZeroBits, greaterThanOrEqualTo(22));
   });
 
-  test('an opted out scooter never gets a companion usage marker', () async {
+  test('an opted out scooter clears the prelaunch usage hold', () async {
     const accepts =
         '{"v":1,"auto":false,"installed":2041,"skipped":0,"usage":{"enabled":false,"counted":false}}';
     final adb = FakeAdb(
@@ -135,9 +143,10 @@ void main() {
     final steps = await op.run().last;
     expect(steps.last.state, StepState.done);
     expect(
-      adb.pushedBytes.keys.where((k) => k.endsWith('/usage-pending.json.part')),
-      isEmpty,
+      adb.pushedBytes.keys,
+      contains('$kOpenDashInbox/usage-pending.json.part'),
     );
+    expect(adb.log, contains('rm -f $kOpenDashInbox/usage-pending.json'));
   });
 
   test('a checksum mismatch never reaches the scooter', () async {

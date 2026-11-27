@@ -126,7 +126,12 @@ Operation githubInstallOps(
   String usagePingUrl = kUsagePingUrl,
 }) {
   late String path;
-  final install = installSteps(adb, () => path, makeHome: makeHome);
+  final install = installSteps(
+    adb,
+    () => path,
+    makeHome: makeHome,
+    beforeLaunch: usagePingUrl.isEmpty ? null : companionUsagePreparation(adb),
+  );
   if (usagePingUrl.isNotEmpty) {
     install.add((
       OpStep('usage', 'Report this install'),
@@ -155,6 +160,31 @@ Operation githubInstallOps(
   );
 }
 
+(OpStep, StepAction) companionUsagePreparation(Adb adb) => (
+  OpStep('usage_prepare', 'Prepare install report handoff'),
+  (step, changed) async {
+    final dir = await Directory.systemTemp.createTemp('opendash-usage-');
+    try {
+      final local = File('${dir.path}/usage-pending.json');
+      await local.writeAsString(
+        jsonEncode({
+          'preparing': true,
+          'created': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      const inbox = kOpenDashInbox;
+      await shellStep(adb, 'mkdir -p $inbox')(step, changed);
+      await adb.push(local.path, '$inbox/usage-pending.json.part');
+      await shellStep(
+        adb,
+        'mv $inbox/usage-pending.json.part $inbox/usage-pending.json',
+      )(step, changed);
+    } finally {
+      await dir.delete(recursive: true).catchError((_) => dir);
+    }
+  },
+);
+
 Future<void> sendCompanionUsagePing(
   Adb adb,
   http.Client client,
@@ -168,8 +198,12 @@ Future<void> sendCompanionUsagePing(
     final accepts = parseAccepts(out.output);
     final usage = accepts?.usage;
     if (usage != null) {
-      if (usage['enabled'] != true || usage['counted'] == true) return;
-      if (usage['url'] != url) return;
+      if (usage['enabled'] != true ||
+          usage['counted'] == true ||
+          usage['url'] != url) {
+        await adb.shell('rm -f $kOpenDashInbox/usage-pending.json');
+        return;
+      }
       final payload = usage['payload'];
       if (payload is Map &&
           payload['stock'] is String &&
@@ -191,19 +225,6 @@ Future<void> sendCompanionUsagePing(
   try {
     final local = File('${dir.path}/usage-pending.json');
     const inbox = kOpenDashInbox;
-    await local.writeAsString(
-      jsonEncode({
-        'preparing': true,
-        'created': DateTime.now().millisecondsSinceEpoch,
-      }),
-    );
-    await shellStep(adb, 'mkdir -p $inbox')(step, () {});
-    await adb.push(local.path, '$inbox/usage-pending.json.part');
-    await shellStep(
-      adb,
-      'mv $inbox/usage-pending.json.part $inbox/usage-pending.json',
-    )(step, () {});
-
     final ping = jsonEncode({...config, 'week': week, 'new': true});
     final body = jsonEncode({'ping': ping, 'n': await usageProofAsync(ping)});
     await local.writeAsString(
