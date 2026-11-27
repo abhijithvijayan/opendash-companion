@@ -181,6 +181,21 @@ drwxrws--- 2 10224 1078  4096 2026-11-25 17:30 old
       );
       expect(seen, ['0/5', '1/5', '2/5', '3/5', '4/5', '5/5']);
     });
+
+    test('clearing stops and restarts OpenDash and removes only listed log files', () async {
+      final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing});
+      final count = await clearScooterLogs(adb);
+      expect(count, 5);
+      final stop = adb.log.indexOf('am force-stop $kOpenDashPackage');
+      final remove = adb.log.indexWhere((c) => c.startsWith('rm -f '));
+      final start = adb.log.indexOf('am start -W -n $kOpenDashActivity');
+      expect(stop, greaterThanOrEqualTo(0));
+      expect(remove, greaterThan(stop));
+      expect(start, greaterThan(remove));
+      expect(adb.log[remove], contains('opendash.1.jsonl'));
+      expect(adb.log[remove], contains('raw-1.jsonl'));
+      expect(adb.log[remove], isNot(contains('notes.txt')));
+    });
   });
 }
 

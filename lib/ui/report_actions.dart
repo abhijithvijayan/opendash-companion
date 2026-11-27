@@ -227,6 +227,65 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
   }
 }
 
+Future<void> clearScooterLogsFromScooter(BuildContext context, WidgetRef ref) async {
+  final conn = ref.read(connectionProvider);
+  if (!conn.connected || conn.status?.openDashInstalled != true) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final adb = ref.read(adbProvider);
+
+  final reading = _Busy(context, "Checking the scooter's logs…");
+  List<ScooterLog> logs;
+  try {
+    logs = await listScooterLogs(adb);
+  } catch (e) {
+    reading.close();
+    messenger.showSnackBar(SnackBar(content: Text("Couldn't read the scooter's logs: $e")));
+    return;
+  }
+  reading.close();
+  if (!context.mounted) return;
+  if (logs.isEmpty) {
+    messenger.showSnackBar(const SnackBar(content: Text('There are no scooter logs to clear.')));
+    return;
+  }
+
+  final count = logs.length;
+  final bytes = logs.fold<int>(0, (total, log) => total + log.bytes);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Clear logs from the scooter?'),
+      content: Text(
+        'This deletes $count OpenDash log and CAN recording files (${formatBytes(bytes)}). '
+        'OpenDash will restart afterward. Park and lock the scooter first. '
+        'The companion app’s own log is not affected.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+        FilledButton(
+          key: const ValueKey('confirm-clear-scooter-logs'),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Clear logs'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  final busy = _Busy(context, 'Stopping OpenDash and clearing logs…');
+  try {
+    final deleted = await clearScooterLogs(adb);
+    await ref.read(connectionProvider.notifier).refresh();
+    busy.close();
+    if (context.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text('Cleared $deleted scooter log files. OpenDash restarted.')));
+    }
+  } catch (e) {
+    busy.close();
+    if (context.mounted) messenger.showSnackBar(SnackBar(content: Text("Couldn't clear the scooter's logs: $e")));
+  }
+}
+
 /// "Report a problem" and "Share logs", with what the logs hold.
 class ProblemSection extends ConsumerWidget {
   const ProblemSection({super.key, this.enabled = true});
@@ -268,6 +327,15 @@ class ProblemSection extends ConsumerWidget {
             ),
           ],
         ),
+        if (ref.watch(connectionProvider).status?.openDashInstalled == true) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('clear-scooter-logs'),
+            onPressed: enabled ? () => clearScooterLogsFromScooter(context, ref) : null,
+            icon: const Icon(Icons.delete_sweep_outlined),
+            label: const Text('Clear logs from scooter'),
+          ),
+        ],
       ],
     );
   }

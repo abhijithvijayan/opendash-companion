@@ -258,6 +258,38 @@ void main() {
     expect(names, unorderedEquals(['companion.log', 'summary.txt']));
   });
 
+  testWidgets('Clear scooter logs confirms, stops OpenDash, deletes its logs, and restarts it', (t) async {
+    final listing = '-rw-rw---- 1 1 1 22271 2026-11-25 17:33 opendash.jsonl\n'
+        '-rw-rw---- 1 1 1 540 2026-11-25 17:33 bus-1.jsonl\n';
+    final adb = FakeAdb(answers: {
+      ..._withOpenDash,
+      'ls -ln $kOpenDashLogDir': listing,
+    });
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    final clear = find.byKey(const ValueKey('clear-scooter-logs'));
+    await t.scrollUntilVisible(clear, 200);
+    await t.ensureVisible(clear);
+    await t.pumpAndSettle();
+    await t.tap(clear);
+    await t.pumpAndSettle();
+    expect(find.text('Clear logs from the scooter?'), findsOneWidget);
+    expect(find.textContaining('Park and lock the scooter first.'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('confirm-clear-scooter-logs')));
+    await t.pumpAndSettle();
+    final stop = adb.log.indexOf('am force-stop $kOpenDashPackage');
+    final remove = adb.log.indexWhere((c) => c.startsWith('rm -f '));
+    final start = adb.log.indexOf('am start -W -n $kOpenDashActivity');
+    expect(stop, greaterThanOrEqualTo(0));
+    expect(remove, greaterThan(stop));
+    expect(adb.log[remove], contains('opendash.jsonl'));
+    expect(adb.log[remove], contains('bus-1.jsonl'));
+    expect(start, greaterThan(remove));
+    expect(find.text('Clear logs from the scooter?'), findsNothing);
+  });
+
   testWidgets('Report a problem opens a filled-in issue on the repository the rider picks', (t) async {
     final opened = <Uri>[];
     await pumpApp(
