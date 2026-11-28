@@ -124,149 +124,212 @@ Operation githubInstallOps(
   required bool makeHome,
   Duration idleTimeout = const Duration(seconds: 30),
   String usagePingUrl = kUsagePingUrl,
+  Duration usagePoll = const Duration(seconds: 2),
 }) {
   late String path;
-  final install = installSteps(
+  final usage = companionUsageSteps(
     adb,
-    () => path,
-    makeHome: makeHome,
-    beforeLaunch: usagePingUrl.isEmpty ? null : companionUsagePreparation(adb),
+    client,
+    url: usagePingUrl,
+    build: r.build,
+    poll: usagePoll,
   );
-  if (usagePingUrl.isNotEmpty) {
-    install.add((
-      OpStep('usage', 'Report this install'),
-      (step, changed) async {
-        try {
-          await sendCompanionUsagePing(adb, client, usagePingUrl, step);
-        } on StepWarning {
-          rethrow;
-        } catch (_) {
-          throw const StepWarning(
-            'OpenDash will retry reporting this install when it can reach the server.',
-          );
-        }
-      },
-    ));
-  }
   return Operation(
     'Installing OpenDash ${r.version}',
     [
       _download(client, r, dir, (p) => path = p, idleTimeout),
       _verify(r, () => path, inspect, kOpenDashCertSha256, kOpenDashPackage),
-      ...install,
+      ...installSteps(
+        adb,
+        () => path,
+        makeHome: makeHome,
+        beforeLaunch: usage?.prepare,
+      ),
+      ?usage?.report,
     ],
-    cleanup: () => clearDownloads(dir),
+    cleanup: () async {
+      await usage?.abandon();
+      await clearDownloads(dir);
+    },
     manual: _openDashByHand,
   );
 }
 
-(OpStep, StepAction) companionUsagePreparation(Adb adb) => (
-  OpStep('usage_prepare', 'Prepare install report handoff'),
-  (step, changed) async {
+const _acceptsPath = '$kOpenDashInbox/accepts.json';
+const _usagePending = '$kOpenDashInbox/usage-pending.json';
+
+/// The two steps that report an install from the phone's connection, and
+/// [abandon] for an install that ends before [report] has run. Null when
+/// this build was given no address to report to.
+typedef UsageSteps = ({
+  (OpStep, StepAction) prepare,
+  (OpStep, StepAction) report,
+  Future<void> Function() abandon,
+});
+
+/// [prepare] runs before OpenDash is started: it removes the answer the
+/// previous run of OpenDash left, so [report] can only read one written by
+/// the build just installed, and leaves a marker that makes OpenDash hold its
+/// own report while the phone sends it. [report] runs after the start.
+/// Neither can fail an install: a problem is a warning, and OpenDash reports
+/// by itself later.
+///
+/// [build] is the installed build when it is known: an answer naming another
+/// build is not this install's.
+UsageSteps? companionUsageSteps(
+  Adb adb,
+  http.Client client, {
+  String url = kUsagePingUrl,
+  int? build,
+  Duration poll = const Duration(seconds: 2),
+  Duration timeout = const Duration(seconds: 20),
+}) {
+  if (url.isEmpty) return null;
+  // The old answer is gone (or there never was one), so [report] may run.
+  var fresh = false;
+  // The `preparing` marker is on the scooter and nothing has replaced it.
+  var holding = false;
+
+  Future<void> abandon() async {
+    if (!holding) return;
+    holding = false;
+    try {
+      await adb.shell('rm -f $_usagePending $_usagePending.part');
+    } catch (_) {
+      // The link is gone: OpenDash ignores a marker older than ten minutes.
+    }
+  }
+
+  Map<String, Object?> preparing() => {
+    'preparing': true,
+    'created': DateTime.now().millisecondsSinceEpoch,
+  };
+
+  Future<void> stage(Map<String, Object?> marker) async {
     final dir = await Directory.systemTemp.createTemp('opendash-usage-');
     try {
       final local = File('${dir.path}/usage-pending.json');
-      await local.writeAsString(
-        jsonEncode({
-          'preparing': true,
-          'created': DateTime.now().millisecondsSinceEpoch,
-        }),
-      );
-      const inbox = kOpenDashInbox;
-      await shellStep(adb, 'mkdir -p $inbox')(step, changed);
-      await adb.push(local.path, '$inbox/usage-pending.json.part');
-      await shellStep(
-        adb,
-        'mv $inbox/usage-pending.json.part $inbox/usage-pending.json',
-      )(step, changed);
+      await local.writeAsString(jsonEncode(marker));
+      await adb.push(local.path, '$_usagePending.part');
+      final moved = await adb.shell('mv $_usagePending.part $_usagePending');
+      if (moved.exitCode != 0) throw const StepError('The scooter refused.');
     } finally {
       await dir.delete(recursive: true).catchError((_) => dir);
     }
-  },
-);
+  }
 
-Future<void> sendCompanionUsagePing(
-  Adb adb,
-  http.Client client,
-  String url,
-  OpStep step,
-) async {
-  const acceptsPath = '$kOpenDashInbox/accepts.json';
-  Map<String, Object?>? config;
-  for (var attempt = 0; attempt < 20; attempt++) {
-    final out = await adb.shell('cat $acceptsPath');
-    final accepts = parseAccepts(out.output);
-    final usage = accepts?.usage;
-    if (usage != null) {
-      if (usage['enabled'] != true ||
-          usage['counted'] == true ||
-          usage['url'] != url) {
-        await adb.shell('rm -f $kOpenDashInbox/usage-pending.json');
-        return;
+  Future<void> report(OpStep step) async {
+    if (!fresh) return;
+    Map<String, Object?>? payload;
+    for (var attempt = 0; attempt < 20; attempt++) {
+      if (step.cancelled) throw const StepError('Stopped.');
+      final accepts = parseAccepts((await adb.shell('cat $_acceptsPath')).output);
+      if (accepts != null && (build == null || accepts.installed == build)) {
+        final usage = accepts.usage;
+        // No `usage`: an OpenDash from before the handoff, which reports by
+        // itself. Off, already counted, or another server: nothing to send.
+        if (usage == null ||
+            usage['enabled'] != true ||
+            usage['counted'] == true ||
+            usage['url'] != url) {
+          return;
+        }
+        // A first install had no folder to leave the marker in before the
+        // start; OpenDash has made it by now.
+        if (!holding) {
+          holding = true;
+          await stage(preparing());
+        }
+        final p = usage['payload'];
+        if (p is Map && p['stock'] is String && p['stock'] != '') {
+          payload = p.cast<String, Object?>();
+          break;
+        }
       }
-      final payload = usage['payload'];
-      if (payload is Map &&
-          payload['stock'] is String &&
-          (payload['stock'] as String).isNotEmpty) {
-        config = payload.cast<String, Object?>();
-        break;
-      }
+      await Future<void>.delayed(poll);
     }
-    await Future<void>.delayed(const Duration(seconds: 2));
-  }
-  if (config == null) {
-    throw const StepWarning(
-      'OpenDash will report this install when the scooter is online.',
-    );
-  }
+    if (payload == null) {
+      throw const StepWarning(
+        'OpenDash will report this install when the scooter is online.',
+      );
+    }
+    if (step.cancelled) throw const StepError('Stopped.');
 
-  final week = usageIsoWeek(DateTime.now().toUtc());
-  final dir = await Directory.systemTemp.createTemp('opendash-usage-');
-  try {
-    final local = File('${dir.path}/usage-pending.json');
-    const inbox = kOpenDashInbox;
-    final ping = jsonEncode({...config, 'week': week, 'new': true});
+    final week = usageIsoWeek(DateTime.now().toUtc());
+    final ping = usagePing(payload, week);
     final body = jsonEncode({'ping': ping, 'n': await usageProofAsync(ping)});
-    await local.writeAsString(
-      jsonEncode({'body': body, 'week': week, 'accepted': false}),
-    );
-    await adb.push(local.path, '$inbox/usage-pending.json.part');
-    await shellStep(
-      adb,
-      'mv $inbox/usage-pending.json.part $inbox/usage-pending.json',
-    )(step, () {});
+    await stage({'body': body, 'week': week, 'accepted': false});
+    holding = false;
 
+    const saved = StepWarning(
+      'The request is saved on the scooter; OpenDash will retry it when online.',
+    );
     int status;
     try {
-      status = (await client.post(
-        Uri.parse(url),
-        headers: const {
-          'content-type': 'application/json',
-          'user-agent': 'OpenDash',
-        },
-        body: body,
-      )).statusCode;
+      status = (await client
+              .post(
+                Uri.parse(url),
+                headers: const {
+                  'content-type': 'application/json',
+                  'user-agent': 'OpenDash',
+                },
+                body: body,
+              )
+              .timeout(timeout))
+          .statusCode;
     } catch (_) {
-      throw const StepWarning(
-        'The request is saved on the scooter; OpenDash will retry it when online.',
-      );
+      throw saved;
     }
-    if (!acceptedUsageStatus(status)) {
-      throw const StepWarning(
-        'The request is saved on the scooter; OpenDash will retry it when online.',
-      );
-    }
-    await local.writeAsString(
-      jsonEncode({'body': body, 'week': week, 'accepted': true}),
-    );
-    await adb.push(local.path, '$inbox/usage-pending.json.part');
-    await shellStep(
-      adb,
-      'mv $inbox/usage-pending.json.part $inbox/usage-pending.json',
-    )(step, () {});
-  } finally {
-    await dir.delete(recursive: true).catchError((_) => dir);
+    if (!acceptedUsageStatus(status)) throw saved;
+    await stage({'body': body, 'week': week, 'accepted': true});
   }
+
+  return (
+    prepare: (
+      OpStep('usage_prepare', 'Prepare the install report'),
+      (step, changed) async {
+        try {
+          // Not created here: a folder the shell makes under Android/data
+          // before OpenDash has run can be one OpenDash can't write to.
+          if ((await adb.shell('[ -d $kOpenDashInbox ]')).exitCode != 0) {
+            fresh = true;
+            return;
+          }
+          if ((await adb.shell('rm -f $_acceptsPath')).exitCode != 0) {
+            throw const StepError('The scooter refused.');
+          }
+          fresh = true;
+          holding = true;
+          await stage(preparing());
+        } catch (_) {
+          fresh = false;
+          await abandon();
+          throw const StepWarning(
+            "Couldn't prepare the install report. OpenDash will report this install itself.",
+          );
+        }
+      },
+    ),
+    report: (
+      OpStep('usage', 'Report this install'),
+      (step, changed) async {
+        try {
+          await report(step);
+        } on StepWarning {
+          rethrow;
+        } on StepError {
+          rethrow;
+        } catch (_) {
+          throw const StepWarning(
+            'OpenDash will retry reporting this install when it can reach the server.',
+          );
+        } finally {
+          await abandon();
+        }
+      },
+    ),
+    abandon: abandon,
+  );
 }
 
 /// Download an OpenDash release, check it, and leave it in OpenDash's inbox

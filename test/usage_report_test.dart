@@ -10,11 +10,9 @@ void main() {
     expect(usageIsoWeek(DateTime.utc(2024, 12, 30)), '2025-W01');
   });
 
-  test('proof request verifies against the worker proof rule', () {
+  test('proof verifies against the worker proof rule', () {
     const ping = '{"v":2,"week":"2026-W48"}';
-    final request =
-        jsonDecode(usagePingRequest(ping, bits: 8)) as Map<String, Object?>;
-    final n = request['n'] as int;
+    final n = usageProof(ping, bits: 8);
     final digest = sha256.convert(utf8.encode('$ping:$n')).bytes;
     var zeros = 0;
     for (final byte in digest) {
@@ -25,8 +23,29 @@ void main() {
         break;
       }
     }
-    expect(request['ping'], ping);
     expect(zeros, greaterThanOrEqualTo(8));
+  });
+
+  test('only what the server stores is forwarded', () {
+    final ping = jsonDecode(
+      usagePing({
+        'v': 2,
+        'app': '0.3.10',
+        'stock': '4.6.14',
+        'fw': 'x',
+        'vin': 'SECRET',
+        'week': '1999-W01',
+        'new': false,
+      }, '2026-W48'),
+    );
+    expect(ping, {
+      'v': 2,
+      'app': '0.3.10',
+      'stock': '4.6.14',
+      'fw': 'x',
+      'week': '2026-W48',
+      'new': true,
+    });
   });
 
   test('2xx and duplicate-proof responses count as accepted', () {
