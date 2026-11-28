@@ -3,14 +3,22 @@ import 'package:flutter/services.dart';
 import '../scooter/ids.dart';
 import 'adb_api.g.dart';
 
-enum ConnectOutcome { ok, unauthorized, unreachable }
+/// [unauthorized] only when adbd itself refused this phone's key. An adbd
+/// that answers the network but not adb (a scooter still starting) is [busy].
+enum ConnectOutcome { ok, unauthorized, unreachable, busy }
 
 enum ProvisionOutcome { ok, unimplemented, unreachable, failed }
 
 /// The connection broke or was never there; [message] is for the rider.
 class AdbFailure implements Exception {
-  const AdbFailure(this.message);
+  const AdbFailure(this.message, {this.cause, this.linkWasUp = true});
   final String message;
+
+  /// What the adb layer said, for the app's log. Never shown.
+  final String? cause;
+
+  /// False when there was no connection to lose: nothing was sent.
+  final bool linkWasUp;
   @override
   String toString() => message;
 }
@@ -25,6 +33,10 @@ class InstallFailure implements Exception {
 
 abstract class Adb {
   Future<ConnectOutcome> connect(String host);
+
+  /// How the last [connect] reached its outcome, for the app's log.
+  String? get connectDetail;
+
   /// Returns the outcome and the scooter's prior mode (when the native side reports one).
   Future<(ProvisionOutcome, String?)> provision(String host);
   Future<ProvisionOutcome> setScooterMode(String host, String mode);
@@ -47,11 +59,16 @@ class PigeonAdb implements Adb, AdbEvents {
   void Function(int sent, int total)? _onProgress;
 
   @override
+  String? connectDetail;
+
+  @override
   Future<ConnectOutcome> connect(String host) async {
     final reply = await api.connect(host, kAdbPort);
+    connectDetail = reply.detail;
     return switch (reply.outcome) {
       'ok' => ConnectOutcome.ok,
       'unauthorized' => ConnectOutcome.unauthorized,
+      'busy' => ConnectOutcome.busy,
       _ => ConnectOutcome.unreachable,
     };
   }
@@ -132,6 +149,6 @@ class PigeonAdb implements Adb, AdbEvents {
   void installProgress(int sent, int total) => _onProgress?.call(sent, total);
 
   AdbFailure _failure(PlatformException e) => e.code == 'not_connected'
-      ? const AdbFailure('Not connected to the scooter.')
-      : const AdbFailure('Lost the connection to the scooter.');
+      ? const AdbFailure('Not connected to the scooter.', linkWasUp: false)
+      : AdbFailure('Lost the connection to the scooter.', cause: '${e.code}: ${e.message}');
 }

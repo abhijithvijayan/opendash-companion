@@ -122,7 +122,11 @@ class _StepRow extends StatelessWidget {
       StepState.failed => Icon(Icons.cancel_rounded, color: cs.error),
       StepState.cancelled => Icon(Icons.remove_circle_outline_rounded, color: cs.onSurfaceVariant),
     };
-    final detailColor = step.state == StepState.failed ? cs.error : cs.tertiary;
+    final detailColor = switch (step.state) {
+      StepState.failed => cs.error,
+      StepState.running => cs.onSurfaceVariant,
+      _ => cs.tertiary,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../adb/adb.dart';
+import '../adb/adb_api.g.dart';
 import 'ids.dart';
 import 'parse.dart';
 import 'pm_errors.dart';
@@ -18,6 +19,11 @@ class OpStep {
   /// 0..1 while bytes are moving, else null.
   double? progress;
 
+  /// How long it ran, and what the adb layer or the installer said when it
+  /// failed: for the app's log, never shown.
+  Duration? took;
+  String? cause;
+
   Operation? _op;
 
   /// The rider asked to stop. A long step (a download) polls this to bail
@@ -27,7 +33,9 @@ class OpStep {
   OpStep copy() => OpStep(id, label)
     ..state = state
     ..detail = detail
-    ..progress = progress;
+    ..progress = progress
+    ..took = took
+    ..cause = cause;
 }
 
 /// A step's work. Throw [StepError] to fail it, [StepWarning] to warn and go on.
@@ -92,6 +100,7 @@ class Operation {
         final step = steps[i];
         step.state = StepState.running;
         emit();
+        final clock = Stopwatch()..start();
         try {
           await _actions[i](step, emit);
           step.state = StepState.done;
@@ -104,13 +113,17 @@ class Operation {
         } on InstallFailure catch (e) {
           step.state = StepState.failed;
           step.detail = explainInstallFailure(e.raw);
+          step.cause = 'InstallFailure: ${_firstLine(e.raw)}';
         } on AdbFailure catch (e) {
           step.state = StepState.failed;
           step.detail = e.message;
+          step.cause = e.cause;
         } catch (e) {
           step.state = StepState.failed;
           step.detail = 'Something went wrong: $e';
+          step.cause = '${e.runtimeType}';
         }
+        step.took = clock.elapsed;
         // A step that failed because the rider cancelled (the link was dropped
         // mid-step) reads as cancelled, not as an error.
         if (_cancelled && step.state == StepState.failed) {
@@ -177,6 +190,140 @@ StepAction _launch(
   }
 };
 
+/// Waits for a scooter that stopped answering to accept this phone again:
+/// true once it does, false when it didn't in the time allowed or [stop]
+/// (asked between tries) said to give up.
+typedef ComeBack = Future<bool> Function(bool Function() stop);
+
+const kInstallingOnScooter = 'Installing on the scooter…';
+const kInstalledThroughRestart =
+    'Installed (the scooter restarted during the install)';
+
+/// Streams the APK to the installer. With [comeBack] and [build] (the build
+/// in the APK), an install whose answer was lost is not failed at once: the
+/// head unit's system process can die while it installs, the scooter
+/// restarts, and the install has often gone through. So the step waits for
+/// the scooter, reads what is installed, and goes on if it is this build.
+StepAction _install(
+  Adb adb,
+  String Function() apkPath, {
+  ComeBack? comeBack,
+  int? build,
+  Duration settle = const Duration(seconds: 3),
+}) => (step, changed) async {
+  const dumpsys = 'dumpsys package $kOpenDashPackage';
+  final recoverable = comeBack != null && build != null;
+  // An install of the build already there leaves the build number as it was:
+  // only this time tells it from an install that never happened.
+  final before = recoverable
+      ? parseLastUpdateTime((await adb.shell(dumpsys)).output)
+      : null;
+  try {
+    await adb.install(
+      apkPath(),
+      const ['-r', '-g'],
+      onProgress: (sent, total) {
+        // Every byte sent is not an install done: the scooter still has to
+        // check and unpack it, which takes it up to a minute.
+        final sentAll = total > 0 && sent >= total;
+        step.progress = sentAll || total == 0 ? null : sent / total;
+        step.detail = sentAll ? kInstallingOnScooter : null;
+        changed();
+      },
+    );
+    step.detail = null;
+  } catch (e) {
+    final answerLost = switch (e) {
+      AdbFailure(:final linkWasUp) => linkWasUp,
+      InstallFailure(:final raw) => installAnswerLost(raw),
+      TimeoutException() => true,
+      _ => false,
+    };
+    if (!recoverable || !answerLost || step.cancelled) rethrow;
+    step.cause = e is AdbFailure ? e.cause : '$e';
+    step.progress = null;
+    step.detail = 'The scooter stopped answering. Waiting for it to come back…';
+    changed();
+
+    const stopped = StepError('Stopped.');
+    const notBack = StepError(
+      "The scooter restarted during the install and hasn't come back yet. "
+      'Reconnect once its screen is on again, then check whether OpenDash is installed.',
+    );
+    const notInstalled = StepError(
+      'The scooter restarted during the install, and OpenDash was not installed. Try again.',
+    );
+    Future<void> wait() async {
+      if (!await comeBack(() => step.cancelled)) {
+        throw step.cancelled ? stopped : notBack;
+      }
+    }
+
+    await wait();
+    step.detail = 'The scooter is back. Checking what it installed…';
+    changed();
+    // adb answers well before Android's package manager does after a restart.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      if (step.cancelled) throw stopped;
+      String out;
+      try {
+        out = (await adb.shell(dumpsys)).output;
+      } on AdbFailure {
+        await wait();
+        continue;
+      }
+      final now = parseDumpsysVersion(out);
+      if (now.versionCode != null) {
+        if (now.versionCode != build || parseLastUpdateTime(out) == before) {
+          throw notInstalled;
+        }
+        step.detail = kInstalledThroughRestart;
+        return;
+      }
+      if (out.contains('Unable to find package')) throw notInstalled;
+      await Future<void>.delayed(settle);
+    }
+    throw notBack;
+  }
+};
+
+(OpStep, StepAction) _homeStep(Adb adb) => (
+  OpStep('home', 'Make OpenDash the home screen'),
+  _soft(
+    adb,
+    'cmd package set-home-activity $kOpenDashActivity',
+    "Couldn't make it the home screen. Pick OpenDash when the scooter asks which home app to use.",
+  ),
+);
+
+/// For an OpenDash that is installed while the stock dashboard is still the
+/// home screen (an install that stopped half way): the install's own home
+/// step, then a start through the home screen. Here a refusal is a failure.
+Operation makeHomeOps(Adb adb) {
+  final (step, action) = _homeStep(adb);
+  return Operation('Making OpenDash the home screen', [
+    (
+      step,
+      (s, changed) async {
+        try {
+          await action(s, changed);
+        } on StepWarning catch (w) {
+          throw StepError(w.message);
+        }
+      },
+    ),
+    (
+      OpStep('launch', 'Start OpenDash'),
+      _launch(
+        adb,
+        package: kOpenDashPackage,
+        activity: kOpenDashActivity,
+        viaHome: true,
+      ),
+    ),
+  ]);
+}
+
 Operation installOps(
   Adb adb,
   String apkPath, {
@@ -184,12 +331,18 @@ Operation installOps(
   Future<void> Function()? cleanup,
   (OpStep, StepAction)? usageReport,
   (OpStep, StepAction)? beforeLaunch,
+  ComeBack? comeBack,
+  int? build,
+  Duration settle = const Duration(seconds: 3),
 }) => Operation('Installing OpenDash', [
   ...installSteps(
     adb,
     () => apkPath,
     makeHome: makeHome,
     beforeLaunch: beforeLaunch,
+    comeBack: comeBack,
+    build: build,
+    settle: settle,
   ),
   ?usageReport,
 ], cleanup: cleanup);
@@ -201,6 +354,9 @@ List<(OpStep, StepAction)> installSteps(
   String Function() apkPath, {
   required bool makeHome,
   (OpStep, StepAction)? beforeLaunch,
+  ComeBack? comeBack,
+  int? build,
+  Duration settle = const Duration(seconds: 3),
 }) => [
   // The display density is left alone. The stock software sets it as an
   // override for the scooter's screen (e.g. 236 dpi) and re-applies it on
@@ -221,24 +377,9 @@ List<(OpStep, StepAction)> installSteps(
   ),
   (
     OpStep('install', 'Install OpenDash'),
-    (step, changed) => adb.install(
-      apkPath(),
-      const ['-r', '-g'],
-      onProgress: (sent, total) {
-        step.progress = total == 0 ? null : sent / total;
-        changed();
-      },
-    ),
+    _install(adb, apkPath, comeBack: comeBack, build: build, settle: settle),
   ),
-  if (makeHome)
-    (
-      OpStep('home', 'Make OpenDash the home screen'),
-      _soft(
-        adb,
-        'cmd package set-home-activity $kOpenDashActivity',
-        "Couldn't make it the home screen. Pick OpenDash when the scooter asks which home app to use.",
-      ),
-    ),
+  if (makeHome) _homeStep(adb),
   ?beforeLaunch,
   (
     OpStep('launch', 'Start OpenDash'),
@@ -372,22 +513,50 @@ class ScooterStatus {
   bool get openDashInstalled => openDashBuild != null;
 }
 
-Future<ScooterStatus> readStatus(Adb adb) async {
-  final stock = await adb.shell('pm path $kStockPackage');
+/// The scooter answers adb but Android on it doesn't yet: it has just
+/// restarted. Nothing can be said about what is installed.
+class ScooterNotReady implements Exception {
+  const ScooterNotReady();
+}
+
+/// [timeout] is for each line. A status line answers in a second or two, and
+/// the link's own timeout is minutes long (an install needs that): a line
+/// that takes longer is on a dead link, which is dropped at once.
+Future<ScooterStatus> readStatus(
+  Adb adb, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  Future<ShellReply> sh(String cmd) => adb
+      .shell(cmd)
+      .timeout(
+        timeout,
+        onTimeout: () async {
+          await adb.disconnect();
+          throw const AdbFailure(
+            'Lost the connection to the scooter.',
+            cause: 'a status line got no answer',
+          );
+        },
+      );
+  final stock = await sh('pm path $kStockPackage');
   if (!stock.output.contains('package:')) {
+    // No stock dashboard is only a finding when the package manager is
+    // answering: after a restart it isn't yet, and every package is missing.
+    final any = await sh('pm path android');
+    if (!any.output.contains('package:')) throw const ScooterNotReady();
     return const ScooterStatus(isOlaHeadUnit: false);
   }
   final od = parseDumpsysVersion(
-    (await adb.shell('dumpsys package $kOpenDashPackage')).output,
+    (await sh('dumpsys package $kOpenDashPackage')).output,
   );
   final home = parseHomeActivity(
-    (await adb.shell(
+    (await sh(
       'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
     )).output,
   );
-  final density = parseDensity((await adb.shell('wm density')).output);
+  final density = parseDensity((await sh('wm density')).output);
   final pkgs = parseThirdPartyPackages(
-    (await adb.shell('pm list packages -3')).output,
+    (await sh('pm list packages -3')).output,
   );
   final others = <OtherApp>[];
   for (final pkg in pkgs) {
@@ -395,7 +564,7 @@ Future<ScooterStatus> readStatus(Adb adb) async {
       others.add(OtherApp(pkg, od.versionName, isOpenDash: true));
     } else {
       final v = parseDumpsysVersion(
-        (await adb.shell('dumpsys package $pkg')).output,
+        (await sh('dumpsys package $pkg')).output,
       );
       others.add(OtherApp(pkg, v.versionName, isOpenDash: false));
     }
@@ -404,10 +573,10 @@ Future<ScooterStatus> readStatus(Adb adb) async {
   int? staged;
   if (od.versionCode != null) {
     accepts = parseAccepts(
-      (await adb.shell('cat $kOpenDashInbox/accepts.json')).output,
+      (await sh('cat $kOpenDashInbox/accepts.json')).output,
     );
     staged = parseStagedBuild(
-      (await adb.shell('cat $kOpenDashInbox/incoming/opendash-release.json'))
+      (await sh('cat $kOpenDashInbox/incoming/opendash-release.json'))
           .output,
     );
   }

@@ -13,7 +13,7 @@ import 'package:pigeon/pigeon.dart';
 class ConnectReply {
   ConnectReply(this.outcome, this.detail);
 
-  /// 'ok', 'unauthorized' or 'unreachable'.
+  /// 'ok', 'unauthorized', 'unreachable' or 'busy'.
   String outcome;
   String? detail;
 }

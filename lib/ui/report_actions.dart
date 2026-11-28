@@ -99,7 +99,7 @@ class _Busy {
 Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes, required List<ScooterLog> remote}) {
   int size(LogKind k) => k == LogKind.companion ? appLogBytes : remote.where((l) => l.kind == k).fold(0, (a, l) => a + l.bytes);
   int count(LogKind k) => remote.where((l) => l.kind == k).length;
-  final chosen = {LogKind.companion, if (count(LogKind.openDash) > 0) LogKind.openDash};
+  final chosen = {LogKind.companion, if (count(LogKind.openDash) > 0) LogKind.openDash, LogKind.scooterCrashes};
 
   return showModalBottomSheet<Set<LogKind>>(
     context: context,
@@ -110,13 +110,13 @@ Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes
         final t = Theme.of(c);
         final muted = t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant);
         Widget option(LogKind k, String title, String what) {
-          final n = k == LogKind.companion ? 1 : count(k);
+          final n = k == LogKind.companion || k == LogKind.scooterCrashes ? 1 : count(k);
           return CheckboxListTile(
             key: ValueKey('log-${k.name}'),
             value: chosen.contains(k),
             onChanged: n == 0 ? null : (v) => setState(() => v! ? chosen.add(k) : chosen.remove(k)),
             title: Text(title),
-            subtitle: Text(n == 0 ? 'None on the scooter' : '$what · ${formatBytes(size(k))}'),
+            subtitle: Text(n == 0 ? 'None on the scooter' : k == LogKind.scooterCrashes ? what : '$what · ${formatBytes(size(k))}'),
           );
         }
 
@@ -139,10 +139,12 @@ Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes
                   'CAN bus recordings',
                   '${count(LogKind.canBus)} file${count(LogKind.canBus) == 1 ? '' : 's'}, for a wrong reading or a fault',
                 ),
+                option(LogKind.scooterCrashes, "The scooter's crash records", "Android's record of system crashes and restarts, last 24 hours"),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   child: Text(
-                    'OpenDash masks the VIN, serial numbers, phone and network names before writing its logs. '
+                    'OpenDash masks the VIN, serial numbers, phone and network names before writing its logs, '
+                    "and this app masks addresses, serial numbers and the VIN in the scooter's crash records. "
                     'Read them before you post them publicly. The zip is smaller than the sizes shown.',
                     style: muted,
                   ),
@@ -175,7 +177,7 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
   final adb = ref.read(adbProvider);
 
   var remote = const <ScooterLog>[];
-  var kinds = {LogKind.companion};
+  var kinds = {LogKind.companion, if (conn.connected) LogKind.scooterCrashes};
   if (fromScooter) {
     final busy = _Busy(context, "Reading the scooter's logs…");
     try {
@@ -201,7 +203,7 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
     bundle = await buildLogBundle(
       appLog,
       ref.read(reportsDirProvider),
-      adb: remote.isEmpty ? null : adb,
+      adb: conn.connected ? adb : null,
       remote: remote,
       kinds: kinds,
       summary: ['OpenDash Companion: ${versionLabel()}', if (status != null) describeStatus(status)].join('\n'),
@@ -342,7 +344,8 @@ class ProblemSection extends ConsumerWidget {
         const SectionLabel('Something wrong?'),
         Text(
           "Share logs lets you pick this app's log, OpenDash's log and the CAN bus recordings, and puts them in one zip "
-          'to attach to a report.',
+          "to attach to a report. While connected, the zip also holds Android's record of the scooter's system crashes "
+          'and restarts from the last day.',
           style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),

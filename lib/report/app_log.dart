@@ -1,5 +1,14 @@
 import 'dart:io';
 
+final _mac = RegExp(r'\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b');
+final _ipv4 = RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b');
+final _ipv6 = RegExp(r'\b[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){3,7}(?:%\w+)?');
+
+/// Text from Android or the adb layer, with every network address taken out:
+/// an exception names the phone's own address as readily as the scooter's.
+String maskAddresses(String text) =>
+    text.replaceAll(_mac, '<mac>').replaceAll(_ipv4, '<address>').replaceAll(_ipv6, '<address>');
+
 /// This app's own record of what it did: connections, every step of every
 /// operation, and what went wrong. It stays on the phone; the rider shares it
 /// with a bug report if they choose. Capped, so it never grows without bound.

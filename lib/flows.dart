@@ -16,14 +16,16 @@ import 'usage/companion_usage.dart';
 /// Which screen to show when a scooter stays unauthorised after auto-provisioning.
 enum AccessFallback { copyKey, sealed }
 
-/// A scooter that refused provisioning (or was injected yet still refuses) can't be
-/// helped by copying a key either; only an unreachable/unattempted one can.
+/// A scooter that refused provisioning can't be helped by copying a key
+/// either; only an unreachable/unattempted one can. One that took the key is
+/// never sealed: if it still isn't answering, it is restarting.
 AccessFallback accessFallbackFor(ProvisionOutcome? provision) =>
     switch (provision) {
-      null || ProvisionOutcome.unreachable => AccessFallback.copyKey,
+      null ||
+      ProvisionOutcome.unreachable ||
+      ProvisionOutcome.ok => AccessFallback.copyKey,
       ProvisionOutcome.unimplemented ||
-      ProvisionOutcome.failed ||
-      ProvisionOutcome.ok => AccessFallback.sealed,
+      ProvisionOutcome.failed => AccessFallback.sealed,
     };
 
 typedef Inspect = Future<ApkInfo?> Function(String path);
@@ -122,6 +124,8 @@ Operation githubInstallOps(
   Directory dir, {
   required Inspect inspect,
   required bool makeHome,
+  ComeBack? comeBack,
+  Duration settle = const Duration(seconds: 3),
   Duration idleTimeout = const Duration(seconds: 30),
   String usagePingUrl = kUsagePingUrl,
   Duration usagePoll = const Duration(seconds: 2),
@@ -144,6 +148,9 @@ Operation githubInstallOps(
         () => path,
         makeHome: makeHome,
         beforeLaunch: usage?.prepare,
+        comeBack: comeBack,
+        build: r.build,
+        settle: settle,
       ),
       ?usage?.report,
     ],

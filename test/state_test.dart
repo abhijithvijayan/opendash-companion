@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
+import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
@@ -10,12 +13,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
 
-Future<ProviderContainer> make({Map<String, Object> prefs = const {}, Adb? adb}) async {
+/// The waits asked for; none is waited out.
+final pauses = <Duration>[];
+
+Future<ProviderContainer> make({Map<String, Object> prefs = const {}, Adb? adb, AppLog? log}) async {
+  pauses.clear();
   SharedPreferences.setMockInitialValues(prefs);
   final p = Prefs(await SharedPreferences.getInstance());
   final c = ProviderContainer(overrides: [
     prefsProvider.overrideWithValue(p),
     adbProvider.overrideWithValue(adb ?? FakeAdb(answers: _scooter)),
+    pauseProvider.overrideWithValue((d) async => pauses.add(d)),
+    if (log != null) appLogProvider.overrideWithValue(log),
   ]);
   addTearDown(c.dispose);
   return c;
@@ -136,13 +145,176 @@ void main() {
     expect(c.read(actionsEnabledProvider), isFalse);
   });
 
-  test('provision ok but still unauthorised does not loop', () async {
+  test('provision ok but still not in: tried for half a minute, set up once, and never called unauthorised', () async {
     final adb = _Refusing()..provisionOutcome = ProvisionOutcome.ok;
     final c = await make(adb: adb);
     await c.read(connectionProvider.notifier).connect('10.1.1.5');
-    expect(c.read(connectionProvider).provision, ProvisionOutcome.ok);
-    expect(c.read(connectionProvider).connected, isFalse);
+    final s = c.read(connectionProvider);
+    expect(s.provision, ProvisionOutcome.ok);
+    expect(s.connected, isFalse);
+    expect(s.outcome, ConnectOutcome.busy, reason: 'unauthorised is what opens the "can\'t be set up from here" screen');
+    expect(s.error, contains('Access is set up'));
     expect(adb.provisionCalls, 1);
+    expect(pauses.fold(Duration.zero, (a, d) => a + d), const Duration(seconds: 30));
+  });
+
+  test('after setting up access the reconnect is tried again while adbd restarts', () async {
+    final adb = _Scripted([ConnectOutcome.unauthorized, ConnectOutcome.unauthorized, ConnectOutcome.unreachable, ConnectOutcome.ok]);
+    final log = AppLog(File('${Directory.systemTemp.createTempSync('state').path}/c.log'));
+    final c = await make(adb: adb, log: log);
+    await c.read(connectionProvider.notifier).connect('10.1.1.5');
+    expect(c.read(connectionProvider).connected, isTrue);
+    expect(adb.provisionCalls, 1);
+    expect(pauses, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+    expect(log.read(), stringContainsInOrder([
+      'connect 10.1.1.5: unauthorized (probe 1)',
+      'provision 10.1.1.5: ok',
+      'reconnect 10.1.1.5: unauthorized (probe 2)',
+      'reconnect 10.1.1.5: unreachable (probe 3)',
+      'reconnect 10.1.1.5: ok (probe 4)',
+    ]));
+  });
+
+  test('a scooter that answers the network but not adb is waited for, never set up again', () async {
+    final adb = _Scripted([ConnectOutcome.busy, ConnectOutcome.busy, ConnectOutcome.ok]);
+    final c = await make(adb: adb);
+    await c.read(connectionProvider.notifier).connect('10.1.1.5');
+    expect(c.read(connectionProvider).connected, isTrue);
+    expect(adb.provisionCalls, 0, reason: 'setting up restarts adbd and drops every other adb tool');
+    expect(pauses, [const Duration(seconds: 2), const Duration(seconds: 3)]);
+  });
+
+  test('a scooter that stays busy ends as not ready, with a way to try again, and is not set up', () async {
+    final adb = _Scripted([ConnectOutcome.busy]);
+    final c = await make(adb: adb);
+    await c.read(connectionProvider.notifier).connect('10.1.1.5');
+    final s = c.read(connectionProvider);
+    expect(s.outcome, ConnectOutcome.busy);
+    expect(s.busy, isFalse);
+    expect(s.error, contains("isn't answering yet"));
+    expect(adb.provisionCalls, 0);
+    expect(adb.connects, 5);
+  });
+
+  test('an address that is not there is not waited for', () async {
+    final adb = _Scripted([ConnectOutcome.unreachable]);
+    final c = await make(adb: adb);
+    await c.read(connectionProvider.notifier).connect('10.1.1.5');
+    expect(c.read(connectionProvider).outcome, ConnectOutcome.unreachable);
+    expect(adb.connects, 1);
+    expect(pauses, isEmpty);
+  });
+
+  group('a status read', () {
+    ShellReply notUp(String cmd) => ShellReply(output: "cmd: Can't find service: package", exitCode: 20);
+
+    test('from a scooter that is still starting is tried again, and reads once it is up', () async {
+      var asked = 0;
+      final adb = FakeAdb(answers: _scooter, onShell: (cmd) => cmd.startsWith('pm path') && asked++ < 4 ? notUp(cmd) : null);
+      final c = await make(adb: adb);
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      expect(c.read(connectionProvider).status!.openDashBuild, 2041);
+      expect(pauses, [const Duration(seconds: 2), const Duration(seconds: 3)]);
+    });
+
+    test('that never gets an answer says the scooter is still starting, never "not an Ola head unit"', () async {
+      final log = AppLog(File('${Directory.systemTemp.createTempSync('state').path}/c.log'));
+      final adb = FakeAdb(onShell: (cmd) => cmd.startsWith('pm path') ? notUp(cmd) : null);
+      final c = await make(adb: adb, log: log);
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      final s = c.read(connectionProvider);
+      expect(s.status, isNull);
+      expect(s.outcome, ConnectOutcome.busy);
+      expect(s.error, 'The scooter is still starting. Give it a moment, then reconnect.');
+      expect(log.read(), isNot(contains('not an Ola head unit')));
+      expect(c.read(recentsProvider), isEmpty, reason: 'nothing was learned about it');
+    });
+
+    test('over a lost link says so, with what the adb layer said in the log only', () async {
+      final log = AppLog(File('${Directory.systemTemp.createTempSync('state').path}/c.log'));
+      final adb = FakeAdb(
+        onShell: (cmd) => throw const AdbFailure(
+          'Lost the connection to the scooter.',
+          cause: 'connection_lost: ConnectException: failed to connect to /10.1.1.5 (port 5555) from /10.1.1.9 (port 40000)',
+        ),
+      );
+      final c = await make(adb: adb, log: log);
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      final s = c.read(connectionProvider);
+      expect(s.outcome, ConnectOutcome.unreachable);
+      expect(s.error, 'Lost the connection to the scooter.');
+      expect(log.read(), contains('status read failed: Lost the connection to the scooter. [connection_lost: ConnectException: failed to connect to /<address> (port 5555) from /<address> (port 40000)]'));
+      expect(log.read(), isNot(contains('10.1.1.9')));
+    });
+  });
+
+  group('an install waiting for a scooter that restarted', () {
+    test('gets back in once it answers, setting up access again when the restart lost the key', () async {
+      final adb = _Scripted([
+        ConnectOutcome.ok,
+        ConnectOutcome.unreachable,
+        ConnectOutcome.unreachable,
+        ConnectOutcome.busy,
+        ConnectOutcome.unauthorized,
+        ConnectOutcome.unreachable,
+        ConnectOutcome.ok,
+      ]);
+      final c = await make(adb: adb);
+      final n = c.read(connectionProvider.notifier);
+      await n.connect('10.1.1.5');
+      final before = c.read(connectionProvider);
+      expect(await n.comeBack(() => false), isTrue);
+      expect(adb.provisionCalls, 1);
+      expect(c.read(connectionProvider), same(before), reason: 'the operation refreshes the state when it ends');
+    });
+
+    test('gives up after five minutes of tries', () async {
+      final adb = _Scripted([ConnectOutcome.ok, ConnectOutcome.unreachable]);
+      final c = await make(adb: adb);
+      final n = c.read(connectionProvider.notifier);
+      await n.connect('10.1.1.5');
+      pauses.clear();
+      expect(await n.comeBack(() => false), isFalse);
+      expect(pauses.fold(Duration.zero, (a, d) => a + d), lessThanOrEqualTo(const Duration(minutes: 5)));
+      expect(adb.connects, 1 + 60);
+    });
+
+    test('stops when the rider cancels', () async {
+      final adb = _Scripted([ConnectOutcome.ok, ConnectOutcome.unreachable]);
+      final c = await make(adb: adb);
+      final n = c.read(connectionProvider.notifier);
+      await n.connect('10.1.1.5');
+      expect(await n.comeBack(() => adb.connects >= 4), isFalse);
+      expect(adb.connects, 4);
+    });
+
+    test('does not keep trying a scooter that cannot be set up', () async {
+      final adb = _Scripted([ConnectOutcome.ok, ConnectOutcome.unauthorized])..provisionOutcome = ProvisionOutcome.unimplemented;
+      final c = await make(adb: adb);
+      final n = c.read(connectionProvider.notifier);
+      await n.connect('10.1.1.5');
+      expect(await n.comeBack(() => false), isFalse);
+      expect(adb.provisionCalls, 1);
+    });
+  });
+
+  test("the log's entry for an operation has each step's time and what the adb layer said, without addresses", () {
+    final steps = [
+      OpStep('download', 'Download 0.3.9')
+        ..state = StepState.done
+        ..took = const Duration(milliseconds: 71940),
+      OpStep('install', 'Install OpenDash')
+        ..state = StepState.failed
+        ..took = const Duration(milliseconds: 61234)
+        ..detail = 'Lost the connection to the scooter.'
+        ..cause = 'connection_lost: SocketException: Connection reset by 192.168.1.20 fe80::b6ed:d5ff:fe25:2a61%wlan0',
+      OpStep('launch', 'Start OpenDash'),
+    ];
+    expect(describeOperation('Installing OpenDash 0.3.9', steps), '''
+operation "Installing OpenDash 0.3.9":
+  done    Download 0.3.9 (71.9 s)
+  failed  Install OpenDash (61.2 s): Lost the connection to the scooter. [connection_lost: SocketException: Connection reset by <address> <address>]
+  waiting Start OpenDash'''.trimLeft());
   });
 
   test('an already-trusted phone never provisions', () async {
@@ -190,6 +362,19 @@ void main() {
     await c.read(connectionProvider.notifier).connect('10.1.1.5:5555');
     expect(adb.hosts, ['10.1.1.5']);
   });
+}
+
+/// Answers each connect from [script] in turn, the last one for good.
+class _Scripted extends FakeAdb {
+  _Scripted(this.script) : super(answers: _scooter);
+  final List<ConnectOutcome> script;
+  int connects = 0;
+
+  @override
+  String? get connectDetail => 'probe $connects';
+
+  @override
+  Future<ConnectOutcome> connect(String host) async => script[connects++ < script.length ? connects - 1 : script.length - 1];
 }
 
 class _Refusing extends FakeAdb {

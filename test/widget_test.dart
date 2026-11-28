@@ -31,6 +31,14 @@ class _SecondTime extends FakeAdb {
   Future<ConnectOutcome> connect(String host) async => ++calls == 1 ? ConnectOutcome.unauthorized : ConnectOutcome.ok;
 }
 
+/// Refuses until it has been set up, then is still restarting for one round of tries.
+class _TookTheKey extends FakeAdb {
+  _TookTheKey() : super(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'});
+  int calls = 0;
+  @override
+  Future<ConnectOutcome> connect(String host) async => ++calls > 10 ? ConnectOutcome.ok : ConnectOutcome.unauthorized;
+}
+
 const _withOpenDash = {
   'pm path com.olaelectric.hmiclient': 'package:/x.apk',
   'dumpsys package in.abhijithvijayan.opendash': 'versionCode=2041\nversionName=0.2.1\n',
@@ -79,6 +87,7 @@ Future<void> pumpApp(WidgetTester t,
   await t.pumpWidget(ProviderScope(overrides: [
     prefsProvider.overrideWithValue(p),
     adbProvider.overrideWithValue(adb ?? FakeAdb()),
+    pauseProvider.overrideWithValue((d) async {}),
     publicKeyProvider.overrideWith((ref) async => 'QAAAAKEY opendash-companion'),
     httpProvider.overrideWithValue(client ?? MockClient((_) async => http.Response('', 404))),
     appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
@@ -154,6 +163,69 @@ void main() {
     expect(find.text('OpenDash 0.2.2 is out'), findsNothing);
     await t.scrollUntilVisible(find.text('Update to 0.2.2'), 200);
     expect(find.text('Update to 0.2.2'), findsOneWidget);
+  });
+
+  testWidgets('an OpenDash that is installed while the stock dashboard is still home can be made the home screen', (t) async {
+    final adb = FakeAdb(answers: {..._withOpenDash, 'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'});
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    final button = find.byKey(const ValueKey('make-home'));
+    await t.scrollUntilVisible(button, 200);
+    expect(find.text('OpenDash is installed, but the stock dashboard still comes up when the scooter starts.'), findsOneWidget);
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Make it home'));
+    await t.pumpAndSettle();
+    expect(adb.log, containsAllInOrder([
+      'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
+      'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+    ]));
+  });
+
+  testWidgets('not offered when OpenDash is the home screen already', (t) async {
+    final adb = FakeAdb(answers: {..._withOpenDash, 'cmd package resolve-activity': 'priority=0\nin.abhijithvijayan.opendash/.MainActivity\n'});
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Install from a file'), 200);
+    expect(find.byKey(const ValueKey('make-home')), findsNothing);
+  });
+
+  testWidgets('a scooter that took the key but is not in yet is never shown as one that cannot be set up', (t) async {
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: _TookTheKey());
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.textContaining("can't be set up from here"), findsNothing);
+    expect(find.text('Set up access'), findsNothing);
+    expect(find.text("10.1.1.5 isn't ready yet"), findsOneWidget);
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('Your scooter'), findsOneWidget);
+  });
+
+  testWidgets('a scooter still starting is shown as not ready, not as lost and not as "not an Ola head unit"', (t) async {
+    var up = false;
+    final adb = FakeAdb(
+      answers: _withOpenDash,
+      onShell: (cmd) => !up && cmd.startsWith('pm path') ? ShellReply(output: "cmd: Can't find service: package", exitCode: 20) : null,
+    );
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text("This isn't an Ola head unit"), findsNothing);
+    expect(find.text('Lost the connection to the scooter'), findsNothing);
+    expect(find.text("The scooter isn't ready yet"), findsOneWidget);
+    up = true;
+    await t.tap(find.text('Reconnect'));
+    await t.pumpAndSettle();
+    expect(find.text('Start OpenDash'), findsOneWidget);
   });
 
   testWidgets('Restart OpenDash is offered only when OpenDash is installed', (t) async {

@@ -113,7 +113,7 @@ class ConnectReply {
     this.detail,
   });
 
-  /// 'ok', 'unauthorized' or 'unreachable'.
+  /// 'ok', 'unauthorized', 'unreachable' or 'busy'.
   String outcome;
 
   String? detail;

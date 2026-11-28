@@ -69,7 +69,7 @@
 - **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust.
 - **Refuses anything that isn't an Ola head unit**, so it can't change the wrong device.
 - **Updates itself** from this repository's releases, through Android's own installer.
-- **Helps you report problems and manage logs**: **Share logs** lets you choose this app's log, OpenDash's log and CAN bus recordings for a zip to attach to a report. **Clear logs from scooter** removes OpenDash and CAN bus log files; raw recordings stay unless you choose to delete them too.
+- **Helps you report problems and manage logs**: **Share logs** lets you choose this app's log, OpenDash's log and CAN bus recordings for a zip to attach to a report. While connected, the zip also holds Android's own record of the scooter's system crashes and restarts from the last day, with network addresses, serial numbers and the VIN masked. **Clear logs from scooter** removes OpenDash and CAN bus log files; raw recordings stay unless you choose to delete them too.
 
 ## Screenshots
 
@@ -82,7 +82,7 @@
 
 ## Before You Start
 
-- **The app sets up access for you, the first time.** If the scooter doesn't yet trust this phone, the app adds the phone's adb key over the scooter's own diagnostics service and sets the scooter to `mfg` mode, which opens its diagnostics ports (the documented mechanism). No laptop and no copying keys by hand. It isn't guaranteed on every scooter: on some MoveOS 4 builds the diagnostics service doesn't allow it, and the app says so. Those scooters need OpenDash side-loaded manually instead; see [Before You Install](https://github.com/abhijithvijayan/opendash#before-you-install) in the OpenDash README.
+- **The app sets up access for you, the first time.** If the scooter doesn't yet trust this phone, the app adds the phone's adb key over the scooter's own diagnostics service and sets the scooter to `mfg` mode, which opens its diagnostics ports (the documented mechanism). The keys already on the scooter stay, so your other adb tools keep working. No laptop and no copying keys by hand. It isn't guaranteed on every scooter: on some MoveOS 4 builds the diagnostics service doesn't allow it, and the app says so. Those scooters need OpenDash side-loaded manually instead; see [Before You Install](https://github.com/abhijithvijayan/opendash#before-you-install) in the OpenDash README.
 - **Install and uninstall only while the scooter is parked.** The dashboard restarts.
 - **This may affect your warranty.** See the [disclaimer](#disclaimer).
 

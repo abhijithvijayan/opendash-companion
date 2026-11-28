@@ -51,6 +51,7 @@ Future<void> installFromGitHub(
       ref.read(downloadDirProvider),
       inspect: ref.read(inspectProvider),
       makeHome: ref.read(prefsProvider).makeHome,
+      comeBack: ref.read(connectionProvider.notifier).comeBack,
     ),
   );
 }
@@ -167,6 +168,8 @@ Future<bool> _installPicked(
       },
       beforeLaunch: usage?.prepare,
       usageReport: usage?.report,
+      comeBack: ref.read(connectionProvider.notifier).comeBack,
+      build: info?.versionCode,
     ),
   );
   return true;
@@ -185,6 +188,19 @@ Future<void> launchOpenDash(
   );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchOps(ref.read(adbProvider), viaHome: viaHome));
+}
+
+/// For an OpenDash that is installed while the stock dashboard is still the
+/// home screen: what an install does after installing.
+Future<void> makeOpenDashHome(BuildContext context, WidgetRef ref) async {
+  final ok = await confirm(
+    context,
+    title: 'Make OpenDash the home screen?',
+    body: kParkedWarning,
+    confirm: 'Make it home',
+  );
+  if (!ok || !context.mounted) return;
+  _run(context, ref, makeHomeOps(ref.read(adbProvider)));
 }
 
 /// Brings the stock Ola dashboard back — the recovery for a white screen after a

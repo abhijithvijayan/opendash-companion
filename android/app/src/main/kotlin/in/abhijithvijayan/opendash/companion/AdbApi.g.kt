@@ -203,7 +203,7 @@ class AdbApiError (
 
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ConnectReply (
-  /** 'ok', 'unauthorized' or 'unreachable'. */
+  /** 'ok', 'unauthorized', 'unreachable' or 'busy'. */
   val outcome: String,
   val detail: String? = null
 )
