@@ -19,6 +19,7 @@ import okio.ForwardingSource
 import okio.Path.Companion.toOkioPath
 import okio.source
 import java.io.File
+import java.io.InterruptedIOException
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -42,46 +43,53 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     override suspend fun connect(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {
         disconnectNow()
         val p = port.toInt()
+        // A head unit that has just restarted answers slowly: allow it three seconds.
         try {
-            Socket().use { it.connect(InetSocketAddress(host, p), 1500) }
+            Socket().use { it.connect(InetSocketAddress(host, p), 3000) }
         } catch (e: Exception) {
-            return@withContext ConnectReply("unreachable", e.javaClass.simpleName)
+            return@withContext ConnectReply("unreachable", "tcp: ${e.javaClass.simpleName}")
         }
-        // A short-lived probe decides "accepted or not": adbd that doesn't know
-        // this key just stops answering, so only a short read timeout tells.
-        val probe = Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 6000)
-        val accepted = try {
-            probe.shell("echo ok").output.trim() == "ok"
-        } catch (e: Exception) {
-            false
-        } finally {
-            runCatching { probe.close() }
+        val asked = AdbHandshake.probe(host, p, KadbCert.ensureReady().privateKeyPem, 3000, 6000)
+        if (asked.verdict == AdbHandshake.Verdict.SILENT) {
+            return@withContext ConnectReply("busy", "handshake: ${asked.detail}")
         }
-        if (!accepted) return@withContext ConnectReply("unauthorized", null)
+        val shell = shellProbe(host, p)
+        if (shell != null) {
+            // adbd took this phone's key (or asks for none) and still no shell
+            // answered: it is busy, not refusing. Anything else keeps the old
+            // reading, where an adbd that doesn't know the key stops answering.
+            val outcome = if (asked.verdict == AdbHandshake.Verdict.ACCEPTED) "busy" else "unauthorized"
+            return@withContext ConnectReply(outcome, "handshake: ${asked.detail}, shell: $shell")
+        }
         // The working client waits long: a cold start or the installer's dexopt
         // on the head unit can be silent for well over ten seconds.
         kadb = Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000)
-        ConnectReply("ok", null)
+        ConnectReply("ok", "handshake: ${asked.detail}")
+    }
+
+    /// Null when a short-lived client ran a shell line; else what stopped it.
+    private fun shellProbe(host: String, port: Int): String? {
+        val probe = Kadb.create(host, port, connectTimeout = 3000, socketTimeout = 6000)
+        return try {
+            if (probe.shell("echo ok").output.trim() == "ok") null else "unexpected answer"
+        } catch (e: Exception) {
+            e.javaClass.simpleName
+        } finally {
+            runCatching { probe.close() }
+        }
     }
 
     override suspend fun provision(host: String): ProvisionReply = withContext(Dispatchers.IO) {
         // adbd reads the key store line "<base64> <comment>"; keep only the key
         // bytes from publicKey() and tag it so the injected key is identifiable.
         val keyLine = publicKey().substringBefore(' ') + " adb@opendash"
-        val reply = WifiCanProvisioner.provision(host, keyLine)
+        val reply = WifiCanProvisioner.provision(host, keyLine) { shellProbe(host, 5555) == null }
         if (reply.outcome != "ok") return@withContext reply
-        // Key injected and adbd bounced. Give adbd a moment to accept us with a
-        // best-effort probe; the Dart layer re-runs connect() and decides, so we
-        // report "ok" regardless of what this probe sees.
-        runCatching {
-            val probe = Kadb.create(host, 5555, connectTimeout = 3000, socketTimeout = 6000)
-            try {
-                probe.shell("echo ok")
-            } finally {
-                runCatching { probe.close() }
-            }
-        }
-        ProvisionReply("ok", null)
+        // The key is in. Give adbd a moment to accept us with a best-effort
+        // probe; the Dart layer re-runs connect() and decides, so we report
+        // "ok" regardless of what this probe sees.
+        shellProbe(host, 5555)
+        reply
     }
 
     override suspend fun setScooterMode(host: String, mode: String): ProvisionReply = withContext(Dispatchers.IO) {
@@ -94,8 +102,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             val r = k.shell(command)
             ShellReply(r.allOutput, r.exitCode.toLong())
         } catch (e: Exception) {
-            dropOnFailure()
-            throw AdbApiError("connection_lost", e.message ?: e.javaClass.simpleName, null)
+            dropOnFailure(e)
+            throw AdbApiError("connection_lost", describe(e), null)
         }
     }
 
@@ -130,8 +138,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         } catch (e: Exception) {
             // A rider-requested stop isn't a failure: leave the connection up.
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
-            dropOnFailure()
-            throw AdbApiError("connection_lost", e.message ?: e.javaClass.simpleName, null)
+            dropOnFailure(e)
+            throw AdbApiError("connection_lost", describe(e), null)
         }
     }
 
@@ -141,8 +149,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             k.pull(File(localPath), remotePath)
         } catch (e: Exception) {
             File(localPath).delete()
-            dropOnFailure()
-            throw AdbApiError("connection_lost", e.message ?: e.javaClass.simpleName, null)
+            dropOnFailure(e)
+            throw AdbApiError("connection_lost", describe(e), null)
         }
     }
 
@@ -162,8 +170,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             throw AdbApiError("install_failed", e.message ?: "Install failed", null)
         } catch (e: Exception) {
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
-            dropOnFailure()
-            throw AdbApiError("connection_lost", e.message ?: e.javaClass.simpleName, null)
+            dropOnFailure(e)
+            throw AdbApiError("connection_lost", describe(e), null)
         }
     }
 
@@ -222,9 +230,14 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         return out
     }
 
-    private fun dropOnFailure() {
+    /// For the app's log: which exception it was, not only what it said.
+    private fun describe(e: Exception): String = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
+
+    /// A timeout leaves the socket open on a link that no longer answers, and
+    /// every later call would wait out the long read timeout on it again.
+    private fun dropOnFailure(e: Exception) {
         val k = kadb ?: return
-        if (!k.connectionCheck()) disconnectNow()
+        if (e is InterruptedIOException || e.cause is InterruptedIOException || !k.connectionCheck()) disconnectNow()
     }
 
     private fun disconnectNow() {

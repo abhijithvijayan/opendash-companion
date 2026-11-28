@@ -36,4 +36,20 @@ void main() {
     await _show(t, OperationState('Installing OpenDash', [_step(StepState.failed)], running: false));
     expect(find.text('Download from GitHub'), findsNothing);
   });
+
+  testWidgets('an install that has sent every byte says it is installing on the scooter, not a frozen 100%', (t) async {
+    final sending = OpStep('install', 'Install OpenDash')
+      ..state = StepState.running
+      ..progress = 0.5;
+    await _show(t, OperationState('Installing OpenDash', [sending], running: true));
+    expect(find.text('50%'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    final installing = OpStep('install', 'Install OpenDash')
+      ..state = StepState.running
+      ..detail = kInstallingOnScooter;
+    await _show(t, OperationState('Installing OpenDash 0.3.9', [installing], running: true));
+    expect(find.text('Installing on the scooter…'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
 }

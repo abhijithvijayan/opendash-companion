@@ -86,6 +86,30 @@ void main() {
       expect(unzip(b.zip).keys, ['companion.log']);
     });
 
+    test("the scooter's crash records go in a file of their own", () async {
+      final log = AppLog(File('${tmp.path}/companion.log'))..add('hello');
+      final adb = FakeAdb(answers: {
+        "date '+%Y": '2026-11-28 14:00:00\n#### opendash-companion tag system_server_crash\n'
+            '========================================\n2026-11-28 13:45:20 system_server_crash (text, 9 bytes)\nOOM in pm\n',
+      });
+      final b = await buildLogBundle(log, Directory('${tmp.path}/reports'),
+          adb: adb, kinds: const {LogKind.companion, LogKind.scooterCrashes}, summary: 'OpenDash: 0.3.9');
+      final z = unzip(b.zip);
+      expect(z.keys, unorderedEquals(['companion.log', 'summary.txt', 'scooter/system-crashes.txt']));
+      expect(z['scooter/system-crashes.txt'], contains('OOM in pm'));
+      expect(z['summary.txt'], 'OpenDash: 0.3.9\nscooter crash records: 1 entries\n');
+    });
+
+    test('crash records that cannot be read never fail the share', () async {
+      final log = AppLog(File('${tmp.path}/companion.log'))..add('hello');
+      final adb = FakeAdb(onShell: (cmd) => throw const AdbFailure('Lost the connection to the scooter.'));
+      final b = await buildLogBundle(log, Directory('${tmp.path}/reports'),
+          adb: adb, kinds: const {LogKind.companion, LogKind.scooterCrashes}, summary: 'OpenDash: 0.3.9');
+      final z = unzip(b.zip);
+      expect(z.keys, unorderedEquals(['companion.log', 'summary.txt']));
+      expect(z['summary.txt'], contains('scooter crash records: could not be read'));
+    });
+
     test("this app's log can be left out", () async {
       final adb = FakeAdb()..files['$kOpenDashLogDir/opendash.jsonl'] = 'x';
       final b = await buildLogBundle(
@@ -111,6 +135,77 @@ void main() {
       final second = await buildLogBundle(log, dir);
       expect(first.zip.existsSync(), isFalse);
       expect(second.zip.existsSync(), isTrue);
+    });
+  });
+
+  group("the scooter's crash records", () {
+    String entry(String at, String tag, String body) => '========================================\n$at $tag (text, ${body.length} bytes)\n$body\n';
+    String dump(String now, Map<String, String> perTag) => [
+      now,
+      for (final t in kCrashTags) '#### opendash-companion tag $t\n${perTag[t] ?? 'Drop box contents: 0 entries\nSearching for: $t\n'}\n',
+    ].join('\n');
+
+    test('keep the last 24 hours by the scooter\'s clock, each kind under its name', () {
+      final r = crashRecords(dump('2026-11-28 14:00:00', {
+        'system_server_crash': 'Drop box contents: 3 entries\nSearching for: system_server_crash\n\n'
+            '${entry('2026-11-20 09:00:00', 'system_server_crash', 'old crash')}'
+            '${entry('2026-11-28 13:45:20', 'system_server_crash', 'java.lang.OutOfMemoryError\n\tat com.android.server.pm.PackageManagerService.installPackage')}',
+        'SYSTEM_BOOT': entry('2026-11-28 13:46:50', 'SYSTEM_BOOT', 'Build: ola/s1/s1:10/QKQ1/1:user/test-keys'),
+      }));
+      expect(r.entries, 2);
+      expect(r.text, contains('== system_server_crash\n\n2026-11-28 13:45:20 system_server_crash (text,'));
+      expect(r.text, contains('PackageManagerService.installPackage'));
+      expect(r.text, contains('== SYSTEM_BOOT'));
+      expect(r.text, isNot(contains('old crash')));
+      expect(r.text, isNot(contains('Drop box contents')));
+      expect(r.text, isNot(contains('====')));
+    });
+
+    test('a kind with nothing in the last day keeps its newest entry: the clock is wrong during a restart', () {
+      final r = crashRecords(dump('2026-11-28 14:00:00', {
+        'SYSTEM_RESTART': '${entry('2023-05-01 00:00:10', 'SYSTEM_RESTART', 'first')}${entry('2023-05-01 00:00:40', 'SYSTEM_RESTART', 'second')}',
+      }));
+      expect(r.entries, 1);
+      expect(r.text, contains('second'));
+      expect(r.text, isNot(contains('first')));
+    });
+
+    test('the tail of an entry cut by the size cap is left out', () {
+      final r = crashRecords(dump('2026-11-28 14:00:00', {
+        'SYSTEM_LAST_KMSG': 'half a kernel line with no header\n${entry('2026-11-28 13:46:00', 'SYSTEM_LAST_KMSG', '[ 0.000000] Booting Linux')}',
+      }));
+      expect(r.text, isNot(contains('half a kernel line')));
+      expect(r.text, contains('Booting Linux'));
+    });
+
+    test('mask what names the scooter or the network', () {
+      final r = crashRecords(dump('2026-11-28 14:00:00', {
+        'SYSTEM_LAST_KMSG': entry(
+          '2026-11-28 13:46:00',
+          'SYSTEM_LAST_KMSG',
+          'Kernel command line: androidboot.serialno=4d2a9f01 androidboot.wifimacaddr=b4:ed:d5:25:2a:61\n'
+              'wlan0: 192.168.43.17 fe80::b6ed:d5ff:fe25:2a61 vin P52WXXXXXPA012345 ok',
+        ),
+      }));
+      expect(r.text, contains('androidboot.serialno=<serial>'));
+      expect(r.text, contains('<mac>'));
+      for (final secret in ['4d2a9f01', 'b4:ed:d5:25:2a:61', '192.168.43.17', 'fe80::b6ed', 'P52WXXXXXPA012345']) {
+        expect(r.text, isNot(contains(secret)));
+      }
+    });
+
+    test('nothing recorded is nothing to share', () {
+      expect(crashRecords(dump('2026-11-28 14:00:00', {})).entries, 0);
+      expect(crashRecords('').text, '');
+    });
+
+    test('are asked for in one line, per kind and capped on the scooter', () async {
+      final adb = FakeAdb();
+      await readCrashRecords(adb);
+      expect(adb.log.single, contains('dumpsys dropbox --print \$t 2>/dev/null | tail -c 49152'));
+      for (final t in kCrashTags) {
+        expect(adb.log.single, contains(t));
+      }
     });
   });
 

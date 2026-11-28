@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
 
+import '../adb/adb.dart';
 import '../releases/release.dart';
 import '../scooter/operations.dart';
 import '../state/providers.dart';
@@ -62,7 +63,10 @@ class ScooterScreen extends ConsumerWidget {
         ),
         body: switch (status) {
           null when conn.busy => const Center(child: CircularProgressIndicator()),
-          null => ListView(padding: const EdgeInsets.all(20), children: [_Lost(host: conn.host, error: conn.error)]),
+          null => ListView(
+              padding: const EdgeInsets.all(20),
+              children: [_Lost(host: conn.host, error: conn.error, starting: conn.outcome == ConnectOutcome.busy)],
+            ),
           ScooterStatus(isOlaHeadUnit: false) => ListView(
               padding: const EdgeInsets.all(20),
               children: [Notice(
@@ -80,15 +84,18 @@ class ScooterScreen extends ConsumerWidget {
 }
 
 class _Lost extends ConsumerWidget {
-  const _Lost({required this.host, this.error});
+  const _Lost({required this.host, this.error, this.starting = false});
   final String? host;
   final String? error;
 
+  /// The scooter answers, but Android on it isn't up yet.
+  final bool starting;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => Notice(
-          icon: Icons.wifi_off_rounded,
-          color: Theme.of(context).colorScheme.error,
-          title: 'Lost the connection to the scooter',
+          icon: starting ? Icons.hourglass_top_rounded : Icons.wifi_off_rounded,
+          color: starting ? Theme.of(context).colorScheme.tertiary : Theme.of(context).colorScheme.error,
+          title: starting ? "The scooter isn't ready yet" : 'Lost the connection to the scooter',
           body: error,
           actions: [
             if (host != null)
@@ -215,6 +222,19 @@ class _Body extends ConsumerWidget {
               label: const Text('Restart OpenDash'),
             ),
             const SizedBox(height: 10),
+            if (!status.openDashIsHome) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('make-home'),
+                onPressed: enabled ? () => makeOpenDashHome(context, ref) : null,
+                icon: const Icon(Icons.home_rounded),
+                label: const Text('Make OpenDash the home screen'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+                child: Text('OpenDash is installed, but the stock dashboard still comes up when the scooter starts.',
+                    style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ),
+            ],
             if (latest != null && latest.build <= status.openDashBuild!) ...[
               OutlinedButton.icon(
                 onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,

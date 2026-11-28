@@ -22,10 +22,11 @@ import java.util.concurrent.TimeUnit
 import wifican.WifiCanRpcGrpcKt
 
 /// Injects this phone's adb public key into a scooter over the firmware's
-/// unauthenticated `wifican` gRPC service (root, port 50005), then restarts
-/// adbd so it accepts us. Only Gen 1 (MoveOS 3) heads implement
-/// `ExecuteADBCommand`; a Gen 2 / MoveOS 4 head answers UNIMPLEMENTED, which we
-/// surface so the caller can route it to the sealed-scooter screen.
+/// unauthenticated `wifican` gRPC service (root, port 50005), next to the keys
+/// already there, and restarts adbd only if it still doesn't accept us. Only
+/// Gen 1 (MoveOS 3) heads implement `ExecuteADBCommand`; a Gen 2 / MoveOS 4
+/// head answers UNIMPLEMENTED, which we surface so the caller can route it to
+/// the sealed-scooter screen.
 object WifiCanProvisioner {
     private const val PORT = 50005
     private const val CALL_DEADLINE_SECONDS = 10L
@@ -34,8 +35,21 @@ object WifiCanProvisioner {
     private const val ADB_KEYS_FILE = "/data/misc/adb/adb_keys"
     private const val STAGED_KEY_FILE = "/data/local/tmp/opendash_adb_keys"
 
+    /// A shell script that leaves in [dest] every key now in [source] and
+    /// [pubKeyLine], each once. The keys already there belong to the rider's
+    /// other tools: a store holding only this phone's key locks those out.
+    internal fun mergeKeysScript(pubKeyLine: String, source: String, dest: String): String = listOf(
+        "T=$dest.new",
+        // `echo` ends a last line that has no newline; `grep .` drops empty lines.
+        "{ cat $source 2>/dev/null; echo; } | grep . > \$T",
+        "grep -qF -- '${pubKeyLine.substringBefore(' ')}' \$T || echo '$pubKeyLine' >> \$T",
+        "cat \$T > $dest",
+        "rm -f \$T",
+    ).joinToString("\n")
+
     /// [pubKeyLine] is the adb key store line to inject, e.g. "<base64> adb@opendash".
-    suspend fun provision(host: String, pubKeyLine: String): ProvisionReply = withContext(Dispatchers.IO) {
+    /// [accepted] answers whether adbd takes this phone as it runs now.
+    suspend fun provision(host: String, pubKeyLine: String, accepted: suspend () -> Boolean): ProvisionReply = withContext(Dispatchers.IO) {
         val channel = try {
             channel(host)
         } catch (e: Exception) {
@@ -52,28 +66,33 @@ object WifiCanProvisioner {
 
             // 2. Pick the key route. A legacy (MoveOS 3) head keeps a dedicated key
             //    file; writing to it AND adb_keys is what that generation honours.
-            //    A standard head has no such file: stage the key and bind-mount it
-            //    over /adb_keys.
+            //    A standard head has no such file: stage the keys and bind-mount
+            //    them over /adb_keys. Either way the keys already in the store stay.
             val probe = exec(channel, "ls $LEGACY_KEY_FILE")
             val isLegacy = probe.contains("adbkeymoveos3_pub_prod") &&
                 !probe.contains("No such file", ignoreCase = true)
 
             if (isLegacy) {
                 exec(channel, "echo $pubKeyLine>$LEGACY_KEY_FILE")
-                exec(channel, "echo $pubKeyLine>$ADB_KEYS_FILE")
+                exec(channel, mergeKeysScript(pubKeyLine, ADB_KEYS_FILE, ADB_KEYS_FILE))
             } else {
-                exec(channel, "echo $pubKeyLine>$STAGED_KEY_FILE")
-                exec(channel, "umount -l /adb_keys || true")
-                exec(channel, "mount --bind $STAGED_KEY_FILE /adb_keys")
+                // /adb_keys is read through whatever is mounted on it now: the
+                // ROM's own file, another tool's, or this staged file from before.
+                exec(channel, mergeKeysScript(pubKeyLine, "/adb_keys", STAGED_KEY_FILE))
+                exec(channel, "cmp -s /adb_keys $STAGED_KEY_FILE || { umount -l /adb_keys; mount --bind $STAGED_KEY_FILE /adb_keys; }")
             }
 
-            // 3. Bounce adbd so it re-reads the key store AND rebinds TCP 5555.
-            //    `stop adbd; start adbd` leaves adbd in USB mode on these heads and
-            //    never rebinds 5555, so `adb connect :5555` is refused. Instead set
-            //    the tcp port props and ask init to re-exec adbd via ctl.restart, so
-            //    it re-reads service.adb.tcp.port and listens on TCP.
+            // 3. adbd reads the key store at each sign-in, so it may take this
+            //    phone already. Restarting it drops every other adb session, so
+            //    that happens only when it is needed.
             exec(channel, "setprop persist.adb.tcp.port 5555")
             exec(channel, "setprop service.adb.tcp.port 5555")
+            if (accepted()) return@withContext ProvisionReply("ok", priorMode)
+
+            //    `stop adbd; start adbd` leaves adbd in USB mode on these heads and
+            //    never rebinds 5555, so `adb connect :5555` is refused. Instead ask
+            //    init to re-exec adbd via ctl.restart, so it re-reads
+            //    service.adb.tcp.port and listens on TCP.
             exec(channel, "setprop ctl.restart adbd")
 
             // Best-effort wait for adbd to come back LISTENing on 5555 before we

@@ -23,6 +23,9 @@ class FakeAdb implements Adb {
   Future<ConnectOutcome> connect(String host) async => ConnectOutcome.ok;
 
   @override
+  String? get connectDetail => null;
+
+  @override
   Future<(ProvisionOutcome, String?)> provision(String host) async {
     provisionCalls++;
     return (provisionOutcome, provisionDetail);

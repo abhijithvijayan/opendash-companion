@@ -105,6 +105,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final failed = conn.outcome == ConnectOutcome.unreachable && !conn.busy;
+    final notReady = conn.outcome == ConnectOutcome.busy && !conn.busy;
 
     return Scaffold(
       appBar: AppBar(
@@ -148,7 +149,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: cs.onSurfaceVariant)),
                       const SizedBox(width: 12),
-                      Text('Connecting to ${conn.host}…'),
+                      Flexible(child: Text(conn.note ?? 'Connecting to ${conn.host}…')),
                     ])
                   : const Text('Connect'),
             ),
@@ -159,6 +160,22 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 color: cs.error,
                 title: "Couldn't reach ${conn.host}",
                 body: conn.error ?? 'Check the address, and that the phone and the scooter are on the same network.',
+              ),
+            ],
+            if (notReady) ...[
+              const SizedBox(height: 12),
+              Notice(
+                icon: Icons.hourglass_top_rounded,
+                color: cs.tertiary,
+                title: "${conn.host} isn't ready yet",
+                body: conn.error,
+                actions: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                    onPressed: () => _connect(conn.host!),
+                    child: const Text('Try again'),
+                  ),
+                ],
               ),
             ],
             if (recents.isNotEmpty) ...[

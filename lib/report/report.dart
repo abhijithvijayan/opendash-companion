@@ -27,6 +27,10 @@ enum LogKind {
   /// The CAN bus recordings in the same folder: changed frames, event bursts
   /// and raw captures. Large; needed for a wrong reading or a fault.
   canBus,
+
+  /// Android's own record of system crashes and restarts on the scooter
+  /// ([readCrashRecords]). Not a file in OpenDash's folder.
+  scooterCrashes,
 }
 
 /// A log file in OpenDash's folder on the scooter.
@@ -101,6 +105,96 @@ Future<({int deleted, bool restarted})> clearScooterLogs(Adb adb, {required bool
   return (deleted: deleted, restarted: running);
 }
 
+/// The entries of Android's dropbox that say why the scooter's system
+/// process died or the scooter restarted. Unlike logcat they are still there
+/// after the restart.
+const kCrashTags = [
+  'system_server_crash',
+  'system_server_watchdog',
+  'system_server_anr',
+  'SYSTEM_BOOT',
+  'SYSTEM_RESTART',
+  'SYSTEM_LAST_KMSG',
+  'SYSTEM_TOMBSTONE',
+];
+
+/// The newest part of each tag is kept, so all seven stay under 350 KB.
+const _crashBytesPerTag = 48 * 1024;
+const _crashTagMark = '#### opendash-companion tag';
+final _crashEntry = RegExp(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+) \(.*\)\s*$', multiLine: true);
+
+final _crashCommand =
+    "date '+%Y-%m-%d %H:%M:%S'; "
+    'for t in ${kCrashTags.join(' ')}; do '
+    "echo '$_crashTagMark' \$t; "
+    'dumpsys dropbox --print \$t 2>/dev/null | tail -c $_crashBytesPerTag; '
+    'echo; done';
+
+final _serial = RegExp(r'(serialno|serial_number|ro\.serialno|ro\.boot\.serialno|Serial)(\s*[=:]\s*)[^\s,\]]+', caseSensitive: false);
+final _vin = RegExp(r'\b(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])(?=[A-HJ-NPR-Z0-9]*\d)[A-HJ-NPR-Z0-9]{17}\b');
+
+/// Dropbox text is Android's, not OpenDash's, so nothing has masked it: a
+/// kernel log names the scooter's serial number and its network addresses.
+String maskScooterIds(String text) => maskAddresses(
+  text.replaceAllMapped(_serial, (m) => '${m[1]}${m[2]}<serial>').replaceAll(_vin, '<vin>'),
+);
+
+/// What [_crashCommand] printed, as the text to share: per tag, the entries
+/// from the 24 hours before the scooter's own clock. Its clock starts at the
+/// firmware's build date after a restart until the network sets it, so an
+/// entry written during that restart can look years old: when a tag has
+/// nothing in the last day, its newest entry is kept instead. Empty when
+/// there are no entries at all.
+({String text, int entries}) crashRecords(String out) {
+  final firstBreak = out.indexOf('\n');
+  final now = DateTime.tryParse((firstBreak < 0 ? out : out.substring(0, firstBreak)).trim());
+  final sections = <String>[];
+  var kept = 0;
+  for (final chunk in out.split(_crashTagMark).skip(1)) {
+    final lineEnd = chunk.indexOf('\n');
+    if (lineEnd < 0) continue;
+    final tag = chunk.substring(0, lineEnd).trim();
+    final body = chunk.substring(lineEnd + 1);
+    // The cut at the size cap can leave the tail of an entry first: only
+    // text under a header line of this tag is an entry.
+    final heads = [
+      for (final m in _crashEntry.allMatches(body))
+        if (m[2] == tag) m,
+    ];
+    final entries = [
+      for (final (i, m) in heads.indexed)
+        (
+          at: DateTime.tryParse(m[1]!),
+          text: body.substring(m.start, i + 1 < heads.length ? heads[i + 1].start : body.length).replaceAll(RegExp(r'\n=+\s*$'), '').trimRight(),
+        ),
+    ];
+    if (entries.isEmpty) continue;
+    var recent = [
+      for (final e in entries)
+        if (now != null && e.at != null && now.difference(e.at!) <= const Duration(hours: 24)) e,
+    ];
+    if (recent.isEmpty) recent = [entries.last];
+    kept += recent.length;
+    sections.add(['== $tag', for (final e in recent) e.text].join('\n\n'));
+  }
+  if (sections.isEmpty) return (text: '', entries: 0);
+  final head =
+      "Android's record of system crashes and restarts on the scooter (dropbox).\n"
+      "The last 24 hours by the scooter's clock${now == null ? '' : ' ($now)'}, or the newest entry of a kind when it has none.\n"
+      'Network addresses, serial numbers and the VIN are masked.';
+  return (text: maskScooterIds('$head\n\n${sections.join('\n\n')}\n'), entries: kept);
+}
+
+/// Null when the scooter couldn't be asked. Never throws: this is extra
+/// evidence, and a share goes on without it.
+Future<({String text, int entries})?> readCrashRecords(Adb adb, {Duration timeout = const Duration(seconds: 30)}) async {
+  try {
+    return crashRecords((await adb.shell(_crashCommand).timeout(timeout)).output);
+  } catch (_) {
+    return null;
+  }
+}
+
 String formatBytes(int b) {
   if (b < 1024) return '$b B';
   if (b < 1024 * 1024) return '${(b / 1024).round()} KB';
@@ -119,7 +213,8 @@ class LogBundle {
 /// Zips the chosen [kinds] into [dir] (cleared first, so only the newest
 /// bundle is kept): this app's log, and from [remote] (the scooter's listing)
 /// the files of the chosen kinds, pulled over [adb]. A file that can't be
-/// pulled is left out and counted in [LogBundle.failed].
+/// pulled is left out and counted in [LogBundle.failed]. The scooter's crash
+/// records go in a file of their own, and can't fail the bundle.
 Future<LogBundle> buildLogBundle(
   AppLog log,
   Directory dir, {
@@ -153,6 +248,19 @@ Future<LogBundle> buildLogBundle(
       failed++;
     }
     onProgress?.call(i + 1, wanted.length);
+  }
+  if (adb != null && kinds.contains(LogKind.scooterCrashes)) {
+    final crashes = await readCrashRecords(adb);
+    if (crashes != null && crashes.entries > 0) {
+      final sub = await Directory('${work.path}/scooter').create();
+      await File('${sub.path}/system-crashes.txt').writeAsString(crashes.text);
+    }
+    if (summary != null) {
+      await File('${work.path}/summary.txt').writeAsString(
+        'scooter crash records: ${crashes == null ? 'could not be read' : crashes.entries == 0 ? 'none' : '${crashes.entries} entries'}\n',
+        mode: FileMode.append,
+      );
+    }
   }
   for (final d in work.listSync().whereType<Directory>()) {
     if (d.listSync().isEmpty) await d.delete();

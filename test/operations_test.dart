@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 
 import 'fake_adb.dart';
@@ -220,9 +223,216 @@ void main() {
     ]);
   });
 
-  test('readStatus on a device without the stock dashboard', () async {
-    final s = await readStatus(FakeAdb());
+  test('readStatus on a device without the stock dashboard, whose package manager answers', () async {
+    final s = await readStatus(FakeAdb(answers: {'pm path android': 'package:/system/framework/framework-res.apk'}));
     expect(s.isOlaHeadUnit, isFalse);
     expect(s.openDashBuild, isNull);
   });
+
+  test('a scooter whose package manager is not up yet is not called "not an Ola head unit"', () async {
+    // What a head unit says right after its system process restarted.
+    final adb = FakeAdb(onShell: (cmd) => cmd.startsWith('pm path') ? ShellReply(output: "cmd: Can't find service: package", exitCode: 20) : null);
+    await expectLater(readStatus(adb), throwsA(isA<ScooterNotReady>()));
+  });
+
+  test('a status line that gets no answer drops the link at once instead of waiting on it', () async {
+    final adb = _Silent();
+    await expectLater(
+      readStatus(adb, timeout: const Duration(milliseconds: 20)),
+      throwsA(isA<AdbFailure>().having((e) => e.message, 'message', 'Lost the connection to the scooter.')),
+    );
+    expect(adb.disconnects, 1);
+  });
+
+  group('an install whose answer was lost', () {
+    const dumpsys = 'dumpsys package in.abhijithvijayan.opendash';
+    const old = '    versionCode=30800 minSdk=24\n    versionName=0.3.8\n    lastUpdateTime=2026-11-20 10:00:00\n';
+    const fresh = '    versionCode=30900 minSdk=24\n    versionName=0.3.9\n    lastUpdateTime=2026-11-28 13:45:30\n';
+    const brokenPipe = InstallFailure('Install failed: cmd: Failure calling service package: Broken pipe (32)');
+
+    /// Answers [before] until the install has been tried, then each of [after] in turn (the last one for good).
+    FakeAdb scooter(Object error, String before, List<Object> after) {
+      late FakeAdb adb;
+      var reads = 0;
+      adb = FakeAdb(
+        answers: {'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'},
+        installError: error,
+        onShell: (cmd) {
+          if (cmd != dumpsys) return null;
+          if (!adb.log.any((c) => c.startsWith('install '))) return ShellReply(output: before, exitCode: 0);
+          final a = after[reads < after.length ? reads++ : after.length - 1];
+          if (a is String) return ShellReply(output: a, exitCode: 0);
+          throw a;
+        },
+      );
+      return adb;
+    }
+
+    Operation install(FakeAdb adb, ComeBack comeBack, {int? build = 30900}) =>
+        installOps(adb, '/c/o.apk', makeHome: true, comeBack: comeBack, build: build, settle: Duration.zero);
+
+    test('goes on to the home screen and the start when the scooter comes back with this build', () async {
+      for (final error in [brokenPipe, const AdbFailure('Lost the connection to the scooter.'), TimeoutException('install')]) {
+        final adb = scooter(error, old, ["cmd: Can't find service: package", fresh]);
+        var waits = 0;
+        final steps = await finish(install(adb, (stop) async => ++waits > 0));
+        expect(waits, 1);
+        final step = steps.firstWhere((s) => s.id == 'install');
+        expect(step.state, StepState.done, reason: '$error');
+        expect(step.detail, 'Installed (the scooter restarted during the install)');
+        expect(steps.map((s) => s.state), everyElement(StepState.done));
+        expect(adb.log, containsAllInOrder([
+          'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
+          'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+        ]));
+      }
+    });
+
+    test('a first install that went through is told from none by the package being there', () async {
+      final adb = scooter(brokenPipe, 'Unable to find package: in.abhijithvijayan.opendash', [fresh]);
+      final steps = await finish(install(adb, (stop) async => true));
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.done);
+    });
+
+    test('fails, saying the scooter restarted, when the old build is still there', () async {
+      final adb = scooter(brokenPipe, old, [old]);
+      final steps = await finish(install(adb, (stop) async => true));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.failed);
+      expect(step.detail, 'The scooter restarted during the install, and OpenDash was not installed. Try again.');
+      expect(steps.firstWhere((s) => s.id == 'home').state, StepState.waiting);
+      expect(adb.log.any((c) => c.startsWith('am start')), isFalse);
+    });
+
+    test('a reinstall of the build already there counts only when it was installed again', () async {
+      const same = '    versionCode=30900 minSdk=24\n    versionName=0.3.9\n    lastUpdateTime=2026-11-20 10:00:00\n';
+      final untouched = await finish(install(scooter(brokenPipe, same, [same]), (stop) async => true));
+      expect(untouched.firstWhere((s) => s.id == 'install').state, StepState.failed);
+      final again = await finish(install(scooter(brokenPipe, same, [fresh]), (stop) async => true));
+      expect(again.firstWhere((s) => s.id == 'install').state, StepState.done);
+    });
+
+    test('fails when the scooter is gone for good, without running the later steps', () async {
+      final adb = scooter(brokenPipe, old, [fresh]);
+      final steps = await finish(install(adb, (stop) async => false));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.failed);
+      expect(step.detail, startsWith("The scooter restarted during the install and hasn't come back yet."));
+      expect(adb.log.where((c) => c == dumpsys), hasLength(1), reason: 'nothing is read over a link that is not there');
+    });
+
+    test('a scooter that never says what is installed ends the wait: it is bounded', () async {
+      final adb = scooter(brokenPipe, old, ["cmd: Can't find service: package"]);
+      final steps = await finish(install(adb, (stop) async => true));
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.failed);
+      expect(adb.log.where((c) => c == dumpsys).length, 41);
+    });
+
+    test('a link that drops again while checking is waited for again', () async {
+      final adb = scooter(brokenPipe, old, [const AdbFailure('Lost the connection to the scooter.'), fresh]);
+      var waits = 0;
+      final steps = await finish(install(adb, (stop) async => ++waits > 0));
+      expect(waits, 2);
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.done);
+    });
+
+    test('the rider can cancel the wait', () async {
+      final adb = scooter(brokenPipe, old, [fresh]);
+      late Operation op;
+      op = install(adb, (stop) async {
+        expect(stop(), isFalse);
+        op.cancel();
+        return !stop();
+      });
+      final steps = await finish(op);
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.cancelled);
+      expect(steps.firstWhere((s) => s.id == 'launch').state, StepState.waiting);
+    });
+
+    test('an answer the installer did give is a failure at once', () async {
+      var waits = 0;
+      final adb = scooter(const InstallFailure('Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]'), old, [fresh]);
+      final steps = await finish(install(adb, (stop) async => ++waits > 0));
+      expect(waits, 0);
+      expect(steps.firstWhere((s) => s.id == 'install').detail, 'A build signed by a different key is installed. Uninstall it first.');
+    });
+
+    test('a link that was never there is a failure at once', () async {
+      var waits = 0;
+      final adb = scooter(const AdbFailure('Not connected to the scooter.', linkWasUp: false), old, [fresh]);
+      final steps = await finish(install(adb, (stop) async => ++waits > 0));
+      expect(waits, 0);
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.failed);
+    });
+
+    test('without the build in the APK there is nothing to compare, so it fails as before', () async {
+      var waits = 0;
+      final steps = await finish(install(scooter(brokenPipe, old, [fresh]), (stop) async => ++waits > 0, build: null));
+      expect(waits, 0);
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.failed);
+    });
+  });
+
+  test('once every byte is sent the install step says it is installing, with no frozen 100 %', () async {
+    final adb = _SlowInstall();
+    final seen = <(double?, String?)>[];
+    final op = installOps(adb, '/c/o.apk', makeHome: false);
+    final done = op.run().forEach((steps) {
+      final s = steps.firstWhere((s) => s.id == 'install');
+      if (s.state == StepState.running) seen.add((s.progress, s.detail));
+    });
+    await done;
+    expect(seen, containsAllInOrder([(0.5, null), (null, 'Installing on the scooter…')]));
+    expect(seen.any((s) => s.$1 == 1.0), isFalse);
+    expect(op.steps.firstWhere((s) => s.id == 'install').detail, isNull, reason: 'the note goes once it is installed');
+  });
+
+  test('making OpenDash the home screen runs the install\'s own home step, then starts it through the home screen', () async {
+    final adb = FakeAdb(answers: {'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'});
+    final steps = await finish(makeHomeOps(adb));
+    expect(adb.log, [
+      'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
+      'input keyevent KEYCODE_WAKEUP',
+      'am force-stop in.abhijithvijayan.opendash',
+      'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+    ]);
+    expect(steps.map((s) => s.label), ['Make OpenDash the home screen', 'Start OpenDash']);
+    expect(steps.every((s) => s.state == StepState.done), isTrue);
+  });
+
+  test('a refused home screen fails that operation, and nothing is started', () async {
+    final adb = FakeAdb(answers: {'cmd package set-home-activity': 'Error: Component not found'});
+    final steps = await finish(makeHomeOps(adb));
+    expect(steps.first.state, StepState.failed);
+    expect(adb.log.any((c) => c.startsWith('am start')), isFalse);
+  });
+
+  test('every step records how long it took, and a failure what the adb layer said', () async {
+    final op = Operation('t', [
+      (OpStep('a', 'A'), (s, ch) async {}),
+      (OpStep('b', 'B'), (s, ch) async => throw const AdbFailure('Lost the connection to the scooter.', cause: 'connection_lost: SocketTimeoutException: timeout')),
+    ]);
+    final steps = await finish(op);
+    expect(steps.every((s) => s.took != null), isTrue);
+    expect(steps.last.detail, 'Lost the connection to the scooter.');
+    expect(steps.last.cause, 'connection_lost: SocketTimeoutException: timeout');
+  });
+}
+
+class _Silent extends FakeAdb {
+  int disconnects = 0;
+  @override
+  Future<ShellReply> shell(String cmd) => Completer<ShellReply>().future;
+  @override
+  Future<void> disconnect() async => disconnects++;
+}
+
+class _SlowInstall extends FakeAdb {
+  @override
+  Future<void> install(String apkPath, List<String> options, {void Function(int sent, int total)? onProgress}) async {
+    onProgress?.call(5, 10);
+    await pumpEventQueue();
+    onProgress?.call(10, 10);
+    await pumpEventQueue();
+  }
 }

@@ -614,7 +614,7 @@ void main() {
   });
 
   test(
-    'access fallback: attempted-and-refused is sealed, otherwise copy-key',
+    'access fallback: refused is sealed, otherwise copy-key; a scooter that took the key is never sealed',
     () {
       expect(accessFallbackFor(null), AccessFallback.copyKey);
       expect(
@@ -626,7 +626,7 @@ void main() {
         AccessFallback.sealed,
       );
       expect(accessFallbackFor(ProvisionOutcome.failed), AccessFallback.sealed);
-      expect(accessFallbackFor(ProvisionOutcome.ok), AccessFallback.sealed);
+      expect(accessFallbackFor(ProvisionOutcome.ok), AccessFallback.copyKey);
     },
   );
 }

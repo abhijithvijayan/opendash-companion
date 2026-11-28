@@ -21,4 +21,12 @@ void main() {
   test('no code: first line', () {
     expect(explainInstallFailure('something odd\nmore'), 'Install failed: something odd');
   });
+  test('an installer that died gave no answer; one that refused did', () {
+    expect(installAnswerLost('Install failed: cmd: Failure calling service package: Broken pipe (32)'), isTrue);
+    expect(installAnswerLost("Install failed: cmd: Can't find service: package"), isTrue);
+    expect(installAnswerLost('Install failed: '), isTrue);
+    expect(installAnswerLost('Install failed: Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'), isFalse);
+    expect(installAnswerLost('Install failed: Failure [INSTALL_PARSE_FAILED_NOT_APK: Broken pipe]'), isFalse);
+    expect(installAnswerLost('Install failed: Error: unknown option'), isFalse);
+  });
 }

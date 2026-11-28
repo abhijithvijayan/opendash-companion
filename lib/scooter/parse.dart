@@ -11,6 +11,10 @@ import 'ids.dart';
   );
 }
 
+/// When the package was last installed or updated, as `dumpsys package` prints
+/// it. It changes with every install, also one of the same build.
+String? parseLastUpdateTime(String out) => RegExp(r'lastUpdateTime=(.+)').firstMatch(out)?.group(1)?.trim();
+
 String? parseHomeActivity(String out) {
   final lines = out
       .split('\n')

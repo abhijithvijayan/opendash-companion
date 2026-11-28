@@ -28,6 +28,9 @@ final reportsDirProvider = Provider<Directory>((ref) => Directory('${Directory.s
 /// Overridden in main with one in the app's files directory.
 final appLogProvider = Provider<AppLog>((ref) => AppLog(File('${Directory.systemTemp.path}/logs/companion.log')));
 
+/// The pause between two tries at a scooter that isn't answering yet.
+final pauseProvider = Provider<Future<void> Function(Duration)>((ref) => (d) => Future<void>.delayed(d));
+
 final httpProvider = Provider<http.Client>((ref) {
   final c = http.Client();
   ref.onDispose(c.close);
@@ -89,12 +92,16 @@ class RecentsNotifier extends Notifier<List<Recent>> {
 final recentsProvider = NotifierProvider<RecentsNotifier, List<Recent>>(RecentsNotifier.new);
 
 class ConnectionState {
-  const ConnectionState({this.host, this.outcome, this.status, this.busy = false, this.error, this.provision});
+  const ConnectionState({this.host, this.outcome, this.status, this.busy = false, this.error, this.provision, this.note});
   final String? host;
   final ConnectOutcome? outcome;
   final ScooterStatus? status;
   final bool busy;
   final String? error;
+
+  /// What the app is doing about the scooter while [busy], when it is more
+  /// than connecting.
+  final String? note;
 
   /// Result of auto-provisioning the adb key; null when it wasn't attempted.
   final ProvisionOutcome? provision;
@@ -116,34 +123,134 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   /// reads the prior mode under this same key.
   String? deviceKey(String? host) => _mac ?? host;
 
+  /// Seconds between tries while the scooter is on the network but not
+  /// answering adb, and after its adbd was told to restart. Bounded: about a
+  /// quarter and half a minute.
+  static const _whileBusy = [2, 3, 5, 5];
+  static const _afterProvision = [1, 2, 3, 4, 5, 5, 5, 5];
+
+  /// How long an install waits for a scooter that restarted under it.
+  static const _comeBackFor = Duration(minutes: 5);
+  static const _comeBackEvery = Duration(seconds: 5);
+
+  static const _settingUpAgain = 'The scooter restarted, setting up access again…';
+  static const _settingUp = 'Setting up access to the scooter…';
+
   Future<void> connect(String host, {String? mac}) async {
     host = normalizeHost(host);
     _mac = mac ?? macFromLinkLocal(host);
     state = ConnectionState(host: host, busy: true);
     try {
-      var outcome = await _adb.connect(host);
-      _log('connect $host: ${outcome.name}');
-      if (outcome == ConnectOutcome.unauthorized) {
-        final (prov, prior) = await _adb.provision(host);
-        _log('provision $host: ${prov.name}');
-        if (prov == ProvisionOutcome.ok) {
-          if (prior != null && prior.isNotEmpty && prior != 'mfg') {
-            await ref.read(prefsProvider).setPriorScooterMode(_mac ?? host, prior);
-          }
-          outcome = await _adb.connect(host);
-          _log('reconnect $host: ${outcome.name}');
-        }
-        if (outcome != ConnectOutcome.ok) {
-          state = ConnectionState(host: host, outcome: ConnectOutcome.unauthorized, provision: prov);
-          return;
-        }
+      // A scooter this phone has been on accepted its key then: asking again
+      // means it restarted and lost it.
+      final known = ref.read(recentsProvider).any((r) => r.host == host || r.addresses.contains(host) || (_mac != null && r.mac == _mac));
+      final r = await _reach(
+        host,
+        busyWaits: _whileBusy,
+        onProvision: () => state = ConnectionState(host: host, busy: true, note: known ? _settingUpAgain : _settingUp),
+      );
+      if (r.outcome == ConnectOutcome.ok) {
+        state = ConnectionState(host: host, outcome: ConnectOutcome.ok, busy: true);
+        await refresh();
+      } else if (r.provision == ProvisionOutcome.ok) {
+        // Access was set up, so this scooter is not sealed: its adbd is
+        // restarting, or the whole scooter is.
+        state = ConnectionState(
+          host: host,
+          outcome: ConnectOutcome.busy,
+          provision: r.provision,
+          error: "Access is set up, but the scooter isn't answering this phone yet. Give it a moment, then try again.",
+        );
+      } else if (r.outcome == ConnectOutcome.busy) {
+        state = ConnectionState(
+          host: host,
+          outcome: ConnectOutcome.busy,
+          error: "The scooter is on the network but isn't answering yet. It may still be starting; try again in a moment.",
+        );
+      } else {
+        state = ConnectionState(host: host, outcome: r.outcome, provision: r.provision);
       }
-      state = ConnectionState(host: host, outcome: outcome, busy: outcome == ConnectOutcome.ok);
-      if (outcome == ConnectOutcome.ok) await refresh();
     } catch (e) {
-      _log('connect $host failed: $e');
+      _log('connect $host failed: ${e.runtimeType}: ${maskAddresses('$e')}');
       state = ConnectionState(host: host, outcome: ConnectOutcome.unreachable, error: '$e');
     }
+  }
+
+  /// Connects, and sets up access when adbd refuses this phone's key. Only a
+  /// refusal does that: setting up restarts adbd, which a scooter that is
+  /// merely slow to answer doesn't need and other adb tools pay for.
+  Future<({ConnectOutcome outcome, ProvisionOutcome? provision})> _reach(
+    String host, {
+    required List<int> busyWaits,
+    bool Function()? stop,
+    void Function()? onProvision,
+  }) async {
+    var outcome = await _dial(host, 'connect', busyWaits, (o) => o == ConnectOutcome.busy, stop);
+    if (outcome != ConnectOutcome.unauthorized) return (outcome: outcome, provision: null);
+    onProvision?.call();
+    final (prov, detail) = await _adb.provision(host);
+    _log('provision $host: ${prov.name}${prov == ProvisionOutcome.ok || detail == null ? '' : ' (${maskAddresses(detail)})'}');
+    if (prov != ProvisionOutcome.ok) return (outcome: outcome, provision: prov);
+    if (detail != null && detail.isNotEmpty && detail != 'mfg') {
+      await ref.read(prefsProvider).setPriorScooterMode(_mac ?? host, detail);
+    }
+    // adbd may be restarting: one try right away says nothing about it.
+    outcome = await _dial(host, 'reconnect', _afterProvision, (_) => true, stop);
+    return (outcome: outcome, provision: prov);
+  }
+
+  /// Tries again after each of [waits] while [retry] says the outcome may
+  /// still change.
+  Future<ConnectOutcome> _dial(
+    String host,
+    String what,
+    List<int> waits,
+    bool Function(ConnectOutcome) retry,
+    bool Function()? stop,
+  ) async {
+    Future<ConnectOutcome> attempt() async {
+      final outcome = await _adb.connect(host);
+      final detail = _adb.connectDetail;
+      _log('$what $host: ${outcome.name}${detail == null ? '' : ' ($detail)'}');
+      return outcome;
+    }
+
+    var outcome = await attempt();
+    for (final seconds in waits) {
+      if (outcome == ConnectOutcome.ok || !retry(outcome) || (stop?.call() ?? false)) break;
+      await ref.read(pauseProvider)(Duration(seconds: seconds));
+      outcome = await attempt();
+    }
+    return outcome;
+  }
+
+  /// Waits for a scooter that stopped answering under a running operation to
+  /// accept this phone again (a restart loses the key, so access is set up
+  /// again when it asks). False when it isn't back in [_comeBackFor], can't
+  /// be set up, or [stop] says to give up. Leaves [state] alone: the
+  /// operation refreshes it when it ends.
+  Future<bool> comeBack(bool Function() stop) async {
+    final host = state.host;
+    if (host == null) return false;
+    _log('waiting for $host to come back');
+    final clock = Stopwatch()..start();
+    final tries = _comeBackFor.inSeconds ~/ _comeBackEvery.inSeconds;
+    for (var i = 0; i < tries && clock.elapsed < _comeBackFor; i++) {
+      if (stop()) return false;
+      if (i > 0) await ref.read(pauseProvider)(_comeBackEvery);
+      try {
+        final r = await _reach(host, busyWaits: const [], stop: stop);
+        if (r.outcome == ConnectOutcome.ok) {
+          _log('$host is back after ${clock.elapsed.inSeconds} s');
+          return true;
+        }
+        if (r.provision == ProvisionOutcome.unimplemented || r.provision == ProvisionOutcome.failed) break;
+      } catch (e) {
+        _log('reconnect $host failed: ${e.runtimeType}: ${maskAddresses('$e')}');
+      }
+    }
+    _log('$host did not come back (${clock.elapsed.inSeconds} s)');
+    return false;
   }
 
   Future<void> refresh() async {
@@ -151,14 +258,33 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     if (host == null || !state.connected) return;
     state = ConnectionState(host: host, outcome: state.outcome, status: state.status, busy: true);
     try {
-      final status = await readStatus(_adb);
+      final status = await _readStatus();
       _log(describeStatus(status));
       state = ConnectionState(host: host, outcome: ConnectOutcome.ok, status: status);
       await ref.read(recentsProvider.notifier).remember(host, mac: _mac, build: status.openDashBuild ?? 0);
+    } on ScooterNotReady {
+      _log("status: the scooter's package manager isn't answering yet");
+      state = ConnectionState(
+        host: host,
+        outcome: ConnectOutcome.busy,
+        error: 'The scooter is still starting. Give it a moment, then reconnect.',
+      );
     } on AdbFailure catch (e) {
-      _log('status read failed: ${e.message}');
+      _log('status read failed: ${e.message}${e.cause == null ? '' : ' [${maskAddresses(e.cause!)}]'}');
       state = ConnectionState(host: host, outcome: ConnectOutcome.unreachable, error: e.message);
     }
+  }
+
+  /// A scooter that has just restarted answers adb before Android is up.
+  Future<ScooterStatus> _readStatus() async {
+    for (final seconds in _whileBusy) {
+      try {
+        return await readStatus(_adb);
+      } on ScooterNotReady {
+        await ref.read(pauseProvider)(Duration(seconds: seconds));
+      }
+    }
+    return readStatus(_adb);
   }
 
   void _log(String line) => ref.read(appLogProvider).add(line);
@@ -280,5 +406,9 @@ String describeStatus(ScooterStatus s) {
 /// The app's log entry for a finished operation: every step and how it went.
 String describeOperation(String title, List<OpStep> steps, {bool background = false}) => [
       '${background ? 'background ' : ''}operation "$title":',
-      for (final st in steps) '  ${st.state.name.padRight(7)} ${st.label}${st.detail == null ? '' : ': ${st.detail}'}',
+      for (final st in steps)
+        '  ${st.state.name.padRight(7)} ${st.label}'
+            '${st.took == null ? '' : ' (${(st.took!.inMilliseconds / 1000).toStringAsFixed(1)} s)'}'
+            '${st.detail == null ? '' : ': ${st.detail}'}'
+            '${st.cause == null ? '' : ' [${maskAddresses(st.cause!)}]'}',
     ].join('\n');
