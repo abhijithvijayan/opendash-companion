@@ -31,9 +31,9 @@
 <hr />
 
 <p align="center">
-  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash isn't installed yet, with Install OpenDash 0.3.1" />
-  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash: downloading the release" />
-  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.3.1 installed and set as the home screen" />
+  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash 0.3.10 is not installed yet" />
+  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash 0.3.10: checking the release and installing it on the scooter" />
+  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.3.10 installed and set as the home screen" />
 </p>
 
 > **OpenDash Companion is an independent community project. It is not made, endorsed or supported by Ola Electric.** Read the [disclaimer](#disclaimer) before you use it.
@@ -69,14 +69,16 @@
 - **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust.
 - **Refuses anything that isn't an Ola head unit**, so it can't change the wrong device.
 - **Updates itself** from this repository's releases, through Android's own installer.
-- **Helps you report a problem**: **Share logs** lets you pick this app's log, OpenDash's own log and the CAN bus recordings from the scooter, zips them and opens the share sheet; **Report a problem** opens a GitHub issue with the versions filled in.
+- **Helps you report problems and manage logs**: **Share logs** lets you choose this app's log, OpenDash's log and CAN bus recordings for a zip to attach to a report. **Clear logs from scooter** removes OpenDash and CAN bus log files; raw recordings stay unless you choose to delete them too.
 
 ## Screenshots
 
 | | | |
 |:---:|:---:|:---:|
-| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does and the warranty notice" /><br />Before you start | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: this phone's adb key to add to the scooter" /><br />First time: this phone's adb key |
-| <img src="screenshots/scooter.png" width="240" alt="The scooter, without OpenDash, and the other apps on it" /><br />Your scooter and the apps on it | <img src="screenshots/done.png" width="240" alt="Every install step checked off" /><br />Every step, checked | <img src="screenshots/installed.png" width="240" alt="OpenDash installed as the home screen" /><br />Installed, ready to update or remove |
+| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does and the warranty notice" /><br />Before you start | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: sample screen showing where to find this phone's adb key" /><br />First time: this phone's adb key |
+| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.3.10 ready to install" /><br />Your scooter and the apps on it | <img src="screenshots/done.png" width="240" alt="OpenDash 0.3.10 installation completed" /><br />Every install step, checked | <img src="screenshots/installed.png" width="240" alt="OpenDash 0.3.10 installed as the home screen" /><br />Installed, ready to update or remove |
+| <img src="screenshots/about-share-logs.png" width="240" alt="About screen with Share logs and report links" /><br />Help is available even before connecting | <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash and CAN bus logs to share" /><br />Choose logs for a report |
+| <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings by default |  |  |
 
 ## Before You Start
 
