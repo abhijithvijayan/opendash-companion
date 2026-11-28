@@ -249,41 +249,81 @@ Future<void> clearScooterLogsFromScooter(BuildContext context, WidgetRef ref) as
     return;
   }
 
-  final count = logs.length;
-  final bytes = logs.fold<int>(0, (total, log) => total + log.bytes);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Clear logs from the scooter?'),
-      content: Text(
-        'This deletes $count OpenDash log and CAN recording files (${formatBytes(bytes)}). '
-        'OpenDash will restart afterward. Park and lock the scooter first. '
-        'The companion app’s own log is not affected.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-        FilledButton(
-          key: const ValueKey('confirm-clear-scooter-logs'),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Clear logs'),
-        ),
-      ],
-    ),
-  );
-  if (confirmed != true || !context.mounted) return;
+  final status = conn.status!;
+  final alsoRaw = await _confirmClear(context, logs);
+  if (alsoRaw == null || !context.mounted) return;
 
-  final busy = _Busy(context, 'Stopping OpenDash and clearing logs…');
+  final busy = _Busy(context, 'Clearing logs…');
   try {
-    final deleted = await clearScooterLogs(adb);
+    final done = await clearScooterLogs(adb, viaHome: status.openDashIsHome, raw: alsoRaw);
     await ref.read(connectionProvider.notifier).refresh();
     busy.close();
     if (context.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text('Cleared $deleted scooter log files. OpenDash restarted.')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('Cleared ${_files(done.deleted, 'scooter log file')}.${done.restarted ? ' OpenDash restarted.' : ''}')),
+      );
     }
   } catch (e) {
     busy.close();
     if (context.mounted) messenger.showSnackBar(SnackBar(content: Text("Couldn't clear the scooter's logs: $e")));
   }
+}
+
+String _files(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
+
+/// Says what will go, per kind. Null if the rider backs out; otherwise
+/// whether their raw recordings go too, which is never the default.
+Future<bool?> _confirmClear(BuildContext context, List<ScooterLog> logs) {
+  final raw = logs.where((l) => l.isRaw).toList();
+  final own = logs.where((l) => l.kind == LogKind.openDash).length;
+  final can = logs.where((l) => l.kind == LogKind.canBus && !l.isRaw).length;
+  var alsoRaw = false;
+  return showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) {
+        final kinds = [
+          if (own > 0) _files(own, 'OpenDash log file'),
+          if (can > 0) _files(can, 'CAN bus recording'),
+          if (alsoRaw) _files(raw.length, 'raw recording'),
+        ];
+        final bytes = logs.where((l) => alsoRaw || !l.isRaw).fold<int>(0, (total, l) => total + l.bytes);
+        return AlertDialog(
+          title: const Text('Clear logs from the scooter?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                kinds.isEmpty
+                    ? 'Only raw recordings are on the scooter. They are kept unless you tick the box.'
+                    : 'This deletes ${kinds.join(', ')} (${formatBytes(bytes)}). '
+                          'If OpenDash is running, it restarts afterward. Park and lock the scooter first. '
+                          'The companion app’s own log is not affected.',
+              ),
+              if (raw.isNotEmpty)
+                CheckboxListTile(
+                  key: const ValueKey('clear-raw-recordings'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: alsoRaw,
+                  onChanged: (v) => setState(() => alsoRaw = v!),
+                  title: Text('Also delete raw recordings (${raw.length})'),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(
+              key: const ValueKey('confirm-clear-scooter-logs'),
+              onPressed: kinds.isEmpty ? null : () => Navigator.pop(dialogContext, alsoRaw),
+              child: const Text('Clear logs'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 /// "Report a problem" and "Share logs", with what the logs hold.
