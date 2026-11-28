@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/report/report.dart';
 import 'package:opendash_companion/scooter/ids.dart';
@@ -182,19 +184,100 @@ drwxrws--- 2 10224 1078  4096 2026-11-25 17:30 old
       expect(seen, ['0/5', '1/5', '2/5', '3/5', '4/5', '5/5']);
     });
 
-    test('clearing stops and restarts OpenDash and removes only listed log files', () async {
-      final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing});
-      final count = await clearScooterLogs(adb);
-      expect(count, 5);
-      final stop = adb.log.indexOf('am force-stop $kOpenDashPackage');
-      final remove = adb.log.indexWhere((c) => c.startsWith('rm -f '));
-      final start = adb.log.indexOf('am start -W -n $kOpenDashActivity');
-      expect(stop, greaterThanOrEqualTo(0));
-      expect(remove, greaterThan(stop));
-      expect(start, greaterThan(remove));
-      expect(adb.log[remove], contains('opendash.1.jsonl'));
-      expect(adb.log[remove], contains('raw-1.jsonl'));
-      expect(adb.log[remove], isNot(contains('notes.txt')));
+    group('clearing', () {
+      const pid = 'pidof $kOpenDashPackage';
+      const stop = 'am force-stop $kOpenDashPackage';
+      const direct = 'am start -S -W -n $kOpenDashActivity';
+      const home = 'am start -a android.intent.action.MAIN -c android.intent.category.HOME';
+      int at(FakeAdb adb, String prefix) => adb.log.indexWhere((c) => c.startsWith(prefix));
+
+      test('a running OpenDash is stopped, only listed files are removed, and it is started again', () async {
+        final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing, pid: '4242\n'});
+        final done = await clearScooterLogs(adb, viaHome: false);
+        expect(done, (deleted: 4, restarted: true));
+        expect(at(adb, stop), greaterThanOrEqualTo(0));
+        expect(at(adb, 'rm -f '), greaterThan(at(adb, stop)));
+        expect(at(adb, direct), greaterThan(at(adb, 'rm -f ')));
+        final rm = adb.log[at(adb, 'rm -f ')];
+        expect(rm, contains('opendash.1.jsonl'));
+        expect(rm, contains('bus-20261125T120235-273.jsonl'));
+        expect(rm, isNot(contains('notes.txt')));
+      });
+
+      test("the rider's raw recordings are kept unless asked for", () async {
+        final kept = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing});
+        expect((await clearScooterLogs(kept, viaHome: false)).deleted, 4);
+        expect(kept.log[at(kept, 'rm -f ')], isNot(contains('raw-1.jsonl')));
+
+        final gone = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing});
+        expect((await clearScooterLogs(gone, viaHome: false, raw: true)).deleted, 5);
+        expect(gone.log[at(gone, 'rm -f ')], contains('$kOpenDashLogDir/raw-1.jsonl'));
+      });
+
+      test('an OpenDash that is not running is neither stopped nor started', () async {
+        for (final viaHome in [false, true]) {
+          final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing});
+          final done = await clearScooterLogs(adb, viaHome: viaHome);
+          expect(done, (deleted: 4, restarted: false));
+          expect(adb.log.where((c) => c.startsWith('am ') || c.startsWith('input ')), isEmpty);
+          expect(at(adb, 'rm -f '), greaterThanOrEqualTo(0));
+        }
+      });
+
+      test('a scooter that cannot say whether OpenDash runs counts as not running', () async {
+        final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing, pid: '/system/bin/sh: pidof: not found'});
+        expect((await clearScooterLogs(adb, viaHome: false)).restarted, isFalse);
+        expect(adb.log.where((c) => c.startsWith('am ')), isEmpty);
+      });
+
+      test('an OpenDash that is the home screen comes back through the home screen', () async {
+        final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing, pid: '4242'});
+        await clearScooterLogs(adb, viaHome: true);
+        expect(at(adb, home), greaterThan(at(adb, 'rm -f ')));
+        expect(at(adb, direct), -1);
+      });
+
+      test('a removal that fails still starts OpenDash again, and is the error reported', () async {
+        final adb = FakeAdb(
+          answers: {'ls -ln $kOpenDashLogDir': listing, pid: '4242', 'am start': 'Error: no'},
+          onShell: (cmd) => cmd.startsWith('rm -f ') ? ShellReply(output: 'rm: Read-only file system', exitCode: 1) : null,
+        );
+        await expectLater(
+          clearScooterLogs(adb, viaHome: false),
+          throwsA(isA<AdbFailure>().having((e) => e.message, 'message', 'Could not remove OpenDash log files.')),
+        );
+        expect(at(adb, direct), greaterThan(at(adb, 'rm -f ')));
+      });
+
+      test('a lost link while removing still tries to start OpenDash again', () async {
+        final adb = FakeAdb(
+          answers: {pid: '4242'},
+          onShell: (cmd) => cmd.startsWith('ls -ln') ? throw const AdbFailure('Lost the connection to the scooter.') : null,
+        );
+        await expectLater(
+          clearScooterLogs(adb, viaHome: false),
+          throwsA(isA<AdbFailure>().having((e) => e.message, 'message', 'Lost the connection to the scooter.')),
+        );
+        expect(at(adb, direct), greaterThanOrEqualTo(0));
+      });
+
+      test('a restart that fails is said, after the logs are gone', () async {
+        final adb = FakeAdb(answers: {'ls -ln $kOpenDashLogDir': listing, pid: '4242', 'am start': 'Error: Activity class does not exist.'});
+        await expectLater(
+          clearScooterLogs(adb, viaHome: false),
+          throwsA(isA<AdbFailure>().having((e) => e.message, 'message', contains('could not be restarted'))),
+        );
+        expect(at(adb, 'rm -f '), greaterThanOrEqualTo(0));
+      });
+
+      test('nothing is removed when OpenDash cannot be stopped', () async {
+        final adb = FakeAdb(
+          answers: {'ls -ln $kOpenDashLogDir': listing, pid: '4242'},
+          onShell: (cmd) => cmd == stop ? ShellReply(output: '', exitCode: 1) : null,
+        );
+        await expectLater(clearScooterLogs(adb, viaHome: false), throwsA(isA<AdbFailure>()));
+        expect(at(adb, 'rm -f '), -1);
+      });
     });
   });
 }

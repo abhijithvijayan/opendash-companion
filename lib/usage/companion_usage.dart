@@ -12,9 +12,37 @@ String usageIsoWeek(DateTime date) {
   return '${thursday.year}-W${week.toString().padLeft(2, '0')}';
 }
 
-/// Creates the exact outer request accepted by `server/usage`.
-String usagePingRequest(String ping, {int bits = 22}) =>
-    jsonEncode({'ping': ping, 'n': usageProof(ping, bits: bits)});
+/// What the usage server stores, and so all that is forwarded from what
+/// OpenDash published: anything else in its answer stays on the scooter.
+const usagePayloadKeys = [
+  'v',
+  'app',
+  'build',
+  'gen',
+  'model',
+  'moveos',
+  'stock',
+  'android',
+  'screen',
+  'density',
+  'density_default',
+  'maker',
+  'device',
+  'board',
+  'soc',
+  'abi',
+  'ram_gb',
+  'fw',
+  'patch',
+];
+
+/// The inner `ping` of a first report for [week], from OpenDash's [payload].
+String usagePing(Map<String, Object?> payload, String week) => jsonEncode({
+  for (final k in usagePayloadKeys)
+    if (payload.containsKey(k)) k: payload[k],
+  'week': week,
+  'new': true,
+});
 
 Future<int> usageProofAsync(String ping, {int bits = 22}) =>
     Isolate.run(() => usageProof(ping, bits: bits));

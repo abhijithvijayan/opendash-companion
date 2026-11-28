@@ -23,6 +23,8 @@ void main() {
       child: const MaterialApp(home: AboutScreen()),
     ));
     expect(find.text('Development build'), findsOneWidget);
+    expect(find.textContaining('one anonymous install report'), findsOneWidget);
+    expect(find.textContaining('collects nothing'), findsNothing);
     for (final key in [
       'about-repo',
       'about-issues-companion',

@@ -4,6 +4,7 @@ import 'package:archive/archive_io.dart';
 
 import '../adb/adb.dart';
 import '../scooter/ids.dart';
+import '../scooter/operations.dart';
 import 'app_log.dart';
 
 /// A new issue on [repo] with the versions filled in. Nothing that identifies
@@ -39,6 +40,10 @@ class ScooterLog {
       : _canLog.hasMatch(name)
       ? LogKind.canBus
       : null;
+
+  /// A capture the rider started by hand, unlike the rest, which OpenDash
+  /// writes by itself.
+  bool get isRaw => name.startsWith('raw-');
 }
 
 final _openDashLog = RegExp(r'^opendash(\.\d+)?\.jsonl$');
@@ -55,33 +60,45 @@ List<ScooterLog> parseScooterLogs(String ls) => [
 /// Lists OpenDash's logs on the scooter without pulling anything.
 Future<List<ScooterLog>> listScooterLogs(Adb adb) async => parseScooterLogs((await adb.shell('ls -ln $kOpenDashLogDir')).output);
 
-/// Stops OpenDash before removing its event logs and CAN recordings, so open
-/// file handles cannot keep writing into deleted files, then starts it again.
+/// Removes OpenDash's event logs and CAN recordings, and the rider's raw
+/// recordings only when [raw]. A running OpenDash is stopped first, so open
+/// file handles cannot keep writing into deleted files, and started again
+/// after, also when the removal failed. One that was not running is left
+/// alone: the rider may be on the stock dashboard.
 /// Only names accepted by [parseScooterLogs] are ever passed to `rm`.
-Future<int> clearScooterLogs(Adb adb) async {
-  final stop = await adb.shell('am force-stop $kOpenDashPackage');
-  if (stop.exitCode != 0) throw AdbFailure('Could not stop OpenDash before clearing its logs.');
+Future<({int deleted, bool restarted})> clearScooterLogs(Adb adb, {required bool viaHome, bool raw = false}) async {
+  final running = RegExp(r'^\d+( \d+)*$').hasMatch((await adb.shell('pidof $kOpenDashPackage')).output.trim());
+  if (running) {
+    final stop = await adb.shell('am force-stop $kOpenDashPackage');
+    if (stop.exitCode != 0) throw const AdbFailure('Could not stop OpenDash before clearing its logs.');
+  }
 
   Object? clearError;
-  var count = 0;
+  var deleted = 0;
   try {
-    final logs = await listScooterLogs(adb);
+    final logs = [
+      for (final l in await listScooterLogs(adb))
+        if (raw || !l.isRaw) l,
+    ];
     if (logs.isNotEmpty) {
       final paths = logs.map((l) => '$kOpenDashLogDir/${l.name}').join(' ');
       final removed = await adb.shell('rm -f $paths');
-      if (removed.exitCode != 0) throw AdbFailure('Could not remove OpenDash log files.');
-      count = logs.length;
+      if (removed.exitCode != 0) throw const AdbFailure('Could not remove OpenDash log files.');
+      deleted = logs.length;
     }
   } catch (e) {
     clearError = e;
   }
 
-  final launch = await adb.shell('am start -W -n $kOpenDashActivity');
-  if (clearError != null) throw clearError;
-  if (launch.exitCode != 0 || launch.output.contains('Error') || launch.output.contains('Exception')) {
-    throw AdbFailure('The logs were cleared, but OpenDash could not be restarted.');
+  if (running) {
+    final launch = launchOps(adb, viaHome: viaHome);
+    await launch.run().drain<void>();
+    if (clearError == null && launch.failed) {
+      throw const AdbFailure('The logs were cleared, but OpenDash could not be restarted.');
+    }
   }
-  return count;
+  if (clearError != null) throw clearError;
+  return (deleted: deleted, restarted: running);
 }
 
 String formatBytes(int b) {

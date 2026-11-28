@@ -105,9 +105,10 @@ Future<bool> _installPicked(
   WidgetRef ref,
   String path,
 ) async {
+  final info = await ref.read(inspectProvider)(path);
   final verdict = verifyApk(
     fileSha256: await sha256OfFile(path),
-    info: await ref.read(inspectProvider)(path),
+    info: info,
     pinnedCert: kOpenDashCertSha256,
     expectedPackage: kOpenDashPackage,
   );
@@ -148,6 +149,11 @@ Future<bool> _installPicked(
     confirm: 'Install',
   );
   if (!ok || !context.mounted) return false;
+  final usage = companionUsageSteps(
+    ref.read(adbProvider),
+    ref.read(httpProvider),
+    build: info?.versionCode,
+  );
   _run(
     context,
     ref,
@@ -155,31 +161,12 @@ Future<bool> _installPicked(
       ref.read(adbProvider),
       path,
       makeHome: ref.read(prefsProvider).makeHome,
-      cleanup: _clearPicked,
-      beforeLaunch: kUsagePingUrl.isEmpty
-          ? null
-          : companionUsagePreparation(ref.read(adbProvider)),
-      usageReport: kUsagePingUrl.isEmpty
-          ? null
-          : (
-              OpStep('usage', 'Report this install'),
-              (step, changed) async {
-                try {
-                  await sendCompanionUsagePing(
-                    ref.read(adbProvider),
-                    ref.read(httpProvider),
-                    kUsagePingUrl,
-                    step,
-                  );
-                } on StepWarning {
-                  rethrow;
-                } catch (_) {
-                  throw const StepWarning(
-                    'OpenDash will retry reporting this install when it can reach the server.',
-                  );
-                }
-              },
-            ),
+      cleanup: () async {
+        await usage?.abandon();
+        await _clearPicked();
+      },
+      beforeLaunch: usage?.prepare,
+      usageReport: usage?.report,
     ),
   );
   return true;

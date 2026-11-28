@@ -5,7 +5,11 @@ import 'package:opendash_companion/adb/adb_api.g.dart';
 
 /// Records every command; answers a shell line from the first matching prefix.
 class FakeAdb implements Adb {
-  FakeAdb({Map<String, String>? answers, this.installError}) : answers = answers ?? {};
+  FakeAdb({Map<String, String>? answers, this.installError, this.onShell}) : answers = answers ?? {};
+
+  /// Answers a shell line before [answers] does, when it returns one: for a
+  /// command that fails, or whose answer changes.
+  final ShellReply? Function(String cmd)? onShell;
 
   final Map<String, String> answers;
   final Object? installError;
@@ -34,6 +38,8 @@ class FakeAdb implements Adb {
   @override
   Future<ShellReply> shell(String cmd) async {
     log.add(cmd);
+    final scripted = onShell?.call(cmd);
+    if (scripted != null) return scripted;
     for (final e in answers.entries) {
       if (cmd.startsWith(e.key)) return ShellReply(output: e.value, exitCode: 0);
     }

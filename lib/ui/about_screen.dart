@@ -47,7 +47,10 @@ class AboutScreen extends ConsumerWidget {
           const Notice(
             icon: Icons.shield_outlined,
             title: 'Privacy',
-            body: 'This app talks only to your scooter and to GitHub. It collects nothing.',
+            body:
+                'This app talks to your scooter and to GitHub. After installing OpenDash it also sends one anonymous install report: '
+                'the same version and scooter model details OpenDash sends itself, with no identifier. '
+                'Turn off "Count this install" in OpenDash to stop it.',
           ),
           const SectionLabel('Notifications'),
           Card(

@@ -119,8 +119,10 @@ class Operation {
         }
         step.progress = null;
         emit();
-        if (step.state == StepState.failed || step.state == StepState.cancelled)
+        if (step.state == StepState.failed ||
+            step.state == StepState.cancelled) {
           break;
+        }
       }
       try {
         await cleanup?.call();
@@ -137,20 +139,22 @@ String _firstLine(String s) => s.trim().split('\n').first;
 
 StepAction shellStep(Adb adb, String cmd) => (step, changed) async {
   final r = await adb.shell(cmd);
-  if (r.exitCode != 0)
+  if (r.exitCode != 0) {
     throw StepError(
       _firstLine(r.output).isEmpty
           ? 'The scooter refused: $cmd'
           : _firstLine(r.output),
     );
+  }
 };
 
 StepAction _soft(Adb adb, String cmd, String warning) => (step, changed) async {
   final r = await adb.shell(cmd);
   if (r.exitCode != 0 ||
       r.output.contains('Error') ||
-      r.output.contains('Exception'))
+      r.output.contains('Exception')) {
     throw StepWarning(warning);
+  }
 };
 
 /// Wake the display, force-stop, then relaunch. Via the HOME intent Android hands the app a fresh Surface,
@@ -168,8 +172,9 @@ StepAction _launch(
         ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME'
         : 'am start -S -W -n $activity',
   );
-  if (r.output.contains('Error') || r.output.contains('Exception'))
+  if (r.output.contains('Error') || r.output.contains('Exception')) {
     throw StepError(_firstLine(r.output));
+  }
 };
 
 Operation installOps(
@@ -278,10 +283,11 @@ Operation launchStockOps(Adb adb, {required bool viaHome}) =>
 
 StepAction _pmUninstall(Adb adb, String pkg) => (step, changed) async {
   final r = await adb.shell('pm uninstall $pkg');
-  if (!r.output.contains('Success'))
+  if (!r.output.contains('Success')) {
     throw StepError(
       _firstLine(r.output).isEmpty ? 'Uninstall failed.' : _firstLine(r.output),
     );
+  }
 };
 
 /// Restoring `cust` closes the scooter's ports, so a dropped link after the
@@ -323,8 +329,9 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
     ]);
 
 Operation uninstallOtherOps(Adb adb, String pkg) {
-  if (isStockPackage(pkg))
+  if (isStockPackage(pkg)) {
     throw ArgumentError.value(pkg, 'pkg', 'stock packages are never removed');
+  }
   return Operation('Removing $pkg', [
     (OpStep('uninstall', 'Uninstall $pkg'), _pmUninstall(adb, pkg)),
   ]);
@@ -367,8 +374,9 @@ class ScooterStatus {
 
 Future<ScooterStatus> readStatus(Adb adb) async {
   final stock = await adb.shell('pm path $kStockPackage');
-  if (!stock.output.contains('package:'))
+  if (!stock.output.contains('package:')) {
     return const ScooterStatus(isOlaHeadUnit: false);
+  }
   final od = parseDumpsysVersion(
     (await adb.shell('dumpsys package $kOpenDashPackage')).output,
   );
