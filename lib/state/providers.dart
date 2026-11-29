@@ -8,6 +8,7 @@ import '../adb/adb_api.g.dart';
 import '../discovery/identity.dart';
 import '../flows.dart';
 import '../releases/release.dart';
+import '../scooter/channel_handoff.dart';
 import '../scooter/operations.dart';
 import '../report/app_log.dart';
 import '../scooter/ids.dart';
@@ -308,11 +309,29 @@ final knownBuildProvider = Provider<int?>((ref) {
   return b == 0 ? null : b;
 });
 
-final openDashReleaseProvider = FutureProvider<ReleaseCheck>(
-    (ref) => fetchLatest(ref.watch(httpProvider), repo: kOpenDashRepo, jsonAsset: 'opendash-release.json'));
+/// "Beta updates" as the rider set it in this app, kept; null while they haven't.
+class BetaPick extends Notifier<bool?> {
+  @override
+  bool? build() => ref.read(prefsProvider).betaUpdates;
 
-final companionReleaseProvider = FutureProvider<ReleaseCheck>(
-    (ref) => fetchLatest(ref.watch(httpProvider), repo: kCompanionRepo, jsonAsset: 'companion-release.json'));
+  Future<void> set(bool on) async {
+    state = on;
+    await ref.read(prefsProvider).setBetaUpdates(on);
+  }
+}
+
+final betaPickProvider = NotifierProvider<BetaPick, bool?>(BetaPick.new);
+
+/// The channel releases are looked up on, for OpenDash and for this app:
+/// the rider's pick, else the connected OpenDash's own, else stable.
+final betaChannelProvider = Provider<bool>(
+    (ref) => channelShown(ref.watch(connectionProvider.select((c) => c.status)), ref.watch(betaPickProvider)));
+
+final openDashReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLatest(ref.watch(httpProvider),
+    repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: ref.watch(betaChannelProvider)));
+
+final companionReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLatest(ref.watch(httpProvider),
+    repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: ref.watch(betaChannelProvider)));
 
 class SkipNotifier extends Notifier<int> {
   SkipNotifier(this.companion);

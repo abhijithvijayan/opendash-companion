@@ -74,6 +74,84 @@ void main() {
     expect(rel.notes.length, 8000);
   });
 
+  group('the beta channel', () {
+    const list = 'https://api.github.com/repos/abhijithvijayan/opendash/releases?per_page=5';
+    Map<String, Object?> gh(String version, {bool pre = false, bool draft = false}) => {
+          'tag_name': 'v$version',
+          'html_url': 'https://github.com/abhijithvijayan/opendash/releases/tag/v$version',
+          'published_at': '2026-11-30T10:00:00Z',
+          'body': 'Notes for $version.',
+          'prerelease': pre,
+          'draft': draft,
+          'assets': [
+            {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/$version.json'},
+            {'name': 'opendash-$version.apk', 'browser_download_url': 'https://dl/opendash-$version.apk'},
+          ],
+        };
+    MockClient listing(List<Map<String, Object?>> releases, Map<String, int> builds, {int status = 200, List<http.Request>? seen}) =>
+        MockClient((req) async {
+          seen?.add(req);
+          final u = req.url.toString();
+          if (u == list) return http.Response(jsonEncode(releases), status);
+          if (u == _latest) return http.Response(jsonEncode(releases.firstWhere((r) => r['prerelease'] != true)), 200);
+          for (final e in builds.entries) {
+            if (u == 'https://dl/${e.key}.json') {
+              return http.Response(
+                  jsonEncode({'version': e.key, 'build': e.value, 'apk': 'opendash-${e.key}.apk', 'sha256': 'ab12cd'}), 200);
+            }
+          }
+          return http.Response('nope', 404);
+        });
+    Future<Release> found(MockClient c, {bool beta = true}) async =>
+        ((await fetchLatest(c, repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json', beta: beta)) as ReleaseFound).release;
+
+    test('stable asks for the newest full release only', () async {
+      final seen = <http.Request>[];
+      final c = listing([gh('0.4.0-beta.1', pre: true), gh('0.3.0')], {'0.4.0-beta.1': 30051, '0.3.0': 30000}, seen: seen);
+      final r = await found(c, beta: false);
+      expect(r.version, '0.3.0');
+      expect(r.prerelease, isFalse);
+      expect(seen.first.url.toString(), _latest);
+    });
+
+    test('beta takes the highest build of the newest releases, pre-release or not', () async {
+      final seen = <http.Request>[];
+      final c = listing([gh('0.4.0-beta.2', pre: true), gh('0.3.1'), gh('0.4.0-beta.1', pre: true)],
+          {'0.4.0-beta.2': 39952, '0.3.1': 30100, '0.4.0-beta.1': 39951},
+          seen: seen);
+      final r = await found(c);
+      expect(r.version, '0.4.0-beta.2');
+      expect(r.build, 39952);
+      expect(r.prerelease, isTrue);
+      expect(r.notes, 'Notes for 0.4.0-beta.2.');
+      expect(r.apkUrl, 'https://dl/opendash-0.4.0-beta.2.apk');
+      expect(seen.first.url.toString(), list);
+      expect(seen.first.url.queryParameters.keys, ['per_page'], reason: 'nothing about the rider');
+      expect(seen.first.headers['User-Agent'], 'OpenDashCompanion');
+    });
+
+    test('a stable newer than every beta is what a beta rider gets', () async {
+      final c = listing([gh('0.4.0'), gh('0.4.0-beta.2', pre: true)], {'0.4.0': 40000, '0.4.0-beta.2': 39952});
+      final r = await found(c);
+      expect(r.version, '0.4.0');
+      expect(r.prerelease, isFalse);
+    });
+
+    test('drafts and releases without their files are left out', () async {
+      final c = listing([gh('0.5.0', draft: true), gh('0.4.1-beta.1', pre: true), gh('0.4.0')],
+          {'0.5.0': 50000, '0.4.0': 40000});
+      expect((await found(c)).version, '0.4.0');
+    });
+
+    test('nothing usable is ReleaseMissing; a refused list is CheckFailed', () async {
+      expect(await fetchLatest(listing([], {}), repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json', beta: true),
+          isA<ReleaseMissing>());
+      expect(
+          await fetchLatest(listing([], {}, status: 403), repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json', beta: true),
+          isA<CheckFailed>());
+    });
+  });
+
   group('offerUpdate', () {
     const rel = Release(version: '0.2.1', build: 2041, sha256: 'a', apkUrl: 'u', apkName: 'n');
     test('nothing installed → offered', () => expect(offerUpdate(rel, installedBuild: null), isTrue));

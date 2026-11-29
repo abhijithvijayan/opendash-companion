@@ -5,7 +5,8 @@ import '../scooter/ids.dart';
 import 'notify.dart';
 import 'release.dart';
 
-/// Headless update check: fetch both channels, notify about anything new, and
+/// Headless update check: fetch both apps' releases (on the beta channel
+/// when the rider turned it on here), notify about anything new, and
 /// remember what was announced. Plugins and the client are injected.
 Future<bool> runUpdateCheck({
   required Prefs prefs,
@@ -18,7 +19,8 @@ Future<bool> runUpdateCheck({
     final builds = [for (final r in prefs.recents) r.build ?? 0];
     final installedOpenDash = builds.isEmpty ? 0 : builds.reduce((a, b) => a > b ? a : b);
 
-    final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json');
+    final beta = prefs.betaUpdates ?? false;
+    final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
     final odNotice = decideNotice(
       latest: od is ReleaseFound ? od.release : null,
       installedBuild: installedOpenDash,
@@ -33,7 +35,7 @@ Future<bool> runUpdateCheck({
     // A dev build (build 0) never offers itself an update.
     if (kCompanionBuild == 0) return true;
 
-    final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json');
+    final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
     final coNotice = decideNotice(
       latest: co is ReleaseFound ? co.release : null,
       installedBuild: kCompanionBuild,

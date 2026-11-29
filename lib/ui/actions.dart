@@ -6,6 +6,7 @@ import '../adb/adb_api.g.dart';
 import '../flows.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart';
+import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
@@ -21,13 +22,28 @@ const _uninstallNote =
     'OpenDash turned off the stock dashboard\'s update auto-download. Use OpenDash\'s '
     '"Restore stock update settings" first, or turn it on later in the stock dashboard.';
 
-/// The theme picked on the scooter screen, as an install step; null when
-/// there is nothing to hand OpenDash.
-ThemeStep? _themeStep(WidgetRef ref) {
+/// The theme picked on the scooter screen that an install hands OpenDash;
+/// null when there is nothing to hand it.
+String? _themeSent(WidgetRef ref) {
   final status = ref.read(connectionProvider).status;
-  final theme = status == null ? null : themeToSend(status, ref.read(themePickProvider));
+  return status == null ? null : themeToSend(status, ref.read(themePickProvider));
+}
+
+/// [_themeSent] as an install step.
+HandoffStep? _themeStep(WidgetRef ref) {
+  final status = ref.read(connectionProvider).status;
+  final theme = _themeSent(ref);
   if (status == null || theme == null) return null;
   return themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null);
+}
+
+/// The update channel shown on the scooter screen, as an install step; null
+/// when OpenDash is already on it.
+HandoffStep? _channelStep(WidgetRef ref) {
+  final status = ref.read(connectionProvider).status;
+  final beta = status == null ? null : channelToSend(status, ref.read(betaPickProvider));
+  if (status == null || beta == null) return null;
+  return channelHandoffStep(ref.read(adbProvider), beta, inboxThere: status.accepts != null);
 }
 
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
@@ -63,6 +79,8 @@ Future<void> installFromGitHub(
       inspect: ref.read(inspectProvider),
       makeHome: ref.read(prefsProvider).makeHome,
       theme: _themeStep(ref),
+      themeSent: _themeSent(ref),
+      channel: _channelStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
     ),
   );
@@ -162,12 +180,12 @@ Future<bool> _installPicked(
     confirm: 'Install',
   );
   if (!ok || !context.mounted) return false;
-  final theme = _themeStep(ref);
+  final themeSent = _themeSent(ref);
   final usage = companionUsageSteps(
     ref.read(adbProvider),
     ref.read(httpProvider),
     build: info?.versionCode,
-    theme: theme?.theme,
+    theme: themeSent,
   );
   _run(
     context,
@@ -182,7 +200,8 @@ Future<bool> _installPicked(
       },
       beforeLaunch: usage?.prepare,
       usageReport: usage?.report,
-      theme: theme,
+      theme: _themeStep(ref),
+      channel: _channelStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
     ),

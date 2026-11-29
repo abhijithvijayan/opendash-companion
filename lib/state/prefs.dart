@@ -86,6 +86,10 @@ class Prefs {
   int get lastNotifiedCompanion => _p.getInt('last_notified_companion') ?? 0;
   Future<void> setLastNotifiedCompanion(int b) => _p.setInt('last_notified_companion', b);
 
+  /// "Beta updates" as the rider set it here; null while they haven't.
+  bool? get betaUpdates => _p.getBool('beta_updates');
+  Future<void> setBetaUpdates(bool v) => _p.setBool('beta_updates', v);
+
   bool get makeHome => _p.getBool('make_home') ?? true;
   Future<void> setMakeHome(bool v) => _p.setBool('make_home', v);
 }

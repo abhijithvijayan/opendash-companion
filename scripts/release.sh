@@ -99,5 +99,10 @@ echo "  dist/$APK"
 echo "  dist/companion-release.json"
 echo "Signed by (SHA-256 of the certificate): $CERT"
 echo
-echo "To publish:"
-echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file <notes.md>"
+if [[ "$VERSION" == *-* ]]; then
+  echo "To publish, as a pre-release (offered only to riders who turned on Beta updates):"
+  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file <notes.md> --prerelease"
+else
+  echo "To publish, as a full release (offered to everyone):"
+  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file <notes.md>"
+fi

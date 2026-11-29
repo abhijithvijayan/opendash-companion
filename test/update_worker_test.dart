@@ -72,6 +72,37 @@ void main() {
     expect(sent.any((t) => t.contains('Companion')), isFalse);
   });
 
+  test('on the beta channel it asks for the newest releases, pre-releases included', () async {
+    final prefs = await _prefs();
+    await prefs.setBetaUpdates(true);
+    final seen = <String>[];
+    final sent = <String>[];
+    final client = MockClient((req) async {
+      final u = req.url.toString();
+      seen.add(u);
+      if (u == 'https://api.github.com/repos/abhijithvijayan/opendash/releases?per_page=5') {
+        return http.Response(
+            jsonEncode([
+              {
+                'prerelease': true,
+                'assets': [
+                  {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/b.json'},
+                  {'name': 'b.apk', 'browser_download_url': 'https://dl/b.apk'},
+                ],
+              },
+            ]),
+            200);
+      }
+      if (u == 'https://dl/b.json') {
+        return http.Response(jsonEncode({'version': '0.3.0-beta.1', 'build': 2045, 'apk': 'b.apk', 'sha256': 'ab'}), 200);
+      }
+      return http.Response('nope', 404);
+    });
+    await runUpdateCheck(prefs: prefs, client: client, notify: (t, b) async => sent.add(t));
+    expect(seen.first, 'https://api.github.com/repos/abhijithvijayan/opendash/releases?per_page=5');
+    expect(sent, ['OpenDash 0.3.0-beta.1 is available']);
+  });
+
   test('a failed OpenDash fetch notifies nothing and still returns true', () async {
     final prefs = await _prefs();
     final sent = <String>[];

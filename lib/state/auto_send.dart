@@ -6,13 +6,15 @@ import '../scooter/operations.dart';
 import 'providers.dart';
 
 /// Whether the app sends [r] to the scooter without being asked: only when
-/// OpenDash checks for updates by itself, and never a build skipped on either
-/// side or already sent.
+/// OpenDash checks for updates by itself, never a build skipped on either
+/// side or already sent, and a pre-release only to an OpenDash on the beta
+/// channel.
 bool shouldAutoSend(Release r, ScooterStatus s, {required int companionSkipped}) {
   final accepts = s.accepts;
   final installed = s.openDashBuild;
   if (accepts == null || !accepts.auto || installed == null) return false;
   if (r.build <= installed) return false;
+  if (r.prerelease && accepts.beta != true) return false;
   if (r.build == accepts.skipped || r.build == companionSkipped) return false;
   return s.stagedBuild != r.build;
 }
