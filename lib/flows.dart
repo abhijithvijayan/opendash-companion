@@ -138,6 +138,7 @@ Operation githubInstallOps(
     url: usagePingUrl,
     build: r.build,
     poll: usagePoll,
+    theme: theme?.theme,
   );
   return Operation(
     'Installing OpenDash ${r.version}',
@@ -192,6 +193,7 @@ UsageSteps? companionUsageSteps(
   int? build,
   Duration poll = const Duration(seconds: 2),
   Duration timeout = const Duration(seconds: 20),
+  String? theme,
 }) {
   if (url.isEmpty) return null;
   // The old answer is gone (or there never was one), so [report] may run.
@@ -252,7 +254,10 @@ UsageSteps? companionUsageSteps(
         final p = usage['payload'];
         if (p is Map && p['stock'] is String && p['stock'] != '') {
           payload = p.cast<String, Object?>();
-          break;
+          // The theme picked here reaches OpenDash a few seconds after it
+          // starts: the first report waits for it, so it does not count a
+          // Classic that was never kept. Past the wait it goes as it is.
+          if (theme == null || p['theme'] == theme) break;
         }
       }
       await Future<void>.delayed(poll);

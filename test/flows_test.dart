@@ -286,6 +286,32 @@ void main() {
       expect(cleared(adb), isFalse);
     });
 
+    test('a theme picked here is waited for, so the first report does not count Classic', () async {
+      var reads = 0;
+      String withTheme(String theme) {
+        final a = jsonDecode(answer()) as Map<String, Object?>;
+        ((a['usage']! as Map)['payload']! as Map)['theme'] = theme;
+        return jsonEncode(a);
+      }
+
+      final adb = FakeAdb(
+        answers: {'am start': 'Status: ok'},
+        onShell: (cmd) => cmd == accepts ? ShellReply(output: withTheme(++reads < 3 ? 'classic' : 'apex'), exitCode: 0) : null,
+      );
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'apex')!;
+      final steps = await installOps(
+        adb,
+        '/c/o.apk',
+        makeHome: true,
+        beforeLaunch: usage.prepare,
+        usageReport: usage.report,
+        cleanup: usage.abandon,
+      ).run().last;
+      expect(steps.last.state, StepState.done);
+      final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
+      expect(ping['theme'], 'apex');
+    });
+
     test('a report that gets no answer is given up, and stays for OpenDash to retry', () async {
       final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Status: ok'});
       final usage = companionUsageSteps(

@@ -58,7 +58,7 @@ typedef ManualRoute = ({String url, String hint});
 
 /// The theme handoff step (`theme_handoff.dart`), and whether it goes before
 /// OpenDash is started or after.
-typedef ThemeStep = ({(OpStep, StepAction) step, bool beforeLaunch});
+typedef ThemeStep = ({(OpStep, StepAction) step, bool beforeLaunch, String theme});
 
 class Operation {
   Operation(

@@ -64,6 +64,7 @@ ThemeStep themeHandoffStep(
   int tries = 20,
 }) => (
   beforeLaunch: inboxThere,
+  theme: theme,
   step: (
     OpStep('theme', 'Set the dashboard theme'),
     (step, changed) async {
