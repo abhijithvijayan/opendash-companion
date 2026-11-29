@@ -23,6 +23,7 @@ const usagePayloadKeys = [
   'moveos',
   'stock',
   'android',
+  'theme',
   'screen',
   'density',
   'density_default',

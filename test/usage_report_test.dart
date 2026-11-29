@@ -33,6 +33,7 @@ void main() {
         'app': '0.3.10',
         'stock': '4.6.14',
         'fw': 'x',
+        'theme': 'apex',
         'vin': 'SECRET',
         'week': '1999-W01',
         'new': false,
@@ -43,6 +44,7 @@ void main() {
       'app': '0.3.10',
       'stock': '4.6.14',
       'fw': 'x',
+      'theme': 'apex',
       'week': '2026-W48',
       'new': true,
     });
