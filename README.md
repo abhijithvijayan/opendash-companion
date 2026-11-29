@@ -31,9 +31,9 @@
 <hr />
 
 <p align="center">
-  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash 0.3.10 is not installed yet" />
-  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash 0.3.10: checking the release and installing it on the scooter" />
-  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.3.10 installed and set as the home screen" />
+  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash 0.4.0 not installed yet, with the dashboard theme to pick" />
+  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash 0.4.0: checking the release and installing it on the scooter" />
+  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.4.0 installed and set as the home screen" />
 </p>
 
 > **OpenDash Companion is an independent community project. It is not made, endorsed or supported by Ola Electric.** Read the [disclaimer](#disclaimer) before you use it.
@@ -76,8 +76,8 @@
 | | | |
 |:---:|:---:|:---:|
 | <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does and the warranty notice" /><br />Before you start | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: sample screen showing where to find this phone's adb key" /><br />First time: this phone's adb key |
-| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.3.10 ready to install" /><br />Your scooter and the apps on it | <img src="screenshots/done.png" width="240" alt="OpenDash 0.3.10 installation completed" /><br />Every install step, checked | <img src="screenshots/installed.png" width="240" alt="OpenDash 0.3.10 installed as the home screen" /><br />Installed, ready to update or remove |
-| <img src="screenshots/about-share-logs.png" width="240" alt="About screen with Share logs and report links" /><br />Help is available even before connecting | <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash and CAN bus logs to share" /><br />Choose logs for a report |
+| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.4.0 ready to install and its dashboard theme to pick" /><br />Your scooter and the apps on it | <img src="screenshots/done.png" width="240" alt="OpenDash 0.4.0 installation completed" /><br />Every install step, checked | <img src="screenshots/installed.png" width="240" alt="OpenDash 0.4.0 installed as the home screen" /><br />Installed, ready to update or remove |
+| <img src="screenshots/about-share-logs.png" width="240" alt="About screen with Share logs and report links" /><br />Help is available even before connecting | <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash, CAN bus logs and the scooter's crash records to share" /><br />Choose logs for a report |
 | <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings by default |  |  |
 
 ## Before You Start
