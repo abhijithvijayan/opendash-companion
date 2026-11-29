@@ -5,6 +5,7 @@ import '../adb/adb.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
+import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'actions.dart';
@@ -323,7 +324,7 @@ class _Body extends ConsumerWidget {
           ],
           const SectionLabel('Other apps on the scooter'),
           Text(
-            "Apps installed on top of the stock software. This app can't vouch for them; remove any you don't trust.",
+            "Apps installed on top of the stock software. The ones OpenDash offers are checked against their developer's key; for the rest, remove any you don't trust.",
             style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
@@ -455,17 +456,59 @@ class _OtherApps extends ConsumerWidget {
       child: Column(children: [
         for (final (i, a) in others.indexed) ...[
           if (i > 0) const Divider(indent: 16),
-          ListTile(
-            title: Text(a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}'),
-            trailing: TextButton(
-              style: TextButton.styleFrom(foregroundColor: cs.error),
-              onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
-              child: const Text('Uninstall'),
-            ),
-          ),
+          _OtherAppTile(app: a, enabled: enabled),
         ],
       ]),
+    );
+  }
+}
+
+class _OtherAppTile extends ConsumerWidget {
+  const _OtherAppTile({required this.app, required this.enabled});
+  final OtherApp app;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final a = app;
+    final known = kKnownApps[a.package];
+    final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
+    return ListTile(
+      key: ValueKey('other-app-${a.package}'),
+      leading: switch (a.signer) {
+        SignerCheck.genuine => Tooltip(
+            message: 'Signed by its developer',
+            child: Icon(Icons.verified_rounded, color: cs.primary),
+          ),
+        SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
+        _ => null,
+      },
+      title: Text(known?.name ?? a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text([
+            if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
+            version,
+          ].join(' · ')),
+          if (a.signer == SignerCheck.mismatch)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                "Not signed by ${known!.name}'s developer, so it isn't the app OpenDash installs. "
+                'Remove it unless you put this copy there yourself.',
+                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
+              ),
+            ),
+        ],
+      ),
+      trailing: TextButton(
+        style: TextButton.styleFrom(foregroundColor: cs.error),
+        onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
+        child: const Text('Uninstall'),
+      ),
     );
   }
 }

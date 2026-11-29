@@ -2,7 +2,9 @@ import 'dart:async';
 
 import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
+import 'apk_signer.dart';
 import 'ids.dart';
+import 'known_apps.dart';
 import 'parse.dart';
 import 'pm_errors.dart';
 
@@ -480,16 +482,26 @@ Operation uninstallOtherOps(Adb adb, String pkg) {
   if (isStockPackage(pkg)) {
     throw ArgumentError.value(pkg, 'pkg', 'stock packages are never removed');
   }
-  return Operation('Removing $pkg', [
-    (OpStep('uninstall', 'Uninstall $pkg'), _pmUninstall(adb, pkg)),
+  final name = appLabel(pkg);
+  return Operation('Removing $name', [
+    (OpStep('uninstall', 'Uninstall $name'), _pmUninstall(adb, pkg)),
   ]);
 }
 
 class OtherApp {
-  const OtherApp(this.package, this.versionName, {required this.isOpenDash});
+  const OtherApp(
+    this.package,
+    this.versionName, {
+    required this.isOpenDash,
+    this.signer,
+  });
   final String package;
   final String? versionName;
   final bool isOpenDash;
+
+  /// For an app OpenDash offers: whether its developer signed it. Null for
+  /// any other app, which there is no key to check against.
+  final SignerCheck? signer;
 }
 
 class ScooterStatus {
@@ -573,7 +585,17 @@ Future<ScooterStatus> readStatus(
       final v = parseDumpsysVersion(
         (await sh('dumpsys package $pkg')).output,
       );
-      others.add(OtherApp(pkg, v.versionName, isOpenDash: false));
+      final known = kKnownApps[pkg];
+      others.add(
+        OtherApp(
+          pkg,
+          v.versionName,
+          isOpenDash: false,
+          signer: known == null
+              ? null
+              : checkSigner(known, await installedSigners(sh, pkg)),
+        ),
+      );
     }
   }
   OpenDashAccepts? accepts;

@@ -90,3 +90,12 @@ int? parseStagedBuild(String out) => switch (_json(out)?['build']) {
   final int b => b,
   _ => null,
 };
+
+/// The APK `pm path` names for a package: its base.apk when it is split.
+String? parsePmPath(String out) {
+  final paths = [
+    for (final l in const LineSplitter().convert(out))
+      if (l.trim().startsWith('package:')) l.trim().substring('package:'.length),
+  ];
+  return paths.where((p) => p.endsWith('/base.apk')).firstOrNull ?? paths.firstOrNull;
+}

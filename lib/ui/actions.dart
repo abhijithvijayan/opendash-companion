@@ -8,6 +8,7 @@ import '../releases/release.dart';
 import '../releases/verify.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
+import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
@@ -327,10 +328,14 @@ Future<void> uninstallOther(
   WidgetRef ref,
   String pkg,
 ) async {
+  final known = kKnownApps[pkg];
   final ok = await confirm(
     context,
-    title: 'Uninstall $pkg?',
-    body: 'This removes $pkg and its data from the scooter.',
+    title: 'Uninstall ${known?.name ?? pkg}?',
+    body: known == null
+        ? 'This removes $pkg and its data from the scooter.'
+        : 'This removes ${known.name} and its data from the scooter. '
+              'You can install it again from Apps in OpenDash.',
     confirm: 'Uninstall',
     danger: true,
   );

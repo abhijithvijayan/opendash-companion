@@ -188,8 +188,18 @@ void main() {
 
   test('uninstalling another app', () async {
     final adb = FakeAdb(answers: {'pm uninstall': 'Success'});
-    await finish(uninstallOtherOps(adb, 'com.example.mod'));
+    final op = uninstallOtherOps(adb, 'com.example.mod');
+    expect(op.title, 'Removing com.example.mod');
+    await finish(op);
     expect(adb.log, ['pm uninstall com.example.mod']);
+  });
+
+  test('an app from OpenDash\'s catalogue is removed by its name', () async {
+    final adb = FakeAdb(answers: {'pm uninstall': 'Success'});
+    final op = uninstallOtherOps(adb, 'com.brave.browser');
+    expect(op.title, 'Removing Brave');
+    await finish(op);
+    expect(adb.log, ['pm uninstall com.brave.browser']);
   });
 
   test('uninstalling the stock dashboard or Ola packages is refused', () {
