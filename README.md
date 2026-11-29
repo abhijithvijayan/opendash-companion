@@ -101,7 +101,7 @@ The app checks for a new OpenDash and a new version of itself each time you open
 
 ## Privacy
 
-The app talks to your scooter and to GitHub (`api.github.com` and the release downloads). When OpenDash's **Count this install** setting is on, it can send OpenDash's anonymous install-count message from the phone's connection after installing OpenDash. It sends the same limited scooter/version details OpenDash would send itself; it sends no VIN, serial, MAC address or other per-unit ID. Turn that setting off in OpenDash to stop the message. The companion has no account or crash reporting. Its log stays on the phone; it leaves only when you share it.
+The app talks to your scooter and to GitHub (`api.github.com` and the release downloads). When OpenDash's **Count this install** setting is on, it can send OpenDash's anonymous install-count message from the phone's connection after installing OpenDash. It sends the same limited scooter/version details OpenDash would send itself, including the name of the dashboard theme in use (from OpenDash's own list, the same for everyone on that theme); it sends no VIN, serial, MAC address or other per-unit ID. Turn that setting off in OpenDash to stop the message. The companion has no account or crash reporting. Its log stays on the phone; it leaves only when you share it.
 
 ## Building from Source
 
