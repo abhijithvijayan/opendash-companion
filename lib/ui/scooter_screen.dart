@@ -7,6 +7,7 @@ import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'actions.dart';
 import 'release_notes_sheet.dart';
+import 'theme_picker.dart';
 import 'report_actions.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
@@ -162,6 +163,9 @@ class _Body extends ConsumerWidget {
             _ => const SizedBox.shrink(),
           },
           const SectionLabel('OpenDash'),
+          // Before a first install the choice comes first; once installed,
+          // what the rider came for (update, start) stays on top.
+          if (!installed) ...[ThemePicker(status: status, enabled: enabled), const SizedBox(height: 16)],
           // When the stock dash is the home app (always so when OpenDash isn't
           // installed), offer to relaunch it — the fix for a white screen after
           // a restart. The HOME intent gives it a fresh Surface.
@@ -256,6 +260,7 @@ class _Body extends ConsumerWidget {
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
           ],
+          if (installed) ...[const SizedBox(height: 6), ThemePicker(status: status, enabled: enabled), const SizedBox(height: 10)],
           Card(
             child: SwitchListTile(
               value: ref.watch(makeHomeProvider),

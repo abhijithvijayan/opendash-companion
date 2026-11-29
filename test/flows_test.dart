@@ -12,6 +12,7 @@ import 'package:opendash_companion/flows.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/theme_handoff.dart';
 
 import 'fake_adb.dart';
 
@@ -55,6 +56,29 @@ void main() {
       adb.log.where((c) => c.startsWith('install ')).single,
       startsWith('install ${dir.path}/o.apk'),
     );
+  });
+
+  test('the theme picked here goes with a GitHub install, and a failed one does not fail it', () async {
+    for (final refuse in [false, true]) {
+      final adb = FakeAdb(
+        answers: {'am start': 'Status: ok'},
+        onShell: (cmd) => refuse && cmd.startsWith('mv ') ? ShellReply(output: 'no', exitCode: 1) : null,
+      );
+      final op = githubInstallOps(
+        adb,
+        _client,
+        _rel(_sha),
+        dir,
+        inspect: (_) async => _info(kOpenDashCertSha256),
+        makeHome: true,
+        theme: themeHandoffStep(adb, 'apex', inboxThere: true, poll: Duration.zero),
+      );
+      final steps = await op.run().last;
+      expect(op.failed, isFalse);
+      expect(steps.map((s) => s.id).toList().sublist(steps.length - 2), ['theme', 'launch']);
+      expect(steps.firstWhere((s) => s.id == 'theme').state, refuse ? StepState.warning : StepState.done);
+      expect(steps.last.state, StepState.done);
+    }
   });
 
   group('the install report', () {
