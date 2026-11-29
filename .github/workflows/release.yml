@@ -21,6 +21,14 @@
 #   - every action is pinned to a commit, not a tag that can be moved;
 #   - the built APK's certificate must equal the fingerprint on record
 #     (the COMPANION_CERT_SHA256 variable), which is also built into the app.
+#
+# The tests (verify) and the signed build (build) run side by side; the
+# draft is made only once both have passed. The signed APK goes from build to
+# draft as a workflow artifact kept for a day, and is deleted as soon as the
+# draft is made or the run has failed, so a build no one published is not
+# left downloadable. The build starts from the Gradle and Flutter caches a
+# push to main saved (CI); a pull request's caches are never visible to a
+# tag's run.
 name: Release
 
 on:
@@ -42,25 +50,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
       INPUT_VERSION: ${{ inputs.version }}
     steps:
       - name: Which version
+        id: version
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            VERSION="${GITHUB_REF_NAME#v}"
           elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+            VERSION="$INPUT_VERSION"
           else
             echo "A release run by hand is started on main, not on $GITHUB_REF."
             exit 1
           fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,15 +110,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           flutter-version: '3.50.0'
+          cache: true
 
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
 
       - name: Signing key from the environment's secrets
         env:
@@ -128,6 +158,31 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/companion-release.jks" android/key.properties
 
+      - name: Keep the signed build for the draft
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: |
+            dist/opendash-companion-${{ env.VERSION }}.apk
+            dist/companion-release.json
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [verify, build]
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,18 +198,33 @@ jobs:
           echo "A draft release v$VERSION is waiting on the Releases page. Read it, then publish it." >> "$GITHUB_STEP_SUMMARY"
           cat dist/companion-release.json >> "$GITHUB_STEP_SUMMARY"
 
+  # The signed APK lives on in the draft only: the run's copy goes, whether
+  # the draft was made or not.
+  cleanup:
+    runs-on: ubuntu-latest
+    needs: [build, draft]
+    if: ${{ always() && needs.build.outputs.artifact-id != '' }}
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the signed build's artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+
   # Tells the maintainer's ntfy topic how the release went, as the npm
   # packages' publish workflows do. NTFY_URL and NTFY_TOKEN are repository
   # secrets; without them this job does nothing.
   notify:
     runs-on: ubuntu-latest
-    needs: [release]
+    needs: [verify, build, draft]
     if: ${{ always() }}
     permissions: {}
     env:
       NTFY_URL: ${{ secrets.NTFY_URL }}
       NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
-      RESULT: ${{ needs.release.result }}
+      RESULT: ${{ needs.draft.result == 'success' && 'success' || (contains(needs.*.result, 'failure') && 'failure' || 'cancelled') }}
     steps:
       - name: Notify on ntfy
         run: |

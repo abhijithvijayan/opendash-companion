@@ -50,7 +50,9 @@ GIT_SHA="$(git rev-parse --short HEAD)"
 APK="opendash-companion-$VERSION.apk"
 
 echo "=== Building OpenDash Companion $VERSION, build $BUILD, commit $GIT_SHA ==="
-flutter build apk --release --build-number="$BUILD" \
+# ARM only: each target is a whole Dart compile, and no rider's phone is x86.
+flutter build apk --release --target-platform android-arm,android-arm64 \
+  --build-number="$BUILD" \
   --dart-define=COMPANION_BUILD="$BUILD" --dart-define=COMPANION_VERSION="$VERSION" \
   --dart-define=COMPANION_CERT_SHA256="$PIN" \
   --dart-define=COMPANION_REPO="${COMPANION_REPO:-abhijithvijayan/opendash-companion}" \
