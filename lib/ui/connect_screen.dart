@@ -39,11 +39,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     super.dispose();
   }
 
-  void _connect(String host, {String? mac}) {
+  void _connect(String host, {String? mac, bool manual = false}) {
     if (host.trim().isEmpty) return;
     FocusScope.of(context).unfocus();
     _address.text = host;
-    ref.read(connectionProvider.notifier).connect(host, mac: mac);
+    ref.read(connectionProvider.notifier).connect(host, mac: mac, manual: manual);
   }
 
   void _toggleScan() {
@@ -144,7 +144,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             ),
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: conn.busy ? null : () => _connect(_address.text),
+              onPressed: conn.busy ? null : () => _connect(_address.text, manual: true),
               child: conn.busy
                   ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: cs.onSurfaceVariant)),
