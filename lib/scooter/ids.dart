@@ -22,6 +22,14 @@ const kCompanionVersion = String.fromEnvironment('COMPANION_VERSION');
 /// Set in the release environment. Empty builds never send usage reports.
 const kUsagePingUrl = String.fromEnvironment('USAGE_PING_URL');
 
+/// The first OpenDash build that reads a theme or an update channel this app
+/// leaves in its inbox: 0.4.0-beta.1 (OpenDash's scripts/build-number.sh).
+/// An older one ignores both, so this app neither offers nor sends them.
+const kOpenDashHandoffBuild = 39951;
+
+/// Whether OpenDash build [build] takes a theme or channel from this app.
+bool takesHandoffs(int? build) => build != null && build >= kOpenDashHandoffBuild;
+
 const kOpenDashPackage = 'in.abhijithvijayan.opendash';
 const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
 const kStockPackage = 'com.olaelectric.hmiclient';

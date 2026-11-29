@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 import '../adb/adb.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
+import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'actions.dart';
@@ -16,14 +17,18 @@ import 'widgets.dart';
 /// "Beta updates": which OpenDash releases this app installs and offers,
 /// and its own. Shown as the scooter's channel until the rider sets it here.
 class BetaUpdatesTile extends ConsumerWidget {
-  const BetaUpdatesTile({super.key, required this.status});
+  const BetaUpdatesTile({super.key, required this.status, required this.handsOver});
   final ScooterStatus status;
+
+  /// The next install or update can tell OpenDash the channel. When not, the
+  /// switch still picks what this app offers, and promises nothing else.
+  final bool handsOver;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final picked = ref.watch(betaPickProvider);
     final on = channelShown(status, picked);
-    final send = status.openDashInstalled ? channelToSend(status, picked) : null;
+    final send = status.openDashInstalled && handsOver ? channelToSend(status, picked) : null;
     return Card(
       child: SwitchListTile(
         key: const ValueKey('beta-updates'),
@@ -152,6 +157,9 @@ class _Body extends ConsumerWidget {
     final enabled = ref.watch(actionsEnabledProvider);
     final check = ref.watch(openDashReleaseProvider);
     final latest = switch (check.value) { ReleaseFound(:final release) => release, _ => null };
+    // A theme or channel chosen here reaches only an OpenDash that reads it:
+    // the one installed, or the one on offer. Older ones show neither choice.
+    final handsOver = takesHandoffs(latest?.build) || takesHandoffs(status.openDashBuild);
     final installed = status.openDashInstalled;
 
     return RefreshIndicator(
@@ -194,7 +202,7 @@ class _Body extends ConsumerWidget {
           const SectionLabel('OpenDash'),
           // Before a first install the choice comes first; once installed,
           // what the rider came for (update, start) stays on top.
-          if (!installed) ...[ThemePicker(status: status, enabled: enabled), const SizedBox(height: 16)],
+          if (!installed && handsOver) ...[ThemePicker(status: status, enabled: enabled), const SizedBox(height: 16)],
           // When the stock dash is the home app (always so when OpenDash isn't
           // installed), offer to relaunch it — the fix for a white screen after
           // a restart. The HOME intent gives it a fresh Surface.
@@ -291,10 +299,10 @@ class _Body extends ConsumerWidget {
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
           ],
-          if (installed) ...[const SizedBox(height: 6), ThemePicker(status: status, enabled: enabled), const SizedBox(height: 10)],
+          if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, enabled: enabled), const SizedBox(height: 10)],
           // Beside "Make OpenDash the home screen": both choose what an
           // install or update does.
-          BetaUpdatesTile(status: status),
+          BetaUpdatesTile(status: status, handsOver: handsOver),
           const SizedBox(height: 6),
           Card(
             child: SwitchListTile(

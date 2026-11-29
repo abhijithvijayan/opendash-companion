@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
 import 'actions.dart';
@@ -27,8 +28,14 @@ class ThemePicker extends ConsumerWidget {
     final picked = ref.watch(themePickProvider);
     final shown = themeShown(status, picked);
     final installed = status.openDashInstalled;
-    // Only an OpenDash that has answered this app has a folder to leave it in.
-    final canApply = installed && status.accepts != null && picked != null && picked != themeInUse(status);
+    // Only an OpenDash that has answered this app has a folder to leave it
+    // in, and only one that reads a theme from it (an older one is updated
+    // first).
+    final canApply = installed &&
+        takesHandoffs(status.openDashBuild) &&
+        status.accepts != null &&
+        picked != null &&
+        picked != themeInUse(status);
     final name = kThemes.firstWhere((th) => th.id == shown).name;
     return Card(
       child: Padding(
