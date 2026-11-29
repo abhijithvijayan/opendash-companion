@@ -8,9 +8,11 @@ import '../releases/release.dart';
 import '../releases/verify.dart';
 import '../scooter/ids.dart';
 import '../scooter/operations.dart';
+import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
 import 'progress_screen.dart';
+import 'theme_picker.dart';
 import 'widgets.dart';
 
 final hostApiProvider = Provider<AdbHostApi>((ref) => AdbHostApi());
@@ -18,6 +20,15 @@ final hostApiProvider = Provider<AdbHostApi>((ref) => AdbHostApi());
 const _uninstallNote =
     'OpenDash turned off the stock dashboard\'s update auto-download. Use OpenDash\'s '
     '"Restore stock update settings" first, or turn it on later in the stock dashboard.';
+
+/// The theme picked on the scooter screen, as an install step; null when
+/// there is nothing to hand OpenDash.
+ThemeStep? _themeStep(WidgetRef ref) {
+  final status = ref.read(connectionProvider).status;
+  final theme = status == null ? null : themeToSend(status, ref.read(themePickProvider));
+  if (status == null || theme == null) return null;
+  return themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null);
+}
 
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
@@ -51,6 +62,7 @@ Future<void> installFromGitHub(
       ref.read(downloadDirProvider),
       inspect: ref.read(inspectProvider),
       makeHome: ref.read(prefsProvider).makeHome,
+      theme: _themeStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
     ),
   );
@@ -168,6 +180,7 @@ Future<bool> _installPicked(
       },
       beforeLaunch: usage?.prepare,
       usageReport: usage?.report,
+      theme: _themeStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
     ),
@@ -188,6 +201,24 @@ Future<void> launchOpenDash(
   );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchOps(ref.read(adbProvider), viaHome: viaHome));
+}
+
+/// Restarts OpenDash with [theme] left for it to keep as it starts.
+Future<void> applyTheme(
+  BuildContext context,
+  WidgetRef ref,
+  String theme, {
+  required bool viaHome,
+}) async {
+  final name = kThemes.firstWhere((t) => t.id == theme).name;
+  final ok = await confirm(
+    context,
+    title: 'Use $name on the scooter?',
+    body: '$kParkedWarning\n\nOpenDash restarts with $name.',
+    confirm: 'Use $name',
+  );
+  if (!ok || !context.mounted) return;
+  _run(context, ref, themeOps(ref.read(adbProvider), theme, viaHome: viaHome));
 }
 
 /// For an OpenDash that is installed while the stock dashboard is still the

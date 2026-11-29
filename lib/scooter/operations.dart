@@ -56,6 +56,10 @@ class StepWarning implements Exception {
 
 typedef ManualRoute = ({String url, String hint});
 
+/// The theme handoff step (`theme_handoff.dart`), and whether it goes before
+/// OpenDash is started or after.
+typedef ThemeStep = ({(OpStep, StepAction) step, bool beforeLaunch});
+
 class Operation {
   Operation(
     this.title,
@@ -331,6 +335,7 @@ Operation installOps(
   Future<void> Function()? cleanup,
   (OpStep, StepAction)? usageReport,
   (OpStep, StepAction)? beforeLaunch,
+  ThemeStep? theme,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -340,6 +345,7 @@ Operation installOps(
     () => apkPath,
     makeHome: makeHome,
     beforeLaunch: beforeLaunch,
+    theme: theme,
     comeBack: comeBack,
     build: build,
     settle: settle,
@@ -354,6 +360,7 @@ List<(OpStep, StepAction)> installSteps(
   String Function() apkPath, {
   required bool makeHome,
   (OpStep, StepAction)? beforeLaunch,
+  ThemeStep? theme,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -381,29 +388,23 @@ List<(OpStep, StepAction)> installSteps(
   ),
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
-  (
-    OpStep('launch', 'Start OpenDash'),
-    _launch(
-      adb,
-      package: kOpenDashPackage,
-      activity: kOpenDashActivity,
-      viaHome: makeHome,
-    ),
-  ),
+  if (theme != null && theme.beforeLaunch) theme.step,
+  launchStep(adb, viaHome: makeHome),
+  if (theme != null && !theme.beforeLaunch) theme.step,
 ];
 
+(OpStep, StepAction) launchStep(Adb adb, {required bool viaHome}) => (
+  OpStep('launch', 'Start OpenDash'),
+  _launch(
+    adb,
+    package: kOpenDashPackage,
+    activity: kOpenDashActivity,
+    viaHome: viaHome,
+  ),
+);
+
 Operation launchOps(Adb adb, {required bool viaHome}) =>
-    Operation('Starting OpenDash', [
-      (
-        OpStep('launch', 'Start OpenDash'),
-        _launch(
-          adb,
-          package: kOpenDashPackage,
-          activity: kOpenDashActivity,
-          viaHome: viaHome,
-        ),
-      ),
-    ]);
+    Operation('Starting OpenDash', [launchStep(adb, viaHome: viaHome)]);
 
 /// Brings the stock Ola dashboard back — the recovery for a white screen after
 /// a restart with no OpenDash installed. Same wake → force-stop → HOME-intent

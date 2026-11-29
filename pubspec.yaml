@@ -32,6 +32,7 @@ flutter:
   assets:
     - assets/fonts/OFL.txt
     - assets/licenses/
+    - assets/themes/
   fonts:
     - family: Archivo
       fonts:
