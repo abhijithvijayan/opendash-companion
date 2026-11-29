@@ -162,10 +162,12 @@ Future<bool> _installPicked(
     confirm: 'Install',
   );
   if (!ok || !context.mounted) return false;
+  final theme = _themeStep(ref);
   final usage = companionUsageSteps(
     ref.read(adbProvider),
     ref.read(httpProvider),
     build: info?.versionCode,
+    theme: theme?.theme,
   );
   _run(
     context,
@@ -180,7 +182,7 @@ Future<bool> _installPicked(
       },
       beforeLaunch: usage?.prepare,
       usageReport: usage?.report,
-      theme: _themeStep(ref),
+      theme: theme,
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
     ),
