@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import '../adb/adb.dart';
 import 'ids.dart';
+import 'inbox_handoff.dart';
 import 'operations.dart';
 
 class DashTheme {
@@ -20,9 +20,6 @@ const kThemes = [
   DashTheme('apex', 'Apex', 'Bold, segmented, orange; light by day', 'assets/themes/apex.png'),
 ];
 const kDefaultTheme = 'classic';
-
-const _pending = '$kOpenDashInbox/theme-pending.json';
-const _accepts = '$kOpenDashInbox/accepts.json';
 
 bool _known(Object? id) => kThemes.any((t) => t.id == id);
 
@@ -51,60 +48,26 @@ String? themeToSend(ScooterStatus s, String? picked) {
 
 String themePayload(String theme) => jsonEncode({'v': 1, 'theme': theme, 'from': 'companion'});
 
-/// Leaves [theme] in OpenDash's inbox. [inboxThere]: OpenDash has run and
-/// answered this app (`accepts.json`), so the step goes before the start and
-/// OpenDash reads it as it starts. Otherwise (a first install) it goes after
-/// the start and waits for OpenDash to make the folder: one the shell makes
-/// under Android/data can be one OpenDash can't use. Never fails an install.
-ThemeStep themeHandoffStep(
+/// Leaves [theme] in OpenDash's inbox (`inboxHandoffStep`).
+HandoffStep themeHandoffStep(
   Adb adb,
   String theme, {
   required bool inboxThere,
   Duration poll = const Duration(seconds: 2),
   int tries = 20,
-}) => (
-  beforeLaunch: inboxThere,
-  step: (
-    OpStep('theme', 'Set the dashboard theme'),
-    (step, changed) async {
-      try {
-        if (!inboxThere) {
-          var there = false;
-          for (var i = 0; i < tries && !there; i++) {
-            if (step.cancelled) throw const StepError('Stopped.');
-            there = (await adb.shell('[ -f $_accepts ]')).exitCode == 0;
-            if (!there) await Future<void>.delayed(poll);
-          }
-          if (!there) throw StateError('OpenDash made no folder');
-        }
-        await _stage(adb, theme);
-      } on StepError {
-        rethrow;
-      } catch (_) {
-        throw StepWarning(
-          "Couldn't set the theme. Pick ${_name(theme)} on the scooter in Settings, Display.",
-        );
-      }
-    },
-  ),
+}) => inboxHandoffStep(
+  adb,
+  id: 'theme',
+  title: 'Set the dashboard theme',
+  file: 'theme-pending.json',
+  payload: themePayload(theme),
+  warning: "Couldn't set the theme. Pick ${_name(theme)} on the scooter in Settings, Display.",
+  inboxThere: inboxThere,
+  poll: poll,
+  tries: tries,
 );
 
 String _name(String id) => kThemes.firstWhere((t) => t.id == id, orElse: () => kThemes.first).name;
-
-Future<void> _stage(Adb adb, String theme) async {
-  final dir = await Directory.systemTemp.createTemp('opendash-theme-');
-  try {
-    final local = File('${dir.path}/theme-pending.json');
-    await local.writeAsString(themePayload(theme));
-    await adb.push(local.path, '$_pending.part');
-    if ((await adb.shell('mv $_pending.part $_pending')).exitCode != 0) {
-      await adb.shell('rm -f $_pending.part');
-      throw StateError('the scooter refused the move');
-    }
-  } finally {
-    await dir.delete(recursive: true).catchError((_) => dir);
-  }
-}
 
 /// For an installed OpenDash: stop it, leave [theme], start it again, so it
 /// reads the theme as it starts. Here a failed write is a failure.

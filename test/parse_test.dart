@@ -85,6 +85,12 @@ package:com.ola.olalogger.receiver
     expect((a.usage?['payload'] as Map)['stock'], '5.0.4');
   });
 
+  test('parseAccepts reads the update channel; an OpenDash that does not say has none', () {
+    expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0,"beta":true}')!.beta, isTrue);
+    expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0,"beta":false}')!.beta, isFalse);
+    expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0}')!.beta, isNull);
+  });
+
   test('parseStagedBuild reads the build already sent', () {
     expect(
       parseStagedBuild(

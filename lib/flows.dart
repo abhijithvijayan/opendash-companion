@@ -124,7 +124,8 @@ Operation githubInstallOps(
   Directory dir, {
   required Inspect inspect,
   required bool makeHome,
-  ThemeStep? theme,
+  HandoffStep? theme,
+  HandoffStep? channel,
   ComeBack? comeBack,
   Duration settle = const Duration(seconds: 3),
   Duration idleTimeout = const Duration(seconds: 30),
@@ -150,6 +151,7 @@ Operation githubInstallOps(
         makeHome: makeHome,
         beforeLaunch: usage?.prepare,
         theme: theme,
+        channel: channel,
         comeBack: comeBack,
         build: r.build,
         settle: settle,

@@ -28,4 +28,12 @@ void main() {
     expect(File('scripts/release.sh').readAsStringSync(), contains('--dart-define=COMPANION_REPO='));
     expect(File('.github/workflows/release.yml').readAsStringSync(), contains(r'COMPANION_REPO: ${{ github.repository }}'));
   });
+
+  // Only riders who turned on "Beta updates" are offered a pre-release.
+  test('an -alpha.N or -beta.N version is drafted as a pre-release, any other as a full release', () {
+    final workflow = File('.github/workflows/release.yml').readAsStringSync();
+    expect(workflow, contains(r'case "$VERSION" in *-*) PRE=--prerelease ;; *) PRE= ;; esac'));
+    expect(workflow, contains(r'--draft $PRE'));
+    expect(File('scripts/release.sh').readAsStringSync(), contains('--prerelease'));
+  });
 }

@@ -56,9 +56,10 @@ class StepWarning implements Exception {
 
 typedef ManualRoute = ({String url, String hint});
 
-/// The theme handoff step (`theme_handoff.dart`), and whether it goes before
-/// OpenDash is started or after.
-typedef ThemeStep = ({(OpStep, StepAction) step, bool beforeLaunch});
+/// A file left in OpenDash's inbox with an install (`inbox_handoff.dart`:
+/// the theme, the update channel), and whether it goes before OpenDash is
+/// started or after.
+typedef HandoffStep = ({(OpStep, StepAction) step, bool beforeLaunch});
 
 class Operation {
   Operation(
@@ -335,7 +336,8 @@ Operation installOps(
   Future<void> Function()? cleanup,
   (OpStep, StepAction)? usageReport,
   (OpStep, StepAction)? beforeLaunch,
-  ThemeStep? theme,
+  HandoffStep? theme,
+  HandoffStep? channel,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -346,6 +348,7 @@ Operation installOps(
     makeHome: makeHome,
     beforeLaunch: beforeLaunch,
     theme: theme,
+    channel: channel,
     comeBack: comeBack,
     build: build,
     settle: settle,
@@ -360,7 +363,8 @@ List<(OpStep, StepAction)> installSteps(
   String Function() apkPath, {
   required bool makeHome,
   (OpStep, StepAction)? beforeLaunch,
-  ThemeStep? theme,
+  HandoffStep? theme,
+  HandoffStep? channel,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -389,8 +393,10 @@ List<(OpStep, StepAction)> installSteps(
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
   if (theme != null && theme.beforeLaunch) theme.step,
+  if (channel != null && channel.beforeLaunch) channel.step,
   launchStep(adb, viaHome: makeHome),
   if (theme != null && !theme.beforeLaunch) theme.step,
+  if (channel != null && !channel.beforeLaunch) channel.step,
 ];
 
 (OpStep, StepAction) launchStep(Adb adb, {required bool viaHome}) => (

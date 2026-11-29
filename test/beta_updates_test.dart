@@ -1,0 +1,127 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/main.dart';
+import 'package:opendash_companion/report/app_log.dart';
+import 'package:opendash_companion/scooter/ids.dart';
+import 'package:opendash_companion/state/prefs.dart';
+import 'package:opendash_companion/state/providers.dart';
+import 'package:opendash_companion/ui/manual_key_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fake_adb.dart';
+
+const _list = 'https://api.github.com/repos/$kOpenDashRepo/releases?per_page=5';
+const _latest = 'https://api.github.com/repos/$kOpenDashRepo/releases/latest';
+
+Map<String, String> _scooter({bool? beta, int build = 2041}) => {
+      'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+      'dumpsys package in.abhijithvijayan.opendash': 'versionCode=$build\nversionName=0.4.0\n',
+      'cat $kOpenDashInbox/accepts.json': jsonEncode({
+        'v': 1,
+        'auto': false,
+        'installed': build,
+        'skipped': 0,
+        'beta': ?beta,
+      }),
+      'am start': 'Status: ok',
+    };
+
+Map<String, Object?> _gh(String version, {bool pre = false}) => {
+      'tag_name': 'v$version',
+      'prerelease': pre,
+      'body': 'n',
+      'assets': [
+        {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/$version.json'},
+        {'name': 'o-$version.apk', 'browser_download_url': 'https://dl/o-$version.apk'},
+      ],
+    };
+
+MockClient _github(List<String> seen) => MockClient((req) async {
+      final u = req.url.toString();
+      seen.add(u);
+      if (u == _latest) return http.Response(jsonEncode(_gh('0.4.1')), 200);
+      if (u == _list) return http.Response(jsonEncode([_gh('0.5.0-beta.1', pre: true), _gh('0.4.1')]), 200);
+      final m = RegExp(r'^https://dl/(.+)\.json$').firstMatch(u);
+      if (m != null) {
+        final v = m.group(1)!;
+        return http.Response(jsonEncode({'version': v, 'build': v == '0.4.1' ? 2050 : 2060, 'apk': 'o-$v.apk', 'sha256': 'ab'}), 200);
+      }
+      return http.Response('', 404);
+    });
+
+Future<Prefs> _open(WidgetTester t, Adb adb, List<String> seen, {bool? pick}) async {
+  final tmp = Directory.systemTemp.createTempSync('companion-beta-test');
+  SharedPreferences.setMockInitialValues({'ack_version': kAckVersion, 'beta_updates': ?pick});
+  final p = Prefs(await SharedPreferences.getInstance());
+  await t.pumpWidget(ProviderScope(overrides: [
+    prefsProvider.overrideWithValue(p),
+    adbProvider.overrideWithValue(adb),
+    pauseProvider.overrideWithValue((d) async {}),
+    publicKeyProvider.overrideWith((ref) async => 'QAAAAKEY opendash-companion'),
+    httpProvider.overrideWithValue(_github(seen)),
+    appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
+    reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
+  ], child: const CompanionApp()));
+  await t.pumpAndSettle();
+  await t.enterText(find.byType(TextField), '10.1.1.5');
+  await t.tap(find.text('Connect'));
+  await t.pumpAndSettle();
+  return p;
+}
+
+final _switch = find.byKey(const ValueKey('beta-updates'));
+
+bool _on(WidgetTester t) => t.widget<SwitchListTile>(_switch).value;
+
+void main() {
+  testWidgets('off by default: the newest full release is offered; on, the newest of all, and it is remembered', (t) async {
+    final seen = <String>[];
+    final p = await _open(t, FakeAdb(answers: _scooter()), seen);
+    expect(find.text('Update to 0.4.1'), findsOneWidget);
+    await t.scrollUntilVisible(_switch, 200);
+    expect(_on(t), isFalse);
+    expect(find.text('Beta updates'), findsOneWidget);
+    expect(seen, isNot(contains(_list)));
+    await t.tap(_switch);
+    await t.pumpAndSettle();
+    expect(_on(t), isTrue);
+    expect(p.betaUpdates, isTrue);
+    expect(seen, contains(_list));
+    expect(find.textContaining('The scooter switches to beta updates'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Update to 0.5.0-beta.1'), -200);
+    expect(find.text('Update to 0.5.0-beta.1'), findsOneWidget);
+  });
+
+  testWidgets('a scooter already on the beta channel shows it, with nothing to hand over', (t) async {
+    final seen = <String>[];
+    await _open(t, FakeAdb(answers: _scooter(beta: true)), seen);
+    await t.scrollUntilVisible(_switch, 200);
+    expect(_on(t), isTrue);
+    expect(seen, contains(_list));
+    expect(find.textContaining('The scooter switches'), findsNothing);
+  });
+
+  testWidgets('a pick made earlier is remembered', (t) async {
+    final seen = <String>[];
+    await _open(t, FakeAdb(answers: _scooter(beta: false)), seen, pick: true);
+    await t.scrollUntilVisible(_switch, 200);
+    expect(_on(t), isTrue);
+    expect(find.textContaining('The scooter switches to beta updates'), findsOneWidget);
+  });
+
+  testWidgets('a scooter on a beta ahead of the newest stable is offered no older build', (t) async {
+    final seen = <String>[];
+    await _open(t, FakeAdb(answers: _scooter(beta: false, build: 2055)), seen);
+    expect(find.textContaining('Update to'), findsNothing);
+    expect(find.text('Start OpenDash'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Install from a file'), 200);
+    expect(find.textContaining('Reinstall'), findsNothing, reason: 'Android refuses an older build');
+  });
+}

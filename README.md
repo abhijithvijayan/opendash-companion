@@ -99,6 +99,8 @@ Every release is signed with the same key. You can check a download with `apksig
 
 The app checks for a new OpenDash and a new version of itself each time you open it. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
 
+Turn on **Beta updates** on the scooter screen to install test builds of OpenDash, and get those of this app, as soon as they are out. They may have bugs. You still get every stable release that is newer than your beta, and turning it off never puts an older build on the scooter: you stay on the beta until a newer stable release comes out. The choice goes to OpenDash with the next install or update, and OpenDash's own updates then follow it too (Settings, Updates, Beta updates on the scooter is the same switch). Until you change it here, the app follows the setting OpenDash already has.
+
 ## Privacy
 
 The app talks to your scooter and to GitHub (`api.github.com` and the release downloads). When OpenDash's **Count this install** setting is on, it can send OpenDash's anonymous install-count message from the phone's connection after installing OpenDash. It sends the same limited scooter/version details OpenDash would send itself, including the name of the dashboard theme in use (from OpenDash's own list, the same for everyone on that theme); it sends no VIN, serial, MAC address or other per-unit ID. Turn that setting off in OpenDash to stop the message. The companion has no account or crash reporting. Its log stays on the phone; it leaves only when you share it.
@@ -127,7 +129,7 @@ A debug build can't update itself (it isn't signed with the release key) and can
 1. Set `version:` in `pubspec.yaml`, commit and push to `main`.
 2. Tag it: `git tag v0.1.0 && git push origin v0.1.0`, or run the Release workflow by hand on `main`.
 3. The [Release workflow](.github/workflows/release.yml) runs the tests, then [`scripts/release.sh`](scripts/release.sh) with the signing key from the `release` environment. Set `USAGE_PING_URL` in that environment to the OpenDash usage endpoint to enable phone-side reporting; leave it unset to disable it. The script refuses to build when the APK's certificate isn't `COMPANION_CERT_SHA256`. The workflow leaves a **draft** release with the APK and `companion-release.json`.
-4. Read the draft, edit its notes, publish. Installed copies see the update only once it is published.
+4. Read the draft, edit its notes, publish. Installed copies see the update only once it is published. A version like `0.2.0-beta.1` is drafted as a pre-release and reaches only people who turned on **Beta updates**; publish it as a pre-release. Build numbers come from the commit count, so a later release, beta or stable, always has a higher one.
 
 The same script builds a release locally, with the key in `android/key.properties`.
 

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../adb/adb.dart';
 import '../releases/release.dart';
+import '../scooter/channel_handoff.dart';
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'actions.dart';
@@ -11,6 +12,34 @@ import 'theme_picker.dart';
 import 'report_actions.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
+
+/// "Beta updates": which OpenDash releases this app installs and offers,
+/// and its own. Shown as the scooter's channel until the rider sets it here.
+class BetaUpdatesTile extends ConsumerWidget {
+  const BetaUpdatesTile({super.key, required this.status});
+  final ScooterStatus status;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final picked = ref.watch(betaPickProvider);
+    final on = channelShown(status, picked);
+    final send = status.openDashInstalled ? channelToSend(status, picked) : null;
+    return Card(
+      child: SwitchListTile(
+        key: const ValueKey('beta-updates'),
+        value: on,
+        onChanged: (v) => ref.read(betaPickProvider.notifier).set(v),
+        title: const Text('Beta updates'),
+        subtitle: Text([
+          on
+              ? 'Get test builds early. They may have bugs.'
+              : 'Only stable releases. A scooter on a beta stays on it until a newer stable comes out.',
+          if (send != null) 'The scooter switches to ${send ? 'beta updates' : 'stable releases'} with the next install or update.',
+        ].join(' ')),
+      ),
+    );
+  }
+}
 
 class MakeHomeNotifier extends Notifier<bool> {
   @override
@@ -239,7 +268,9 @@ class _Body extends ConsumerWidget {
                     style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ),
             ],
-            if (latest != null && latest.build <= status.openDashBuild!) ...[
+            // Only the same build: Android refuses an older one, and a
+            // beta can be ahead of the newest stable release.
+            if (latest != null && latest.build == status.openDashBuild!) ...[
               OutlinedButton.icon(
                 onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
                 icon: const Icon(Icons.restart_alt_rounded),
@@ -261,6 +292,10 @@ class _Body extends ConsumerWidget {
             ),
           ],
           if (installed) ...[const SizedBox(height: 6), ThemePicker(status: status, enabled: enabled), const SizedBox(height: 10)],
+          // Beside "Make OpenDash the home screen": both choose what an
+          // install or update does.
+          BetaUpdatesTile(status: status),
+          const SizedBox(height: 6),
           Card(
             child: SwitchListTile(
               value: ref.watch(makeHomeProvider),

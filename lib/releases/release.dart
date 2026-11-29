@@ -17,6 +17,7 @@ class Release {
     this.notes = '',
     this.published = '',
     this.url = '',
+    this.prerelease = false,
   });
 
   final String version;
@@ -29,6 +30,9 @@ class Release {
   /// `YYYY-MM-DD`.
   final String published;
   final String url;
+
+  /// Marked a pre-release on GitHub: offered on the beta channel only.
+  final bool prerelease;
 }
 
 sealed class ReleaseCheck {
@@ -52,15 +56,47 @@ class CheckFailed extends ReleaseCheck {
 
 const _headers = {'User-Agent': kUserAgent, 'Accept': 'application/vnd.github+json'};
 
-Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, required String jsonAsset}) async {
+/// How many of the newest releases the beta channel looks at. GitHub lists
+/// them newest first, so a full release newer than every beta is among them.
+const kBetaListSize = 5;
+
+/// The release to offer. Stable: GitHub's newest full release. [beta]: the
+/// highest build among the [kBetaListSize] newest releases, pre-releases
+/// included, so a stable newer than every beta still wins.
+Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, required String jsonAsset, bool beta = false}) async {
   try {
+    final path = beta ? 'releases?per_page=$kBetaListSize' : 'releases/latest';
     final res = await client
-        .get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'), headers: _headers)
+        .get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: _headers)
         .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) return const ReleaseMissing();
     if (res.statusCode != 200) return CheckFailed('GitHub answered ${res.statusCode}.');
     final gh = jsonDecode(res.body);
-    if (gh is! Map) return const CheckFailed('GitHub sent something unexpected.');
+    if (!beta) return gh is Map ? await _describe(client, gh, jsonAsset) : const CheckFailed('GitHub sent something unexpected.');
+    if (gh is! List) return const CheckFailed('GitHub sent something unexpected.');
+    final checks = await Future.wait([
+      for (final r in gh)
+        if (r is Map && r['draft'] != true) _describe(client, r, jsonAsset),
+    ]);
+    Release? best;
+    for (final c in checks) {
+      if (c is ReleaseFound && (best == null || c.release.build > best.build)) best = c.release;
+    }
+    if (best != null) return ReleaseFound(best);
+    return checks.whereType<CheckFailed>().firstOrNull ?? const ReleaseMissing();
+  } on TimeoutException {
+    return const CheckFailed('GitHub did not answer in time.');
+  } on SocketException {
+    return const CheckFailed('No internet connection.');
+  } on http.ClientException {
+    return const CheckFailed('No internet connection.');
+  } on FormatException {
+    return const CheckFailed('GitHub sent something unexpected.');
+  }
+}
+
+Future<ReleaseCheck> _describe(http.Client client, Map gh, String jsonAsset) async {
+  try {
     final assets = {
       for (final a in (gh['assets'] as List? ?? const []))
         if (a is Map && a['name'] is String && a['browser_download_url'] is String) a['name'] as String: a['browser_download_url'] as String,
@@ -84,6 +120,7 @@ Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, requ
       notes: body.length > _notesCap ? body.substring(0, _notesCap) : body,
       published: published.length >= 10 ? published.substring(0, 10) : published,
       url: gh['html_url'] is String ? gh['html_url'] as String : '',
+      prerelease: gh['prerelease'] == true,
     ));
   } on TimeoutException {
     return const CheckFailed('GitHub did not answer in time.');

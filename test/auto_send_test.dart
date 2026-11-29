@@ -20,10 +20,10 @@ import 'fake_adb.dart';
 
 const _rel = Release(version: '0.2.2', build: 2050, sha256: 'ab', apkUrl: 'u', apkName: 'o.apk');
 
-ScooterStatus _status({bool? auto = true, int installed = 2041, int skipped = 0, int? staged}) => ScooterStatus(
+ScooterStatus _status({bool? auto = true, int installed = 2041, int skipped = 0, int? staged, bool? beta}) => ScooterStatus(
       isOlaHeadUnit: true,
       openDashBuild: installed,
-      accepts: auto == null ? null : OpenDashAccepts(auto: auto, installed: installed, skipped: skipped),
+      accepts: auto == null ? null : OpenDashAccepts(auto: auto, installed: installed, skipped: skipped, beta: beta),
       stagedBuild: staged,
     );
 
@@ -79,6 +79,13 @@ void main() {
     test('skipped in this app → no', () => expect(shouldAutoSend(_rel, _status(), companionSkipped: 2050), isFalse));
     test('already sent → no', () => expect(shouldAutoSend(_rel, _status(staged: 2050), companionSkipped: 0), isFalse));
     test('not newer → no', () => expect(shouldAutoSend(_rel, _status(installed: 2050), companionSkipped: 0), isFalse));
+    test('a pre-release only to a dashboard on the beta channel', () {
+      const pre = Release(version: '0.3.0-beta.1', build: 2050, sha256: 'ab', apkUrl: 'u', apkName: 'o.apk', prerelease: true);
+      expect(shouldAutoSend(pre, _status(), companionSkipped: 0), isFalse);
+      expect(shouldAutoSend(pre, _status(beta: false), companionSkipped: 0), isFalse);
+      expect(shouldAutoSend(pre, _status(beta: true), companionSkipped: 0), isTrue);
+      expect(shouldAutoSend(_rel, _status(beta: true), companionSkipped: 0), isTrue, reason: 'a full release goes to both');
+    });
   });
 
   test('connecting to a scooter that wants updates sends the new one by itself, once', () async {

@@ -50,11 +50,15 @@ class OpenDashAccepts {
     required this.installed,
     required this.skipped,
     this.usage,
+    this.beta,
   });
   final bool auto;
   final int installed;
   final int skipped;
   final Map<String, Object?>? usage;
+
+  /// OpenDash's update channel; null from one that does not say.
+  final bool? beta;
 }
 
 Map<String, Object?>? _json(String out) {
@@ -78,6 +82,7 @@ OpenDashAccepts? parseAccepts(String out) {
     installed: installed,
     skipped: skipped,
     usage: usage is Map ? usage.cast<String, Object?>() : null,
+    beta: m?['beta'] is bool ? m!['beta'] as bool : null,
   );
 }
 

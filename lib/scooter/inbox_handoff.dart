@@ -1,0 +1,65 @@
+import 'dart:io';
+
+import '../adb/adb.dart';
+import 'ids.dart';
+import 'operations.dart';
+
+const _accepts = '$kOpenDashInbox/accepts.json';
+
+/// Leaves [payload] in OpenDash's inbox as [file], for OpenDash to read once
+/// and remove. [inboxThere]: OpenDash has run and answered this app
+/// (`accepts.json`), so the step goes before the start and OpenDash reads it
+/// as it starts. Otherwise (a first install) it goes after the start and
+/// waits for OpenDash to make the folder: one the shell makes under
+/// Android/data can be one OpenDash can't use. Never fails an install: a
+/// write that does not happen is a warning saying [warning].
+HandoffStep inboxHandoffStep(
+  Adb adb, {
+  required String id,
+  required String title,
+  required String file,
+  required String payload,
+  required String warning,
+  required bool inboxThere,
+  Duration poll = const Duration(seconds: 2),
+  int tries = 20,
+}) => (
+  beforeLaunch: inboxThere,
+  step: (
+    OpStep(id, title),
+    (step, changed) async {
+      try {
+        if (!inboxThere) {
+          var there = false;
+          for (var i = 0; i < tries && !there; i++) {
+            if (step.cancelled) throw const StepError('Stopped.');
+            there = (await adb.shell('[ -f $_accepts ]')).exitCode == 0;
+            if (!there) await Future<void>.delayed(poll);
+          }
+          if (!there) throw StateError('OpenDash made no folder');
+        }
+        await _stage(adb, file, payload);
+      } on StepError {
+        rethrow;
+      } catch (_) {
+        throw StepWarning(warning);
+      }
+    },
+  ),
+);
+
+Future<void> _stage(Adb adb, String file, String payload) async {
+  final remote = '$kOpenDashInbox/$file';
+  final dir = await Directory.systemTemp.createTemp('opendash-handoff-');
+  try {
+    final local = File('${dir.path}/$file');
+    await local.writeAsString(payload);
+    await adb.push(local.path, '$remote.part');
+    if ((await adb.shell('mv $remote.part $remote')).exitCode != 0) {
+      await adb.shell('rm -f $remote.part');
+      throw StateError('the scooter refused the move');
+    }
+  } finally {
+    await dir.delete(recursive: true).catchError((_) => dir);
+  }
+}
