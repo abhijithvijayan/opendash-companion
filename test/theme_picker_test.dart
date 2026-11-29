@@ -19,13 +19,13 @@ import 'fake_adb.dart';
 
 const _stock = {'pm path com.olaelectric.hmiclient': 'package:/x.apk'};
 
-Map<String, String> _withOpenDash(String theme) => {
+Map<String, String> _withOpenDash(String theme, {int build = 40000}) => {
       ..._stock,
-      'dumpsys package in.abhijithvijayan.opendash': 'versionCode=2041\nversionName=0.4.0\n',
+      'dumpsys package in.abhijithvijayan.opendash': 'versionCode=$build\nversionName=0.4.0\n',
       'cat $kOpenDashInbox/accepts.json': jsonEncode({
         'v': 1,
         'auto': false,
-        'installed': 2041,
+        'installed': build,
         'skipped': 0,
         'usage': {
           'payload': {'theme': theme},
@@ -34,7 +34,28 @@ Map<String, String> _withOpenDash(String theme) => {
       'am start': 'Status: ok',
     };
 
-Future<void> _open(WidgetTester t, Adb adb) async {
+/// GitHub offering OpenDash [version] as build [build]; null: nothing found.
+MockClient _github({String version = '0.4.0', int? build = 40000}) => MockClient((req) async {
+      final u = req.url.toString();
+      if (build == null) return http.Response('', 404);
+      if (u == 'https://api.github.com/repos/$kOpenDashRepo/releases/latest') {
+        return http.Response(jsonEncode({
+          'tag_name': 'v$version',
+          'prerelease': false,
+          'body': 'n',
+          'assets': [
+            {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/r.json'},
+            {'name': 'o-$version.apk', 'browser_download_url': 'https://dl/o.apk'},
+          ],
+        }), 200);
+      }
+      if (u == 'https://dl/r.json') {
+        return http.Response(jsonEncode({'version': version, 'build': build, 'apk': 'o-$version.apk', 'sha256': 'ab'}), 200);
+      }
+      return http.Response('', 404);
+    });
+
+Future<void> _open(WidgetTester t, Adb adb, {MockClient? github}) async {
   final tmp = Directory.systemTemp.createTempSync('companion-theme-test');
   SharedPreferences.setMockInitialValues({'ack_version': kAckVersion});
   final p = Prefs(await SharedPreferences.getInstance());
@@ -43,7 +64,7 @@ Future<void> _open(WidgetTester t, Adb adb) async {
     adbProvider.overrideWithValue(adb),
     pauseProvider.overrideWithValue((d) async {}),
     publicKeyProvider.overrideWith((ref) async => 'QAAAAKEY opendash-companion'),
-    httpProvider.overrideWithValue(MockClient((_) async => http.Response('', 404))),
+    httpProvider.overrideWithValue(github ?? _github()),
     appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
     reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
   ], child: const CompanionApp()));
@@ -100,5 +121,31 @@ void main() {
     const pending = '$kOpenDashInbox/theme-pending.json';
     expect(jsonDecode(utf8.decode(adb.pushedBytes['$pending.part']!)), {'v': 1, 'theme': 'classic', 'from': 'companion'});
     expect(adb.log, containsAllInOrder(['am force-stop $kOpenDashPackage', 'mv $pending.part $pending', 'am start -S -W -n $kOpenDashActivity']));
+  });
+
+  testWidgets('no theme to pick while the only OpenDash on offer is one that ignores it', (t) async {
+    await _open(t, FakeAdb(answers: _stock), github: _github(version: '0.3.9', build: 30900));
+    expect(find.text('Install OpenDash 0.3.9'), findsOneWidget);
+    expect(find.text('Dashboard theme'), findsNothing);
+  });
+
+  testWidgets('nor with nothing on offer: a file\'s OpenDash is not known before it is picked', (t) async {
+    await _open(t, FakeAdb(answers: _stock), github: _github(build: null));
+    expect(find.text('Dashboard theme'), findsNothing);
+  });
+
+  testWidgets('an older OpenDash installed: the theme can be picked for the update, not used now', (t) async {
+    await _open(t, FakeAdb(answers: {..._withOpenDash('classic', build: 30900), 'cat $kOpenDashInbox/accepts.json': jsonEncode({'v': 1, 'auto': false, 'installed': 30900, 'skipped': 0})}));
+    expect(find.text('Update to 0.4.0'), findsOneWidget);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('theme-apex')), 200);
+    await _tap(t, find.byKey(const ValueKey('theme-apex')));
+    expect(find.textContaining('OpenDash switches to Apex with the next install or update.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'the installed OpenDash would ignore it');
+  });
+
+  testWidgets('an older OpenDash installed and nothing newer: no theme to pick', (t) async {
+    await _open(t, FakeAdb(answers: _withOpenDash('classic', build: 30900)), github: _github(version: '0.3.9', build: 30900));
+    await t.pumpAndSettle();
+    expect(find.text('Dashboard theme'), findsNothing);
   });
 }
