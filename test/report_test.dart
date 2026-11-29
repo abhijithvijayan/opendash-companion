@@ -18,9 +18,17 @@ void main() {
   group('AppLog', () {
     test('appends timestamped lines and reads them back', () {
       final log = AppLog(File('${tmp.path}/a.log'), now: () => DateTime.utc(2026, 11, 25, 10));
-      log.add('connect 10.0.0.2: ok');
+      log.add('connect scooter: ok');
       log.add('second');
-      expect(log.read(), '2026-11-25T10:00:00.000Z connect 10.0.0.2: ok\n2026-11-25T10:00:00.000Z second\n');
+      expect(log.read(), '2026-11-25T10:00:00.000Z connect scooter: ok\n2026-11-25T10:00:00.000Z second\n');
+    });
+
+    test('no network address or MAC reaches the file, whoever wrote the line', () {
+      final log = AppLog(File('${tmp.path}/a.log'), now: () => DateTime.utc(2026, 11, 25, 10, 30, 45));
+      log.add('connect 192.0.2.7 via fe80::200:ff:fe00:1%wlan0 and fe80::1, device 02:00:00:aa:bb:cc, at 12:30:45');
+      final text = log.read();
+      expect(text, contains('connect <address> via <address> and <address>, device <mac>, at 12:30:45'));
+      expect(text, startsWith('2026-11-25T10:30:45.000Z'), reason: 'the time stays a time');
     });
 
     test('keeps only the newest part when it grows past its cap', () {

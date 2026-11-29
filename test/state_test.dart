@@ -167,11 +167,11 @@ void main() {
     expect(adb.provisionCalls, 1);
     expect(pauses, [const Duration(seconds: 1), const Duration(seconds: 2)]);
     expect(log.read(), stringContainsInOrder([
-      'connect 10.1.1.5: unauthorized (probe 1)',
-      'provision 10.1.1.5: ok',
-      'reconnect 10.1.1.5: unauthorized (probe 2)',
-      'reconnect 10.1.1.5: unreachable (probe 3)',
-      'reconnect 10.1.1.5: ok (probe 4)',
+      'connect scooter: unauthorized (probe 1)',
+      'provision scooter: ok',
+      'reconnect scooter: unauthorized (probe 2)',
+      'reconnect scooter: unreachable (probe 3)',
+      'reconnect scooter: ok (probe 4)',
     ]));
   });
 
@@ -245,6 +245,51 @@ void main() {
       expect(s.error, 'Lost the connection to the scooter.');
       expect(log.read(), contains('status read failed: Lost the connection to the scooter. [connection_lost: ConnectException: failed to connect to /<address> (port 5555) from /<address> (port 40000)]'));
       expect(log.read(), isNot(contains('10.1.1.9')));
+    });
+  });
+
+  group('the log never names the scooter\'s address', () {
+    final ipv4 = RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b');
+    final ipv6 = RegExp(r'[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}');
+    final mac = RegExp(r'\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b');
+    void clean(String text) {
+      final body = text.split('\n').map((l) => l.length > 25 ? l.substring(25) : l).join('\n'); // past the timestamp
+      expect(ipv4.hasMatch(body), isFalse, reason: body);
+      expect(ipv6.allMatches(body).where((m) => m[0]!.contains('::') || ':'.allMatches(m[0]!).length >= 3), isEmpty, reason: body);
+      expect(mac.hasMatch(body), isFalse, reason: body);
+    }
+
+    AppLog newLog() => AppLog(File('${Directory.systemTemp.createTempSync('state').path}/c.log'));
+
+    test('connect, provision and reconnect on IPv4', () async {
+      final adb = _Leaky([ConnectOutcome.unauthorized, ConnectOutcome.unreachable, ConnectOutcome.ok])..provisionDetail = 'restarted 192.0.2.7';
+      final log = newLog();
+      final c = await make(adb: adb, log: log);
+      await c.read(connectionProvider.notifier).connect('192.0.2.7');
+      expect(log.read(), stringContainsInOrder(['connect scooter: unauthorized', 'provision scooter: ok', 'reconnect scooter: unreachable', 'reconnect scooter: ok']));
+      clean(log.read());
+    });
+
+    test('a link-local IPv6 scooter, its failure and its come-back', () async {
+      final adb = _Leaky([ConnectOutcome.ok, ConnectOutcome.unreachable])..provisionOutcome = ProvisionOutcome.failed;
+      final log = newLog();
+      final c = await make(adb: adb, log: log);
+      final n = c.read(connectionProvider.notifier);
+      await n.connect('fe80::200:ff:fe00:1%wlan0');
+      adb.throwOn = 1;
+      expect(await n.comeBack(() => adb.connects >= 3), isFalse);
+      expect(log.read(), stringContainsInOrder(['connect scooter (IPv6): ok', 'waiting for scooter (IPv6) to come back', 'reconnect scooter (IPv6) failed']));
+      clean(log.read());
+    });
+
+    test('an address typed by hand, and a connect that throws', () async {
+      final adb = _Leaky([ConnectOutcome.ok])..throwOn = 0;
+      final log = newLog();
+      final c = await make(adb: adb, log: log);
+      await c.read(connectionProvider.notifier).connect('198.51.100.20', manual: true);
+      expect(log.read(), contains('connect manual address failed'));
+      expect(c.read(connectionProvider).host, '198.51.100.20', reason: 'the screen still shows the address');
+      clean(log.read());
     });
   });
 
@@ -414,3 +459,22 @@ class _ProvisionsThenConnects extends FakeAdb {
   Future<ConnectOutcome> connect(String host) async =>
       provisionCalls == 0 ? ConnectOutcome.unauthorized : ConnectOutcome.ok;
 }
+
+/// Answers from [script], naming addresses in every detail and error.
+class _Leaky extends FakeAdb {
+  _Leaky(this.script) : super(answers: _scooter);
+  final List<ConnectOutcome> script;
+  int connects = 0;
+  int? throwOn;
+
+  @override
+  String? get connectDetail => 'from 192.0.2.99 to fe80::200:ff:fe00:1%wlan0 via 02:00:00:aa:bb:cc';
+
+  @override
+  Future<ConnectOutcome> connect(String host) async {
+    final i = connects++;
+    if (throwOn != null && i >= throwOn!) throw SocketException('No route to host', address: InternetAddress('192.0.2.7'));
+    return script[i < script.length ? i : script.length - 1];
+  }
+}
+

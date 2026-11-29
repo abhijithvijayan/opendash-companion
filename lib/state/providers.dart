@@ -137,8 +137,14 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   static const _settingUpAgain = 'The scooter restarted, setting up access again…';
   static const _settingUp = 'Setting up access to the scooter…';
 
-  Future<void> connect(String host, {String? mac}) async {
+  /// What the log calls the scooter: never its address, which is a link-local
+  /// IPv6 made from its Wi-Fi MAC, or a place on the rider's network.
+  String _label = 'scooter';
+
+  /// [manual]: an address the rider typed.
+  Future<void> connect(String host, {String? mac, bool manual = false}) async {
     host = normalizeHost(host);
+    _label = manual ? 'manual address' : (host.contains(':') ? 'scooter (IPv6)' : 'scooter');
     _mac = mac ?? macFromLinkLocal(host);
     state = ConnectionState(host: host, busy: true);
     try {
@@ -172,7 +178,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
         state = ConnectionState(host: host, outcome: r.outcome, provision: r.provision);
       }
     } catch (e) {
-      _log('connect $host failed: ${e.runtimeType}: ${maskAddresses('$e')}');
+      _log('connect $_label failed: ${e.runtimeType}: ${maskAddresses('$e')}');
       state = ConnectionState(host: host, outcome: ConnectOutcome.unreachable, error: '$e');
     }
   }
@@ -190,7 +196,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     if (outcome != ConnectOutcome.unauthorized) return (outcome: outcome, provision: null);
     onProvision?.call();
     final (prov, detail) = await _adb.provision(host);
-    _log('provision $host: ${prov.name}${prov == ProvisionOutcome.ok || detail == null ? '' : ' (${maskAddresses(detail)})'}');
+    _log('provision $_label: ${prov.name}${prov == ProvisionOutcome.ok || detail == null ? '' : ' (${maskAddresses(detail)})'}');
     if (prov != ProvisionOutcome.ok) return (outcome: outcome, provision: prov);
     if (detail != null && detail.isNotEmpty && detail != 'mfg') {
       await ref.read(prefsProvider).setPriorScooterMode(_mac ?? host, detail);
@@ -212,7 +218,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     Future<ConnectOutcome> attempt() async {
       final outcome = await _adb.connect(host);
       final detail = _adb.connectDetail;
-      _log('$what $host: ${outcome.name}${detail == null ? '' : ' ($detail)'}');
+      _log('$what $_label: ${outcome.name}${detail == null ? '' : ' (${maskAddresses(detail)})'}');
       return outcome;
     }
 
@@ -233,7 +239,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   Future<bool> comeBack(bool Function() stop) async {
     final host = state.host;
     if (host == null) return false;
-    _log('waiting for $host to come back');
+    _log('waiting for $_label to come back');
     final clock = Stopwatch()..start();
     final tries = _comeBackFor.inSeconds ~/ _comeBackEvery.inSeconds;
     for (var i = 0; i < tries && clock.elapsed < _comeBackFor; i++) {
@@ -242,15 +248,15 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       try {
         final r = await _reach(host, busyWaits: const [], stop: stop);
         if (r.outcome == ConnectOutcome.ok) {
-          _log('$host is back after ${clock.elapsed.inSeconds} s');
+          _log('$_label is back after ${clock.elapsed.inSeconds} s');
           return true;
         }
         if (r.provision == ProvisionOutcome.unimplemented || r.provision == ProvisionOutcome.failed) break;
       } catch (e) {
-        _log('reconnect $host failed: ${e.runtimeType}: ${maskAddresses('$e')}');
+        _log('reconnect $_label failed: ${e.runtimeType}: ${maskAddresses('$e')}');
       }
     }
-    _log('$host did not come back (${clock.elapsed.inSeconds} s)');
+    _log('$_label did not come back (${clock.elapsed.inSeconds} s)');
     return false;
   }
 
