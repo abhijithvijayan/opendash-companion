@@ -204,7 +204,7 @@ Future<bool> _installPicked(
         await _clearPicked();
       },
       beforeLaunch: usage?.prepare,
-      usageReport: usage?.report,
+      afterwards: usage?.report,
       theme: _themeStep(ref, info?.versionCode),
       channel: _channelStep(ref, info?.versionCode),
       comeBack: ref.read(connectionProvider.notifier).comeBack,

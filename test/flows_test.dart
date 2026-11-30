@@ -115,6 +115,8 @@ void main() {
       bool counted = false,
       String to = url,
       bool usage = true,
+      String model = 'type 6',
+      String? theme,
     }) => jsonEncode({
       'v': 1,
       'auto': false,
@@ -130,7 +132,8 @@ void main() {
             'app': '0.2.2',
             'build': 2050,
             'stock': '5.0.4',
-            'model': 'type 6',
+            'model': model,
+            'theme': ?theme,
             'vin': 'SECRET',
             'week': '',
             'new': true,
@@ -162,6 +165,22 @@ void main() {
       usagePoll: Duration.zero,
     );
 
+    /// An install from a file with [usage] as its report.
+    Operation fromFile(FakeAdb adb, UsageSteps usage) => installOps(
+      adb,
+      '/c/o.apk',
+      makeHome: true,
+      beforeLaunch: usage.prepare,
+      afterwards: usage.report,
+      cleanup: usage.abandon,
+    );
+
+    /// The steps the rider sees, then what the report put in the app's log.
+    Future<(List<OpStep>, String?)> runAll(Operation op) async {
+      final steps = await op.run().last;
+      return (steps, await op.background);
+    }
+
     OpStep step(List<OpStep> steps, String id) =>
         steps.singleWhere((s) => s.id == id);
 
@@ -170,13 +189,18 @@ void main() {
         jsonDecode(String.fromCharCodes(adb.pushedBytes['$pending.part']!))
             as Map<String, Object?>;
 
-    bool cleared(FakeAdb adb) => adb.log.contains('rm -f $pending $pending.part');
+    bool cleared(FakeAdb adb) =>
+        adb.log.any((c) => c.endsWith('&& rm -f $pending $pending.part'));
+
+    int reads(FakeAdb adb) => adb.log.where((c) => c == accepts).length;
 
     test('a successful install sends the first ping and leaves an accepted dedupe marker', () async {
       final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Status: ok'});
-      final steps = await install(adb).run().last;
-      expect(steps.last.id, 'usage');
-      expect(steps.last.state, StepState.done);
+      final (steps, note) = await runAll(install(adb));
+      expect(steps.map((s) => s.id), isNot(contains('usage')));
+      expect(steps.last.id, 'launch');
+      expect(steps.every((s) => s.state == StepState.done), isTrue);
+      expect(note, 'install report: sent (204)');
       bool marks(String line) =>
           line.startsWith('push ') && line.contains('usage-pending.json.part');
       expect(adb.log.where(marks), hasLength(3));
@@ -209,6 +233,32 @@ void main() {
       expect(leadingZeroBits, greaterThanOrEqualTo(22));
     });
 
+    test('the install is over before the report: it runs after, and nothing holds the rider', () async {
+      final answered = Completer<http.Response>();
+      final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Status: ok'});
+      final op = install(
+        adb,
+        via: MockClient((req) => req.method == 'POST' ? answered.future : Future.value(http.Response.bytes(_bytes, 200))),
+      );
+      final steps = await op.run().last;
+      expect(steps.every((s) => s.state == StepState.done), isTrue);
+      var reported = false;
+      unawaited(op.background!.then((_) => reported = true));
+      await pumpEventQueue();
+      expect(reported, isFalse);
+      answered.complete(http.Response('', 204));
+      expect(await op.background, 'install report: sent (204)');
+      expect(marker(adb)['accepted'], isTrue);
+    });
+
+    test('a marker is only ever lifted when it is still the one this install left', () async {
+      final adb = FakeAdb(answers: {accepts: answer(enabled: false), 'am start': 'Status: ok'});
+      await runAll(install(adb));
+      final created = marker(adb)['created'];
+      expect(created, isA<int>());
+      expect(adb.log, contains('grep -q \'"created":$created\' $pending && rm -f $pending $pending.part'));
+    });
+
     test('nothing is sent, and the hold is lifted, when there is nothing to report', () async {
       for (final a in [
         answer(enabled: false),
@@ -216,21 +266,21 @@ void main() {
         answer(to: 'https://elsewhere.invalid/ping'),
       ]) {
         final adb = FakeAdb(answers: {accepts: a, 'am start': 'Status: ok'});
-        final steps = await install(adb).run().last;
-        expect(steps.last.state, StepState.done, reason: a);
+        final (steps, note) = await runAll(install(adb));
+        expect(steps.every((s) => s.state == StepState.done), isTrue, reason: a);
+        expect(note, 'install report: nothing to send', reason: a);
         expect(posts, isEmpty, reason: a);
-        expect(adb.log.last, 'rm -f $pending $pending.part', reason: a);
+        expect(adb.log.last, endsWith('&& rm -f $pending $pending.part'), reason: a);
       }
     });
 
-    test('an OpenDash that publishes no usage answer ends the wait at once, without a warning', () async {
+    test('an OpenDash that publishes no usage answer ends the wait at once', () async {
       final adb = FakeAdb(
         answers: {accepts: answer(usage: false), 'am start': 'Status: ok'},
       );
-      final steps = await install(adb).run().last;
-      expect(steps.last.state, StepState.done);
-      expect(steps.last.detail, isNull);
-      expect(adb.log.where((c) => c == accepts), hasLength(1));
+      final (_, note) = await runAll(install(adb));
+      expect(note, 'install report: nothing to send');
+      expect(reads(adb), 1);
       expect(posts, isEmpty);
       expect(cleared(adb), isTrue);
     });
@@ -242,11 +292,10 @@ void main() {
             ? ShellReply(output: 'rm: Permission denied', exitCode: 1)
             : null,
       );
-      final steps = await install(adb).run().last;
+      final (steps, note) = await runAll(install(adb));
       expect(step(steps, 'usage_prepare').state, StepState.warning);
       expect(step(steps, 'launch').state, StepState.done);
-      expect(adb.log.any((c) => c.startsWith('am start')), isTrue);
-      expect(steps.last.state, StepState.done);
+      expect(note, contains('not prepared'));
       expect(adb.log, isNot(contains(accepts)));
       expect(adb.pushedBytes, isEmpty);
       expect(posts, isEmpty);
@@ -256,7 +305,7 @@ void main() {
       final adb = FakeAdb(
         answers: {accepts: answer(usage: false), 'am start': 'Status: ok'},
       );
-      await install(adb).run().last;
+      await runAll(install(adb));
       final removed = adb.log.indexOf('rm -f $kOpenDashInbox/accepts.json');
       final started = adb.log.indexWhere((c) => c.startsWith('am start'));
       expect(removed, greaterThanOrEqualTo(0));
@@ -264,15 +313,29 @@ void main() {
       expect(adb.log.indexOf(accepts), greaterThan(started));
     });
 
-    test('an answer naming another build is never reported', () async {
+    test('an answer naming another build is never reported, and the wait is capped', () async {
       final adb = FakeAdb(
         answers: {accepts: answer(installed: 2041), 'am start': 'Status: ok'},
       );
-      final steps = await install(adb).run().last;
-      expect(steps.last.state, StepState.warning);
-      expect(adb.log.where((c) => c == accepts), hasLength(20));
+      final (_, note) = await runAll(install(adb));
+      expect(note, contains('no answer'));
+      expect(reads(adb), 6);
       expect(posts, isEmpty);
       expect(cleared(adb), isTrue);
+    });
+
+    test('the whole wait is capped in time, however slowly the scooter answers', () async {
+      final adb = FakeAdb(answers: {accepts: answer(model: ''), 'am start': 'Status: ok'});
+      final usage = companionUsageSteps(
+        adb,
+        client,
+        url: url,
+        poll: const Duration(milliseconds: 40),
+        wait: const Duration(milliseconds: 100),
+      )!;
+      final (_, note) = await runAll(fromFile(adb, usage));
+      expect(note, 'install report: sent (204)');
+      expect(reads(adb), lessThanOrEqualTo(3));
     });
 
     test('a first install makes no folder of its own, and holds OpenDash once it has made one', () async {
@@ -286,7 +349,7 @@ void main() {
               : null;
         },
       );
-      final steps = await install(adb).run().last;
+      final (steps, _) = await runAll(install(adb));
       expect(step(steps, 'usage_prepare').state, StepState.done);
       expect(adb.log.any((c) => c.contains('mkdir')), isFalse);
       final launch = adb.log.indexWhere((c) => c.startsWith('am start'));
@@ -294,7 +357,6 @@ void main() {
         adb.log.take(launch).any((c) => c.contains(kOpenDashInbox) && !c.startsWith('[ -d ')),
         isFalse,
       );
-      expect(steps.last.state, StepState.done);
       expect(adb.log.where((c) => c.startsWith('push ') && c.contains('usage-pending')), hasLength(3));
       expect(marker(adb)['accepted'], isTrue);
       expect(posts, hasLength(1));
@@ -303,8 +365,8 @@ void main() {
     test('a refused report stays on the scooter, not accepted, for OpenDash to retry', () async {
       postStatus = 503;
       final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Status: ok'});
-      final steps = await install(adb).run().last;
-      expect(steps.last.state, StepState.warning);
+      final (_, note) = await runAll(install(adb));
+      expect(note, contains('staged for OpenDash'));
       expect(posts, hasLength(1));
       expect(marker(adb)['accepted'], isFalse);
       expect(marker(adb)['body'], posts.single.body);
@@ -312,55 +374,55 @@ void main() {
     });
 
     test('a theme picked here is waited for, so the first report does not count Classic', () async {
-      var reads = 0;
-      String withTheme(String theme) {
-        final a = jsonDecode(answer()) as Map<String, Object?>;
-        ((a['usage']! as Map)['payload']! as Map)['theme'] = theme;
-        return jsonEncode(a);
-      }
-
+      var n = 0;
       final adb = FakeAdb(
         answers: {'am start': 'Status: ok'},
-        onShell: (cmd) => cmd == accepts ? ShellReply(output: withTheme(++reads < 3 ? 'classic' : 'apex'), exitCode: 0) : null,
+        onShell: (cmd) => cmd == accepts ? ShellReply(output: answer(theme: ++n < 3 ? 'classic' : 'apex'), exitCode: 0) : null,
       );
       final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'apex')!;
-      final steps = await installOps(
-        adb,
-        '/c/o.apk',
-        makeHome: true,
-        beforeLaunch: usage.prepare,
-        usageReport: usage.report,
-        cleanup: usage.abandon,
-      ).run().last;
-      expect(steps.last.state, StepState.done);
+      await runAll(fromFile(adb, usage));
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'apex');
+      expect(n, 3);
     });
 
-    String withModel(String model) {
-      final a = jsonDecode(answer()) as Map<String, Object?>;
-      ((a['usage']! as Map)['payload']! as Map)['model'] = model;
-      return jsonEncode(a);
-    }
-
-    Future<Map> reportWith(String Function(int read) answerFor) async {
-      var reads = 0;
+    // 2026-11-30: Classic sent, kept by OpenDash, then Apex kept on the
+    // scooter; the report waited for Classic until it gave up.
+    test('a theme kept on the scooter after the one sent is reported at once, never waited out', () async {
+      var n = 0;
       final adb = FakeAdb(
         answers: {'am start': 'Status: ok'},
-        onShell: (cmd) => cmd == accepts ? ShellReply(output: answerFor(++reads), exitCode: 0) : null,
+        onShell: (cmd) => cmd == accepts
+            ? ShellReply(output: ++n == 1 ? answer(theme: 'classic', model: '') : answer(theme: 'apex'), exitCode: 0)
+            : null,
+      );
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'classic')!;
+      await runAll(fromFile(adb, usage));
+      final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
+      expect(ping['theme'], 'apex');
+      expect(n, 2);
+    });
+
+    test('a theme the scooter never takes is waited for only to the cap, then what it has goes', () async {
+      final adb = FakeAdb(answers: {accepts: answer(theme: 'classic'), 'am start': 'Status: ok'});
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'apex')!;
+      await runAll(fromFile(adb, usage));
+      final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
+      expect(ping['theme'], 'classic');
+      expect(reads(adb), 6);
+    });
+
+    Future<Map> reportWith(String Function(int read) answerFor) async {
+      var n = 0;
+      final adb = FakeAdb(
+        answers: {'am start': 'Status: ok'},
+        onShell: (cmd) => cmd == accepts ? ShellReply(output: answerFor(++n), exitCode: 0) : null,
       );
       final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero)!;
-      final steps = await installOps(
-        adb,
-        '/c/o.apk',
-        makeHome: true,
-        beforeLaunch: usage.prepare,
-        usageReport: usage.report,
-        cleanup: usage.abandon,
-      ).run().last;
-      expect(steps.last.state, StepState.done);
+      final (_, note) = await runAll(fromFile(adb, usage));
+      expect(note, 'install report: sent (204)');
       return {
-        'reads': reads,
+        'reads': n,
         'ping': jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map,
       };
     }
@@ -369,14 +431,14 @@ void main() {
     // 7 % of weekly ones: the report went as soon as the stock build was
     // known, a moment before the scooter said what it is.
     test('the scooter model is waited for a little, so the first report names it', () async {
-      final r = await reportWith((read) => withModel(read < 3 ? '' : 'type 6'));
+      final r = await reportWith((read) => answer(model: read < 3 ? '' : 'type 6'));
       expect((r['ping'] as Map)['model'], 'type 6');
     });
 
     test('a scooter that never says its model is reported without one, after a short wait', () async {
-      final r = await reportWith((_) => withModel(''));
+      final r = await reportWith((_) => answer(model: ''));
       expect((r['ping'] as Map)['model'], '');
-      expect(r['reads'], lessThanOrEqualTo(6));
+      expect(r['reads'], 6);
     });
 
     test('a report that gets no answer is given up, and stays for OpenDash to retry', () async {
@@ -388,41 +450,54 @@ void main() {
         poll: Duration.zero,
         timeout: const Duration(milliseconds: 20),
       )!;
-      final steps = await installOps(
-        adb,
-        '/c/o.apk',
-        makeHome: true,
-        beforeLaunch: usage.prepare,
-        usageReport: usage.report,
-        cleanup: usage.abandon,
-      ).run().last;
-      expect(steps.last.state, StepState.warning);
+      final (_, note) = await runAll(fromFile(adb, usage));
+      expect(note, contains('staged for OpenDash'));
       expect(marker(adb)['accepted'], isFalse);
       expect(cleared(adb), isFalse);
     });
 
-    test('stopping during the wait lifts the hold', () async {
-      late Operation op;
+    test('a link lost while waiting leaves the hold for OpenDash, which times it out and reports', () async {
+      var started = false;
       final adb = FakeAdb(
         answers: {'am start': 'Status: ok'},
         onShell: (cmd) {
-          if (cmd == accepts) op.cancel();
+          if (cmd.startsWith('am start')) started = true;
+          if (started && cmd.contains('usage-pending')) throw const AdbFailure('Lost the connection to the scooter.');
+          if (cmd == accepts) throw const AdbFailure('Lost the connection to the scooter.');
+          return null;
+        },
+      );
+      final (steps, note) = await runAll(install(adb));
+      expect(steps.every((s) => s.state == StepState.done), isTrue);
+      expect(note, contains('stopped'));
+      expect(marker(adb)['preparing'], isTrue);
+      expect(posts, isEmpty);
+    });
+
+    test('a cancelled install never reports, and lifts the hold', () async {
+      late Operation op;
+      final adb = FakeAdb(
+        answers: {accepts: answer(), 'am start': 'Status: ok'},
+        onShell: (cmd) {
+          if (cmd.startsWith('am start')) op.cancel();
           return null;
         },
       );
       op = install(adb);
       final steps = await op.run().last;
-      expect(steps.last.state, StepState.cancelled);
-      expect(adb.log.where((c) => c == accepts), hasLength(1));
+      expect(step(steps, 'launch').state, StepState.cancelled);
+      expect(op.background, isNull);
+      expect(adb.log, isNot(contains(accepts)));
       expect(posts, isEmpty);
       expect(cleared(adb), isTrue);
     });
 
     test('an install that never starts OpenDash lifts the hold', () async {
       final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Error: no'});
-      final steps = await install(adb).run().last;
+      final op = install(adb);
+      final steps = await op.run().last;
       expect(step(steps, 'launch').state, StepState.failed);
-      expect(steps.last.state, StepState.waiting);
+      expect(op.background, isNull);
       expect(cleared(adb), isTrue);
     });
   });

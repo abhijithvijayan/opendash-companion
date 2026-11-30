@@ -71,6 +71,7 @@ class Operation {
     List<(OpStep, StepAction)> plan, {
     this.cleanup,
     this.manual,
+    this.afterwards,
   }) : steps = [for (final p in plan) p.$1],
        _actions = [for (final p in plan) p.$2] {
     for (final s in steps) {
@@ -86,22 +87,39 @@ class Operation {
   /// Where to get the same release by hand when this fails, and what to do
   /// with it there, if there is such a way.
   final ManualRoute? manual;
+
+  /// Work that follows an operation whose steps all went through, without
+  /// holding the rider: started before [cleanup], never shown, and never
+  /// cancelled. It returns a line for the app's log.
+  final Future<String> Function()? afterwards;
+
+  /// [afterwards], once started.
+  Future<String>? background;
+
   final List<OpStep> steps;
   final List<StepAction> _actions;
 
   bool _cancelled = false;
+  final _stop = Completer<void>();
 
-  /// The rider asked to stop. [run] stops before the next step; the operation
-  /// aborts the in-flight step by dropping the adb link (the caller's job).
+  /// The rider asked to stop. [run] records the running step as cancelled at
+  /// once and runs no other; the step's own work is left to notice
+  /// [OpStep.cancelled] and end, and its outcome is not recorded.
   bool get cancelled => _cancelled;
-  void cancel() => _cancelled = true;
+  void cancel() {
+    _cancelled = true;
+    if (!_stop.isCompleted) _stop.complete();
+  }
 
   bool get failed => steps.any((s) => s.state == StepState.failed);
 
   /// Snapshots of every step after each change; the last one is final.
   Stream<List<OpStep>> run() {
     final out = StreamController<List<OpStep>>();
-    void emit() => out.add([for (final s in steps) s.copy()]);
+    void emit() {
+      if (!out.isClosed) out.add([for (final s in steps) s.copy()]);
+    }
+
     () async {
       emit();
       for (var i = 0; i < steps.length; i++) {
@@ -111,8 +129,13 @@ class Operation {
         emit();
         final clock = Stopwatch()..start();
         try {
-          await _actions[i](step, emit);
+          await Future.any([
+            _actions[i](step, emit),
+            _stop.future.then<void>((_) => throw const _Stopped()),
+          ]);
           step.state = StepState.done;
+        } on _Stopped {
+          step.state = StepState.cancelled;
         } on StepWarning catch (w) {
           step.state = StepState.warning;
           step.detail = w.message;
@@ -133,9 +156,9 @@ class Operation {
           step.cause = '${e.runtimeType}';
         }
         step.took = clock.elapsed;
-        // A step that failed because the rider cancelled (the link was dropped
-        // mid-step) reads as cancelled, not as an error.
-        if (_cancelled && step.state == StepState.failed) {
+        // A step that ended as the rider cancelled (the link was dropped
+        // mid-step) reads as cancelled, not as an error or as done.
+        if (_cancelled) {
           step.state = StepState.cancelled;
           step.detail = null;
         }
@@ -146,6 +169,7 @@ class Operation {
           break;
         }
       }
+      if (!_cancelled && !failed) background = afterwards?.call();
       try {
         await cleanup?.call();
       } catch (_) {
@@ -155,6 +179,10 @@ class Operation {
     }();
     return out.stream;
   }
+}
+
+class _Stopped implements Exception {
+  const _Stopped();
 }
 
 String _firstLine(String s) => s.trim().split('\n').first;
@@ -181,18 +209,21 @@ StepAction _soft(Adb adb, String cmd, String warning) => (step, changed) async {
 
 /// Wake the display, force-stop, then relaunch. Via the HOME intent Android hands the app a fresh Surface,
 /// which clears the Kanzi white-screen halt; otherwise start the activity directly.
+/// [stop] false: the app was stopped already, and Android may have started
+/// it again as the home app since; that run is brought forward, not killed.
 StepAction _launch(
   Adb adb, {
   required String package,
   required String activity,
   required bool viaHome,
+  bool stop = true,
 }) => (step, changed) async {
   await adb.shell('input keyevent KEYCODE_WAKEUP');
-  await adb.shell('am force-stop $package');
+  if (stop) await adb.shell('am force-stop $package');
   final r = await adb.shell(
     viaHome
         ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME'
-        : 'am start -S -W -n $activity',
+        : 'am start ${stop ? '-S ' : ''}-W -n $activity',
   );
   if (r.output.contains('Error') || r.output.contains('Exception')) {
     throw StepError(_firstLine(r.output));
@@ -338,7 +369,7 @@ Operation installOps(
   String apkPath, {
   required bool makeHome,
   Future<void> Function()? cleanup,
-  (OpStep, StepAction)? usageReport,
+  Future<String> Function()? afterwards,
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
   HandoffStep? channel,
@@ -357,8 +388,7 @@ Operation installOps(
     build: build,
     settle: settle,
   ),
-  ?usageReport,
-], cleanup: cleanup);
+], cleanup: cleanup, afterwards: afterwards);
 
 /// The install steps, reading the APK's path only when the install starts
 /// (a download step before them supplies it).
@@ -403,13 +433,18 @@ List<(OpStep, StepAction)> installSteps(
   if (channel != null && !channel.beforeLaunch) channel.step,
 ];
 
-(OpStep, StepAction) launchStep(Adb adb, {required bool viaHome}) => (
+(OpStep, StepAction) launchStep(
+  Adb adb, {
+  required bool viaHome,
+  bool stop = true,
+}) => (
   OpStep('launch', 'Start OpenDash'),
   _launch(
     adb,
     package: kOpenDashPackage,
     activity: kOpenDashActivity,
     viaHome: viaHome,
+    stop: stop,
   ),
 );
 

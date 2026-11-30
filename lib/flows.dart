@@ -158,38 +158,43 @@ Operation githubInstallOps(
         build: r.build,
         settle: settle,
       ),
-      ?usage?.report,
     ],
     cleanup: () async {
       await usage?.abandon();
       await clearDownloads(dir);
     },
+    afterwards: usage?.report,
     manual: _openDashByHand,
   );
 }
 
 const _acceptsPath = '$kOpenDashInbox/accepts.json';
-
-/// Reads of a sendable answer the first report waits for the model:
-/// about ten seconds at the usual poll.
-const _modelWait = 5;
 const _usagePending = '$kOpenDashInbox/usage-pending.json';
 
-/// The two steps that report an install from the phone's connection, and
-/// [abandon] for an install that ends before [report] has run. Null when
-/// this build was given no address to report to.
+/// Reads of OpenDash's answer the report makes at most, and the time it
+/// gives them: the scooter model comes a moment after the stock build, the
+/// theme picked here a few seconds after the start.
+const _reads = 6;
+const _wait = Duration(seconds: 10);
+
+/// [prepare] is a step of the install, [report] runs after it ends
+/// ([Operation.afterwards]), and [abandon] is for an install that ends
+/// before [report] has started. Null when this build was given no address
+/// to report to.
 typedef UsageSteps = ({
   (OpStep, StepAction) prepare,
-  (OpStep, StepAction) report,
+  Future<String> Function() report,
   Future<void> Function() abandon,
 });
 
 /// [prepare] runs before OpenDash is started: it removes the answer the
 /// previous run of OpenDash left, so [report] can only read one written by
 /// the build just installed, and leaves a marker that makes OpenDash hold its
-/// own report while the phone sends it. [report] runs after the start.
-/// Neither can fail an install: a problem is a warning, and OpenDash reports
-/// by itself later.
+/// own report while the phone sends it. [report] runs once the install is
+/// over, without holding the rider, and says how it went for the app's log.
+/// Neither can fail an install: whatever the phone does not finish, OpenDash
+/// finishes by itself (a staged body it sends, or no marker and its own
+/// report), and the server takes each staged body once.
 ///
 /// [build] is the installed build when it is known: an answer naming another
 /// build is not this install's.
@@ -199,29 +204,36 @@ UsageSteps? companionUsageSteps(
   String url = kUsagePingUrl,
   int? build,
   Duration poll = const Duration(seconds: 2),
+  Duration wait = _wait,
   Duration timeout = const Duration(seconds: 20),
   String? theme,
 }) {
   if (url.isEmpty) return null;
   // The old answer is gone (or there never was one), so [report] may run.
   var fresh = false;
-  // The `preparing` marker is on the scooter and nothing has replaced it.
+  // The `preparing` marker made at [created] is on the scooter and nothing
+  // of ours has replaced it.
   var holding = false;
+  var created = 0;
+  var reporting = false;
 
-  Future<void> abandon() async {
+  // Only our own marker: a later install may have left its own by now.
+  Future<void> lift() async {
     if (!holding) return;
     holding = false;
     try {
-      await adb.shell('rm -f $_usagePending $_usagePending.part');
+      await adb.shell(
+        'grep -q \'"created":$created\' $_usagePending && rm -f $_usagePending $_usagePending.part',
+      );
     } catch (_) {
       // The link is gone: OpenDash ignores a marker older than ten minutes.
     }
   }
 
-  Map<String, Object?> preparing() => {
-    'preparing': true,
-    'created': DateTime.now().millisecondsSinceEpoch,
-  };
+  Map<String, Object?> preparing() {
+    created = DateTime.now().millisecondsSinceEpoch;
+    return {'preparing': true, 'created': created};
+  }
 
   Future<void> stage(Map<String, Object?> marker) async {
     final dir = await Directory.systemTemp.createTemp('opendash-usage-');
@@ -230,20 +242,23 @@ UsageSteps? companionUsageSteps(
       await local.writeAsString(jsonEncode(marker));
       await adb.push(local.path, '$_usagePending.part');
       final moved = await adb.shell('mv $_usagePending.part $_usagePending');
-      if (moved.exitCode != 0) throw const StepError('The scooter refused.');
+      if (moved.exitCode != 0) throw StateError('the scooter refused the move');
     } finally {
       await dir.delete(recursive: true).catchError((_) => dir);
     }
   }
 
-  Future<void> report(OpStep step) async {
-    if (!fresh) return;
+  Future<String> send() async {
+    if (!fresh) return 'not prepared, OpenDash reports it';
+    final clock = Stopwatch()..start();
     Map<String, Object?>? payload;
-    // Reads that had a payload to send.
-    var usable = 0;
-    for (var attempt = 0; attempt < 20; attempt++) {
-      if (step.cancelled) throw const StepError('Stopped.');
-      final accepts = parseAccepts((await adb.shell('cat $_acceptsPath')).output);
+    // OpenDash has said it uses the theme sent: a theme it names after that
+    // was picked on the scooter, and is the one to report.
+    var themeTaken = theme == null;
+    for (var read = 1; ; read++) {
+      final accepts = parseAccepts(
+        (await adb.shell('cat $_acceptsPath').timeout(wait)).output,
+      );
       if (accepts != null && (build == null || accepts.installed == build)) {
         final usage = accepts.usage;
         // No `usage`: an OpenDash from before the handoff, which reports by
@@ -252,37 +267,31 @@ UsageSteps? companionUsageSteps(
             usage['enabled'] != true ||
             usage['counted'] == true ||
             usage['url'] != url) {
-          return;
+          return 'nothing to send';
         }
         // A first install had no folder to leave the marker in before the
         // start; OpenDash has made it by now.
         if (!holding) {
-          holding = true;
           await stage(preparing());
+          holding = true;
         }
         final p = usage['payload'];
         if (p is Map && p['stock'] is String && p['stock'] != '') {
           payload = p.cast<String, Object?>();
-          usable++;
+          if (p['theme'] == theme) themeTaken = true;
           // The scooter says what model it is a moment after the stock build
-          // is known: waited for a little (19 % of first reports on MoveOS 5
-          // had none, to 2026-11-30), not for as long as the theme, since
-          // some scooters never say it.
+          // is known (19 % of first reports on MoveOS 5 had none, to
+          // 2026-11-30), and the theme picked here reaches OpenDash a few
+          // seconds after it starts: both are waited for, within the cap,
+          // so the first report does not count a Classic that was never kept.
           final named = p['model'] is String && p['model'] != '';
-          // The theme picked here reaches OpenDash a few seconds after it
-          // starts: the first report waits for it, so it does not count a
-          // Classic that was never kept. Past the wait it goes as it is.
-          if ((theme == null || p['theme'] == theme) && (named || usable > _modelWait)) break;
+          if (themeTaken && named) break;
         }
       }
+      if (read >= _reads || clock.elapsed + poll > wait) break;
       await Future<void>.delayed(poll);
     }
-    if (payload == null) {
-      throw const StepWarning(
-        'OpenDash will report this install when the scooter is online.',
-      );
-    }
-    if (step.cancelled) throw const StepError('Stopped.');
+    if (payload == null) return 'no answer from OpenDash, it reports it';
 
     final week = usageIsoWeek(DateTime.now().toUtc());
     final ping = usagePing(payload, week);
@@ -290,9 +299,6 @@ UsageSteps? companionUsageSteps(
     await stage({'body': body, 'week': week, 'accepted': false});
     holding = false;
 
-    const saved = StepWarning(
-      'The request is saved on the scooter; OpenDash will retry it when online.',
-    );
     int status;
     try {
       status = (await client
@@ -306,11 +312,12 @@ UsageSteps? companionUsageSteps(
               )
               .timeout(timeout))
           .statusCode;
-    } catch (_) {
-      throw saved;
+    } catch (e) {
+      return 'not sent (${e.runtimeType}), staged for OpenDash';
     }
-    if (!acceptedUsageStatus(status)) throw saved;
+    if (!acceptedUsageStatus(status)) return 'refused ($status), staged for OpenDash';
     await stage({'body': body, 'week': week, 'accepted': true});
+    return 'sent ($status)';
   }
 
   return (
@@ -327,37 +334,30 @@ UsageSteps? companionUsageSteps(
           if ((await adb.shell('rm -f $_acceptsPath')).exitCode != 0) {
             throw const StepError('The scooter refused.');
           }
+          await stage(preparing());
           fresh = true;
           holding = true;
-          await stage(preparing());
         } catch (_) {
           fresh = false;
-          await abandon();
           throw const StepWarning(
             "Couldn't prepare the install report. OpenDash will report this install itself.",
           );
         }
       },
     ),
-    report: (
-      OpStep('usage', 'Report this install'),
-      (step, changed) async {
-        try {
-          await report(step);
-        } on StepWarning {
-          rethrow;
-        } on StepError {
-          rethrow;
-        } catch (_) {
-          throw const StepWarning(
-            'OpenDash will retry reporting this install when it can reach the server.',
-          );
-        } finally {
-          await abandon();
-        }
-      },
-    ),
-    abandon: abandon,
+    report: () async {
+      reporting = true;
+      try {
+        return 'install report: ${await send()}';
+      } catch (e) {
+        return 'install report: stopped (${e.runtimeType}), OpenDash reports it';
+      } finally {
+        await lift();
+      }
+    },
+    abandon: () async {
+      if (!reporting) await lift();
+    },
   );
 }
 

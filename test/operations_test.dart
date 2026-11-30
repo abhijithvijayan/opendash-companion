@@ -59,6 +59,15 @@ void main() {
     expect(steps.firstWhere((s) => s.id == 'install').detail, 'Lost the connection to the scooter.');
   });
 
+  test('a start told OpenDash is stopped already does not stop it again', () async {
+    final adb = FakeAdb(answers: {'am start': 'Status: ok'});
+    await finish(Operation('t', [launchStep(adb, viaHome: false, stop: false)]));
+    expect(adb.log, [
+      'input keyevent KEYCODE_WAKEUP',
+      'am start -W -n in.abhijithvijayan.opendash/.MainActivity',
+    ]);
+  });
+
   test('launch error output fails the step', () async {
     final adb = FakeAdb(answers: {'am start': 'Error: Activity class does not exist.'});
     final steps = await finish(launchOps(adb, viaHome: false));
@@ -86,6 +95,64 @@ void main() {
     final steps = await op.run().last;
     expect(op.cancelled, isTrue);
     expect(steps.firstWhere((s) => s.id == 'b').state, StepState.waiting);
+  });
+
+  test('a cancel ends a step that is waiting on something at once, and it reads as cancelled', () async {
+    final never = Completer<void>();
+    final op = Operation('t', [
+      (OpStep('a', 'A'), (step, changed) => never.future),
+      (OpStep('b', 'B'), (step, changed) async => fail('must not run after cancel')),
+    ]);
+    final done = op.run().last;
+    await pumpEventQueue();
+    final clock = Stopwatch()..start();
+    op.cancel();
+    final steps = await done;
+    expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+    expect(steps.first.state, StepState.cancelled);
+    expect(steps.last.state, StepState.waiting);
+  });
+
+  test('a step whose work ends after the cancel is not recorded as done, and its late changes go nowhere', () async {
+    final finish = Completer<void>();
+    late Operation op;
+    op = Operation('t', [
+      (OpStep('a', 'A'), (step, changed) async {
+        await finish.future;
+        changed();
+        throw const StepWarning('late');
+      }),
+    ]);
+    final done = op.run().toList();
+    await pumpEventQueue();
+    op.cancel();
+    final snapshots = await done;
+    finish.complete();
+    await pumpEventQueue();
+    expect(snapshots.last.single.state, StepState.cancelled);
+    expect(snapshots.last.single.detail, isNull);
+  });
+
+  test('work after the steps starts only when they all went through, before the cleanup', () async {
+    final order = <String>[];
+    final ok = Operation('t', [(OpStep('a', 'A'), (s, c) async {})],
+        afterwards: () async {
+          order.add('afterwards');
+          return 'line';
+        },
+        cleanup: () async => order.add('cleanup'));
+    await ok.run().last;
+    expect(order, ['afterwards', 'cleanup']);
+    expect(await ok.background, 'line');
+    final failed = Operation('t', [(OpStep('a', 'A'), (s, c) async => throw const StepError('no'))],
+        afterwards: () async => fail('must not start'));
+    await failed.run().last;
+    expect(failed.background, isNull);
+    late Operation cancelled;
+    cancelled = Operation('t', [(OpStep('a', 'A'), (s, c) async => cancelled.cancel())],
+        afterwards: () async => fail('must not start'));
+    await cancelled.run().last;
+    expect(cancelled.background, isNull);
   });
 
   test('a step that fails because of a cancel is marked cancelled, not failed', () async {

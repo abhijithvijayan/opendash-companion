@@ -175,18 +175,27 @@ void main() {
     });
   });
 
-  test('for an installed OpenDash: stop it, leave the theme, start it again', () async {
-    final adb = FakeAdb(answers: {'am start': 'Status: ok'});
-    final steps = await themeOps(adb, 'apex', viaHome: true).run().last;
-    expect([for (final s in steps) s.state], everyElement(StepState.done));
-    expect(_sent(adb)['theme'], 'apex');
-    expect(
-      adb.log,
-      containsAllInOrder([
-        'am force-stop $kOpenDashPackage',
-        'mv $_pending.part $_pending',
-        'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
-      ]),
-    );
+  // 2026-11-30: a second stop in the start killed the run Android had
+  // started as the home app, as it read the theme; OpenDash started twice
+  // and logged no handoff.
+  test('for an installed OpenDash: stop it once, leave the theme, then start it without stopping it again', () async {
+    for (final viaHome in [true, false]) {
+      final adb = FakeAdb(answers: {'am start': 'Status: ok'});
+      final steps = await themeOps(adb, 'apex', viaHome: viaHome).run().last;
+      expect([for (final s in steps) s.state], everyElement(StepState.done));
+      expect(_sent(adb)['theme'], 'apex');
+      expect(adb.log.where((c) => c.contains('force-stop')), hasLength(1));
+      expect(adb.log.where((c) => c.startsWith('am start')).single, isNot(contains('-S')));
+      expect(
+        adb.log,
+        containsAllInOrder([
+          'am force-stop $kOpenDashPackage',
+          'mv $_pending.part $_pending',
+          viaHome
+              ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME'
+              : 'am start -W -n $kOpenDashActivity',
+        ]),
+      );
+    }
   });
 }
