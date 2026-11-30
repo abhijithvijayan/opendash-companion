@@ -90,6 +90,11 @@ class Prefs {
   bool? get betaUpdates => _p.getBool('beta_updates');
   Future<void> setBetaUpdates(bool v) => _p.setBool('beta_updates', v);
 
+  /// The channel OpenDash last said the scooter is on; null until one has.
+  /// What the background check goes by while the rider hasn't set one here.
+  bool? get lastScooterBeta => _p.getBool('last_scooter_beta');
+  Future<void> setLastScooterBeta(bool v) => _p.setBool('last_scooter_beta', v);
+
   bool get makeHome => _p.getBool('make_home') ?? true;
   Future<void> setMakeHome(bool v) => _p.setBool('make_home', v);
 

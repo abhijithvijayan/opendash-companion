@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/main.dart';
 import 'package:opendash_companion/report/app_log.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
@@ -16,10 +17,11 @@ import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
+import 'theme_handoff_test.dart' show useChannels;
 
 const _stock = {'pm path com.olaelectric.hmiclient': 'package:/x.apk'};
 
-Map<String, String> _withOpenDash(String theme, {int build = 40000}) => {
+Map<String, String> _withOpenDash(String theme, {int build = 40000, bool? beta}) => {
       ..._stock,
       'dumpsys package in.abhijithvijayan.opendash': 'versionCode=$build\nversionName=0.4.0\n',
       'cat $kOpenDashInbox/accepts.json': jsonEncode({
@@ -27,6 +29,7 @@ Map<String, String> _withOpenDash(String theme, {int build = 40000}) => {
         'auto': false,
         'installed': build,
         'skipped': 0,
+        'beta': ?beta,
         'usage': {
           'payload': {'theme': theme},
         },
@@ -87,6 +90,8 @@ bool _selected(WidgetTester t, String id) => find
     .isNotEmpty;
 
 void main() {
+  tearDown(CompanionCatalog.resetForTest);
+
   testWidgets('a scooter without OpenDash: Classic chosen, Apex beside it, each with its preview', (t) async {
     await _open(t, FakeAdb(answers: _stock));
     expect(find.text('Dashboard theme'), findsOneWidget);
@@ -147,5 +152,45 @@ void main() {
     await _open(t, FakeAdb(answers: _withOpenDash('classic', build: 30900)), github: _github(version: '0.3.9', build: 30900));
     await t.pumpAndSettle();
     expect(find.text('Dashboard theme'), findsNothing);
+  });
+
+  group('from the catalogue', () {
+    Finder tile(String id) => find.byKey(ValueKey('theme-$id'));
+
+    testWidgets('a theme with no preview in this app gets a tile with its name', (t) async {
+      await t.runAsync(useChannels);
+      await _open(t, FakeAdb(answers: _withOpenDash('classic', build: 40001, beta: true)), github: _github(version: '0.5.0', build: 40001));
+      await t.scrollUntilVisible(tile('nova'), 200);
+      expect(find.descendant(of: tile('nova'), matching: find.byKey(const ValueKey('theme-placeholder'))), findsOneWidget);
+      expect(find.descendant(of: tile('nova'), matching: find.text('Nova')), findsNWidgets(2));
+      expect(find.text('A test theme'), findsOneWidget);
+      expect(find.descendant(of: tile('apex'), matching: find.byKey(const ValueKey('theme-placeholder'))), findsNothing);
+      for (final id in ['dusk', 'mono', 'odd']) {
+        expect(tile(id), findsNothing, reason: id);
+      }
+    });
+
+    testWidgets('on stable a beta theme is not offered, unless it is the one in use', (t) async {
+      await t.runAsync(useChannels);
+      await _open(t, FakeAdb(answers: _withOpenDash('classic', build: 40001, beta: false)), github: _github(version: '0.5.0', build: 40001));
+      await t.scrollUntilVisible(tile('apex'), 200);
+      expect(tile('nova'), findsNothing);
+    });
+
+    testWidgets("the scooter's beta theme stays listed, and chosen, on stable", (t) async {
+      await t.runAsync(useChannels);
+      await _open(t, FakeAdb(answers: _withOpenDash('nova', build: 40001, beta: false)), github: _github(version: '0.5.0', build: 40001));
+      await t.scrollUntilVisible(tile('nova'), 200);
+      expect(_selected(t, 'nova'), isTrue);
+    });
+
+    testWidgets('a theme for a newer OpenDash is offered with the update to it, not to use now', (t) async {
+      await t.runAsync(useChannels);
+      await _open(t, FakeAdb(answers: _withOpenDash('classic', build: 40001)), github: _github(version: '0.6.0', build: 50000));
+      await t.scrollUntilVisible(tile('mono'), 200);
+      await _tap(t, tile('mono'));
+      expect(find.textContaining('OpenDash switches to Mono with the next install or update.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('apply-theme')), findsNothing);
+    });
   });
 }

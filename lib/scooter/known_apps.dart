@@ -1,4 +1,5 @@
 import 'catalog.dart';
+import 'catalog_format.dart';
 
 /// An app OpenDash offers on its Apps screen, as its app list has it.
 class KnownApp {
@@ -9,6 +10,7 @@ class KnownApp {
     this.hidden = false,
     this.revoked = false,
     this.minOpenDash = 0,
+    this.beta = false,
   ]);
 
   /// An entry of OpenDash's app list. Throws on one without a name.
@@ -21,6 +23,7 @@ class KnownApp {
       j['hidden'] as bool? ?? false,
       j['revoked'] as bool? ?? false,
       j['minOpenDash'] as int? ?? 0,
+      isBeta(j),
     );
   }
 
@@ -42,6 +45,9 @@ class KnownApp {
 
   /// The first OpenDash build that offers it.
   final int minOpenDash;
+
+  /// On the beta channel: offered only to riders on it.
+  final bool beta;
 
   /// What the app calls itself: "Brave", "NewPipe".
   String get name => appName ?? tile;

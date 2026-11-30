@@ -203,7 +203,7 @@ class _Body extends ConsumerWidget {
           const SectionLabel('OpenDash'),
           // Before a first install the choice comes first; once installed,
           // what the rider came for (update, start) stays on top.
-          if (!installed && handsOver) ...[ThemePicker(status: status, enabled: enabled), const SizedBox(height: 16)],
+          if (!installed && handsOver) ...[ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 16)],
           // When the stock dash is the home app (always so when OpenDash isn't
           // installed), offer to relaunch it — the fix for a white screen after
           // a restart. The HOME intent gives it a fresh Surface.
@@ -300,7 +300,7 @@ class _Body extends ConsumerWidget {
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
           ],
-          if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, enabled: enabled), const SizedBox(height: 10)],
+          if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 10)],
           // Beside "Make OpenDash the home screen": both choose what an
           // install or update does.
           BetaUpdatesTile(status: status, handsOver: handsOver),
@@ -495,7 +495,8 @@ class _OtherAppTile extends ConsumerWidget {
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
-          if (known != null && known.hidden && !known.revoked) const Text('Not offered by OpenDash right now'),
+          if (known != null && !known.revoked && (known.hidden || (known.beta && !ref.watch(betaChannelProvider))))
+            const Text('Not offered by OpenDash right now'),
           if (known != null && known.revoked)
             Padding(
               padding: const EdgeInsets.only(top: 4),

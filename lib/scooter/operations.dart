@@ -609,6 +609,8 @@ Future<ScooterStatus> readStatus(
     accepts = parseAccepts(
       (await sh('cat $kOpenDashInbox/accepts.json')).output,
     );
+    final beta = accepts?.beta;
+    if (prefs != null && beta != null) await prefs.setLastScooterBeta(beta);
     staged = parseStagedBuild(
       (await sh('cat $kOpenDashInbox/incoming/opendash-release.json'))
           .output,

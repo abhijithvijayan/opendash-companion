@@ -249,6 +249,27 @@ void main() {
     expect(prefs.rememberedApps['org.breezyweather']!['appName'], 'Breezy Weather');
   });
 
+  test("readStatus keeps the scooter's channel when OpenDash says it, for the background check", () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = Prefs(await SharedPreferences.getInstance());
+    Future<void> read(String? beta) => readStatus(
+          FakeAdb(answers: {
+            'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+            'dumpsys package in.abhijithvijayan.opendash': '    versionCode=40001\n    versionName=0.5.0\n',
+            'cat /sdcard/Android/data/in.abhijithvijayan.opendash/files/companion/accepts.json':
+                '{"v":1,"auto":true,"installed":40001,"skipped":0${beta == null ? '' : ',"beta":$beta'}}',
+          }),
+          prefs: prefs,
+        );
+    expect(prefs.lastScooterBeta, isNull);
+    await read('true');
+    expect(prefs.lastScooterBeta, isTrue);
+    await read(null);
+    expect(prefs.lastScooterBeta, isTrue, reason: 'an OpenDash that does not say keeps what was seen');
+    await read('false');
+    expect(prefs.lastScooterBeta, isFalse);
+  });
+
   test('readStatus on a device without the stock dashboard, whose package manager answers', () async {
     final s = await readStatus(FakeAdb(answers: {'pm path android': 'package:/system/framework/framework-res.apk'}));
     expect(s.isOlaHeadUnit, isFalse);

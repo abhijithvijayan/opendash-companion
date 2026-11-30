@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,11 +28,12 @@ const _uninstallNote =
 /// The theme picked on the scooter screen that an install hands OpenDash;
 /// null when there is nothing to hand it.
 /// [build]: the OpenDash being installed; one that can't read a theme gets
-/// none.
+/// none. What is on offer goes by the newer of it and the one installed.
 String? _themeSent(WidgetRef ref, int? build) {
   final status = ref.read(connectionProvider).status;
   if (status == null || !takesHandoffs(build)) return null;
-  return themeToSend(status, ref.read(themePickProvider));
+  return themeToSend(status, ref.read(themePickProvider),
+      beta: ref.read(betaChannelProvider), build: max(build!, status.openDashBuild ?? 0));
 }
 
 /// [_themeSent] as an install step.
@@ -236,7 +239,13 @@ Future<void> applyTheme(
   String theme, {
   required bool viaHome,
 }) async {
-  final name = kThemes.firstWhere((t) => t.id == theme).name;
+  // Only a theme on offer to the OpenDash there now.
+  final status = ref.read(connectionProvider).status;
+  if (status == null ||
+      !themeOffered(theme, beta: ref.read(betaChannelProvider), build: status.openDashBuild ?? 0)) {
+    return;
+  }
+  final name = themeName(theme);
   final ok = await confirm(
     context,
     title: 'Use $name on the scooter?',

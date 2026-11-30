@@ -53,6 +53,18 @@ void main() {
 
   Future<CatalogDoc?> refresh(http.Client client) => CompanionCatalog.refresh(prefs, client, publicKey: key);
 
+  test('themes: the list in use, else the bundled copy', () async {
+    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex']);
+    await refresh(serve('channels'));
+    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'nova', 'dusk', 'mono'],
+        reason: 'odd is on a channel no build knows');
+  });
+
+  test('a list without themes keeps the bundled ones', () async {
+    expect((await refresh(serve('changed')))?.themes, isEmpty);
+    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex']);
+  });
+
   test('bundled copy names Brave', () {
     expect(appLabel(brave), 'Brave');
     expect(knownApps[brave]!.tile, 'Browser');
@@ -186,9 +198,9 @@ void main() {
   });
 
   group('on the scooter screen', () {
-    Future<void> showApp(WidgetTester t, String pkg) async {
+    Future<void> showApp(WidgetTester t, String pkg, {bool? beta}) async {
       await pumpApp(t,
-          prefs: {'ack_version': kAckVersion},
+          prefs: {'ack_version': kAckVersion, 'beta_updates': ?beta},
           adb: FakeAdb(answers: {
             'pm path com.olaelectric.hmiclient': 'package:/x.apk',
             'pm list packages -3': 'package:$pkg\n',
@@ -221,6 +233,19 @@ void main() {
           'Remove it unless you put this copy there yourself.');
       await t.scrollUntilVisible(warning, 200);
       expect(warning, findsOneWidget);
+    });
+
+    testWidgets('a beta app says not offered right now to a rider on stable', (t) async {
+      await t.runAsync(() => refresh(serve('channels')));
+      await showApp(t, 'org.breezyweather');
+      expect(find.textContaining('Not offered by OpenDash right now'), findsOneWidget);
+    });
+
+    testWidgets('and is offered as usual on beta', (t) async {
+      await t.runAsync(() => refresh(serve('channels')));
+      await showApp(t, 'org.breezyweather', beta: true);
+      expect(find.text('Breezy Weather'), findsOneWidget);
+      expect(find.textContaining('Not offered by OpenDash right now'), findsNothing);
     });
 
     testWidgets('hidden app says not offered right now', (t) async {

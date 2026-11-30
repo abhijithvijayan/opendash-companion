@@ -28,6 +28,25 @@ abstract final class CompanionCatalog {
   /// The list in use, the bundled one until a fetched one is taken.
   static CatalogDoc get current => _held ?? _bundled;
 
+  static List<Map<String, Object?>> _themes = _themesOf(_bundled);
+
+  /// The theme entries of the list in use that this build can read, in
+  /// order, whatever their state: the bundled ones when it has none. Which
+  /// to offer is [visibleOn]'s to say.
+  static List<Map<String, Object?>> get themes => _themes;
+
+  /// [doc]'s readable themes, else the bundled copy's. Classic, the theme
+  /// every OpenDash falls back to, is always among them.
+  static List<Map<String, Object?>> _themesOf(CatalogDoc doc) {
+    bool usable(Map<String, Object?> t) => t['name'] is String && channelOk(t);
+    var themes = [for (final t in doc.themes) if (usable(t)) t];
+    if (themes.isEmpty && doc != _bundled) themes = [for (final t in _bundled.themes) if (usable(t)) t];
+    if (!themes.any((t) => t['id'] == 'classic')) {
+      themes = [..._bundled.themes.where((t) => t['id'] == 'classic'), ...themes];
+    }
+    return List.unmodifiable(themes);
+  }
+
   /// The newest build among the scooters seen, 0 if none yet.
   static int openDashBuild(Prefs prefs) => prefs.recents.fold(0, (a, r) => max(a, r.build ?? 0));
 
@@ -167,6 +186,7 @@ abstract final class CompanionCatalog {
 
   static void _use(Prefs prefs, CatalogDoc? doc) {
     _held = doc;
+    _themes = _themesOf(doc ?? _bundled);
     _entries = _entriesOf(doc ?? _bundled);
     _byPackage = _known(_entries, prefs.rememberedApps);
   }
@@ -220,6 +240,7 @@ abstract final class CompanionCatalog {
   static void resetForTest() {
     _held = null;
     _busy = false;
+    _themes = _themesOf(_bundled);
     _entries = _entriesOf(_bundled);
     _byPackage = _known(_entries, const {});
   }
