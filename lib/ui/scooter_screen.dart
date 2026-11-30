@@ -505,6 +505,14 @@ class _OtherAppTile extends ConsumerWidget {
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),
             ),
+          if (known != null && !known.revoked && known.badVersion(a.versionName))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'This version has problems. OpenDash on the scooter offers a working one.',
+                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
+              ),
+            ),
           if (a.signer == SignerCheck.mismatch)
             Padding(
               padding: const EdgeInsets.only(top: 4),

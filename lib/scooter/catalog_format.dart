@@ -75,6 +75,56 @@ class CatalogDoc {
   final List<Map<String, Object?>> themes;
 }
 
+/// The numbers a version starts with, and its pre-release label if it has
+/// one. Any other label is the name of a build, not a version: Organic
+/// Maps tags `2026.11.11-39-android` and calls the app `2026.11.11-39-Web`,
+/// which was once offered as an update to itself. A pre-release label does
+/// count: an installed 4.0.0-beta2 is not the 4.0.0 release.
+({String numbers, String pre}) versionParts(String v) {
+  v = v.replaceFirst(RegExp(r'^[vV]\.?'), '');
+  final numbers = RegExp(r'^[0-9]+(?:[.\-][0-9]+)*').stringMatch(v) ?? '';
+  final pre =
+      RegExp(r'(alpha|beta|rc|pre|dev)[.\-]?[0-9]*', caseSensitive: false).stringMatch(v.substring(numbers.length)) ?? '';
+  return (numbers: numbers, pre: pre.toLowerCase());
+}
+
+/// Whether [a] and [b] name the same version: the same numbers and the
+/// same pre-release label (`v0.29.3` is 0.29.3). Never an empty [b].
+bool versionSame(String a, String b) {
+  if (b.isEmpty) return false;
+  final x = versionParts(a), y = versionParts(b);
+  return x.numbers == y.numbers && x.pre == y.pre;
+}
+
+/// Whether [a] is newer than [b]: by its numbers, and at the same numbers a
+/// release is newer than a pre-release of it. One that does not start with
+/// numbers is compared only for being different.
+bool versionNewer(String a, String b) {
+  if (versionSame(a, b)) return false;
+  final x = versionParts(a), y = versionParts(b);
+  if (x.numbers.isEmpty || y.numbers.isEmpty) return true;
+  final p = x.numbers.split(RegExp(r'[.\-]')).map(int.parse).toList();
+  final q = y.numbers.split(RegExp(r'[.\-]')).map(int.parse).toList();
+  for (var i = 0; i < p.length || i < q.length; i++) {
+    final m = i < p.length ? p[i] : 0;
+    final n = i < q.length ? q[i] : 0;
+    if (m != n) return m > n;
+  }
+  return x.pre.isEmpty && y.pre.isNotEmpty;
+}
+
+/// Whether app entry [e] holds riders off [version]: it is in the entry's
+/// `skipVersions`, or newer than its `maxVersion`. OpenDash neither offers
+/// such a release nor keeps a rider on one; the companion says so. A
+/// version without numbers cannot be put against `maxVersion`, so only
+/// `skipVersions` can hold it.
+bool versionHeld(Map e, String version) {
+  final skip = e['skipVersions'], max = e['maxVersion'];
+  if (skip is List && skip.any((s) => s is String && versionSame(s, version))) return true;
+  if (max is! String || max.isEmpty || versionParts(version).numbers.isEmpty) return false;
+  return versionNewer(version, max);
+}
+
 /// Whether [e] (an app or a theme) is on the beta channel.
 bool isBeta(Map e) => e['channel'] == 'beta';
 
