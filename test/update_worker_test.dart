@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opendash_companion/releases/update_worker.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/catalog_format.dart';
+import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -109,5 +113,175 @@ void main() {
     final client = MockClient((_) async => http.Response('nope', 404));
     expect(await runUpdateCheck(prefs: prefs, client: client, notify: (t, b) async => sent.add(t)), isTrue);
     expect(sent, isEmpty);
+  });
+
+  group('new apps', () {
+    const dir = 'test/fixtures/catalog';
+    String fx(String n) => File('$dir/$n').readAsStringSync();
+    final key = fx('test_key.pub.b64').trim();
+    tearDown(CompanionCatalog.resetForTest);
+
+    // A scooter on an OpenDash that reads the list, 40100.
+    Future<Prefs> scooter({bool notify = true, int build = 40100}) async {
+      final p = await _prefs(notify: notify);
+      await p.setRecents([Recent('h', build: build)]);
+      return p;
+    }
+
+    // Serves the signed list [name] beside the usual release files.
+    MockClient serve(String name, {List<String>? urls, int build = 40100}) =>
+        MockClient((req) async {
+          final u = req.url.toString();
+          urls?.add(u);
+          if (u == kCatalogUrl) return http.Response(fx('$name.json'), 200);
+          if (u == '$kCatalogUrl.sig') return http.Response(fx('$name.json.sig'), 200);
+          return _handle(u, build);
+        });
+
+    // Every app of offered.json that a rider on build 40100 can install.
+    const offered = [
+      'android-auto',
+      'carplay',
+      'brave',
+      'browser',
+      'maps',
+      'newpipe',
+      'weather',
+      'localsend',
+      'file-manager',
+      'terminal',
+      'ota-shield',
+      'zzz',
+    ];
+
+    Future<List<String>> check(Prefs prefs, String list) async {
+      final sent = <String>[];
+      await runUpdateCheck(
+        prefs: prefs,
+        client: serve(list),
+        notify: (t, b) async => sent.add('$t|$b'),
+        catalogKey: key,
+      );
+      return sent;
+    }
+
+    test('first run notifies nothing and seeds seen', () async {
+      final prefs = await scooter();
+      expect(await check(prefs, 'offered'), isEmpty);
+      expect(prefs.seenAppIds, unorderedEquals(offered));
+    });
+
+    test('added app notifies once', () async {
+      final prefs = await scooter();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      expect(await check(prefs, 'offered'), [
+        'New in OpenDash: Zzz|Install from Apps on your scooter.',
+      ]);
+      expect(await check(prefs, 'offered'), isEmpty);
+    });
+
+    test('un-hidden app notifies', () async {
+      final prefs = await scooter();
+      await prefs.setSeenAppIds(
+        offered.where((i) => i != 'ota-shield').toList(),
+      );
+      expect(
+        (await check(prefs, 'offered')).single,
+        startsWith('New in OpenDash: OTA Shield|'),
+      );
+    });
+
+    test('two new apps: one notification naming both', () async {
+      final prefs = await scooter();
+      await prefs.setSeenAppIds(
+        offered.where((i) => i != 'ota-shield' && i != 'zzz').toList(),
+      );
+      expect(await check(prefs, 'offered'), [
+        'New in OpenDash: OTA Shield, Zzz|Install from Apps on your scooter.',
+      ]);
+    });
+
+    test("too new for the scooter's OpenDash: no notice", () async {
+      final prefs = await scooter();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      expect(await check(prefs, 'too_new'), isEmpty);
+    });
+
+    test('a notify that throws loses nothing: the next run still announces', () async {
+      final prefs = await scooter();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      final sent = <String>[];
+      var fail = true;
+      Future<void> notify(String t, String b) async {
+        if (fail && t.startsWith('New in')) throw StateError('no notifications');
+        sent.add(t);
+      }
+
+      final ok = await runUpdateCheck(prefs: prefs, client: serve('offered', build: 40141), notify: notify, catalogKey: key);
+      expect(ok, isTrue, reason: 'the app notice cannot fail the release check');
+      expect(sent, ['OpenDash 0.2.1 is available'], reason: 'release notices still go out');
+      fail = false;
+      await runUpdateCheck(prefs: prefs, client: serve('offered', build: 40141), notify: notify, catalogKey: key);
+      expect(sent.last, 'New in OpenDash: Zzz');
+      expect(prefs.seenAppIds, contains('zzz'));
+    });
+
+    test('notifications off: no fetch', () async {
+      final prefs = await scooter(notify: false);
+      final urls = <String>[];
+      await runUpdateCheck(
+        prefs: prefs,
+        client: serve('offered', urls: urls),
+        notify: (t, b) async {},
+        catalogKey: key,
+      );
+      expect(urls, isEmpty);
+      expect(prefs.seenAppIds, isNull);
+    });
+
+    test(
+      'newAppIds: only what the OpenDash seen can show; one older than the list shows what it was built with',
+      () {
+        final doc = CatalogDoc(
+          schema: 1,
+          issued: 1,
+          apps: [
+            {'id': 'maps', 'name': 'Maps', 'package': 'p.maps', 'tile': 'Maps'},
+            {'id': 'ota-shield', 'name': 'OTA Shield', 'package': 'p.shield', 'tile': 'OTA Shield'},
+            {'id': 'a', 'name': 'A', 'package': 'p.a', 'tile': 'A'},
+            {
+              'id': 'b',
+              'name': 'B',
+              'package': 'p.b',
+              'tile': 'B',
+              'minOpenDash': kFirstCatalogBuild + 5,
+            },
+            {
+              'id': 'c',
+              'name': 'C',
+              'package': 'p.c',
+              'tile': 'C',
+              'revoked': true,
+            },
+          ],
+        );
+        expect(newAppIds(const [], doc, 0), {'maps'}, reason: 'no scooter seen: what every OpenDash has');
+        expect(newAppIds(const [], doc, kFirstCatalogBuild - 1), {'maps'}, reason: 'it hides OTA Shield, and has no A');
+        expect(newAppIds(const [], doc, kFirstCatalogBuild), {'maps', 'ota-shield', 'a'});
+        expect(newAppIds(const [], doc, kFirstCatalogBuild + 5), {'maps', 'ota-shield', 'a', 'b'});
+        expect(newAppIds(null, doc, kFirstCatalogBuild + 5), isEmpty);
+      },
+    );
+
+    test('a scooter on an OpenDash older than the list is told nothing it cannot show; once updated, what it gained', () async {
+      // The release notice for 40100 aside.
+      Future<List<String>> apps(Prefs p) async => [for (final t in await check(p, 'offered')) if (t.startsWith('New in')) t];
+      final prefs = await scooter(build: 40000);
+      expect(await apps(prefs), isEmpty, reason: 'first run');
+      expect(prefs.seenAppIds, unorderedEquals(offered.where((i) => i != 'ota-shield' && i != 'zzz')));
+      expect(await apps(prefs), isEmpty, reason: 'OpenDash 0.4.0 shows neither OTA Shield nor Zzz');
+      await prefs.setRecents([const Recent('h', build: 40100)]);
+      expect(await check(prefs, 'offered'), ['New in OpenDash: OTA Shield, Zzz|Install from Apps on your scooter.']);
+    });
   });
 }

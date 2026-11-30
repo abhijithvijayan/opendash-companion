@@ -1,0 +1,238 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../releases/release.dart' show kUserAgent;
+import '../state/prefs.dart';
+import 'catalog_bundled.g.dart';
+import 'catalog_format.dart';
+import 'ids.dart';
+import 'known_apps.dart';
+
+/// OpenDash's app list, the same signed file OpenDash reads, under the
+/// same rules: the copy built in, replaced by a fetched one only when it is
+/// signed with [kCatalogPublicKey] and not older than the copy in use.
+abstract final class CompanionCatalog {
+  static final CatalogDoc _bundled = parseCatalog(kBundledCatalogJson)!;
+
+  /// The verified fetched copy in use, null while the bundled one is.
+  static CatalogDoc? _held;
+
+  /// The usable entries of the list in use, by package, as written.
+  static Map<String, Map<String, Object?>> _entries = _entriesOf(_bundled);
+  static Map<String, KnownApp> _byPackage = _known(_entries, const {});
+  static bool _busy = false;
+
+  /// The list in use, the bundled one until a fetched one is taken.
+  static CatalogDoc get current => _held ?? _bundled;
+
+  /// The newest build among the scooters seen, 0 if none yet.
+  static int openDashBuild(Prefs prefs) => prefs.recents.fold(0, (a, r) => max(a, r.build ?? 0));
+
+  /// On a first run, takes the apps on offer as already seen, so nothing
+  /// is announced that the rider was never without.
+  static Future<void> seedSeen(Prefs prefs) async {
+    if (prefs.seenAppIds != null) return;
+    await prefs.setSeenAppIds(_visible(current, openDashBuild(prefs)).map((e) => e['id']! as String).toList());
+  }
+
+  /// The tile names of the apps new since last looked at, and the ids to
+  /// keep as seen once they are announced. No names on a first run, which
+  /// only seeds.
+  static ({List<String> names, List<String> seen}) newApps(Prefs prefs) {
+    final seen = prefs.seenAppIds;
+    final build = openDashBuild(prefs);
+    final visible = _visible(current, build);
+    final fresh = newAppIds(seen, current, build);
+    return (
+      names: [
+        for (final e in visible)
+          if (fresh.contains(e['id'])) e['name']! as String,
+      ],
+      seen: {...?seen, for (final e in visible) e['id']! as String}.toList(),
+    );
+  }
+
+  /// The entries of [doc] a rider can install on an OpenDash of
+  /// [openDashBuild]; with 0, only those that ask for no minimum and that
+  /// every OpenDash has.
+  static List<Map<String, Object?>> _visible(CatalogDoc doc, int openDashBuild) => [
+    for (final e in doc.apps)
+      if (_usable(e) && e['hidden'] != true && e['revoked'] != true && _minOpenDash(e) <= openDashBuild) e,
+  ];
+
+  /// The apps an OpenDash older than [kFirstCatalogBuild] offers: those it
+  /// carries in its code, less OTA Shield, which it hides.
+  static final _offeredBeforeTheList = kLegacyCatalogIds.difference({'ota-shield'});
+
+  /// The lowest OpenDash build that shows [e]. One that does not read the
+  /// list shows none of what it adds, nor an app it hides.
+  static int _minOpenDash(Map<String, Object?> e) {
+    final min = (e['minOpenDash'] as int?) ?? 0;
+    return _offeredBeforeTheList.contains(e['id']) ? min : max(min, kFirstCatalogBuild);
+  }
+
+  /// The apps OpenDash offers, then those it dropped that were seen
+  /// installed, hidden.
+  static Map<String, KnownApp> get byPackage => _byPackage;
+
+  /// Takes the kept copy if it still verifies and is not older than the
+  /// bundled one; else the bundled one.
+  static Future<void> load(Prefs prefs, {String publicKey = kCatalogPublicKey}) async {
+    _use(prefs, await _kept(prefs, publicKey));
+  }
+
+  static Future<CatalogDoc?> _kept(Prefs prefs, String key) async {
+    final json = prefs.catalogJson, sig = prefs.catalogSig;
+    if (json == null || sig == null || key.isEmpty) return null;
+    final doc = parseCatalog(json);
+    if (doc == null || !notOlder(doc, _bundled.issued)) return null;
+    return await verifyCatalog(utf8.encode(json), sig, key) ? doc : null;
+  }
+
+  /// Fetches the list once and takes it if it is signed and not older than
+  /// the copy in use. Returns it then, else null.
+  static Future<CatalogDoc?> refresh(
+    Prefs prefs,
+    http.Client client, {
+    String publicKey = kCatalogPublicKey,
+  }) async {
+    // A build given no key keeps to the copy it carries.
+    if (publicKey.isEmpty || _busy) return null;
+    _busy = true;
+    try {
+      return await _refresh(prefs, client, publicKey);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static Future<CatalogDoc?> _refresh(Prefs prefs, http.Client client, String key) async {
+    // The ETag stands for the kept copy only while that copy is in use. One
+    // that no longer verifies would otherwise get a 304 for the same bytes,
+    // and the bundled copy forever.
+    final file = await _get(client, kCatalogUrl, _held == null ? null : prefs.catalogEtag);
+    if (file == null || file.statusCode != 200) return null;
+    final sigFile = await _get(client, '$kCatalogUrl.sig', null);
+    if (sigFile == null || sigFile.statusCode != 200) return null;
+    final String body, sig;
+    try {
+      body = utf8.decode(file.bodyBytes);
+      sig = utf8.decode(sigFile.bodyBytes);
+    } on FormatException {
+      return null;
+    }
+    final doc = parseCatalog(body);
+    if (doc == null) return null;
+    if (!await verifyCatalog(file.bodyBytes, sig, key)) return null;
+    if (!notOlder(doc, max(_held?.issued ?? 0, _bundled.issued))) return null;
+    // The ETag last: a copy half stored must not be pinned by a 304.
+    await prefs.setCatalogJson(body);
+    await prefs.setCatalogSig(sig);
+    await prefs.setCatalogEtag(file.headers['etag']);
+    _use(prefs, doc);
+    return doc;
+  }
+
+  static Future<http.Response?> _get(http.Client client, String url, String? etag) async {
+    try {
+      return await client.get(Uri.parse(url), headers: {
+        'User-Agent': kUserAgent,
+        'If-None-Match': ?etag,
+      }).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps the list's entries of [installed] packages, so an app OpenDash
+  /// later drops is still named, and checked, for whoever has it.
+  static Future<void> remember(Prefs prefs, Iterable<String> installed) async {
+    final kept = prefs.rememberedApps;
+    var changed = false;
+    for (final pkg in installed) {
+      final e = _entries[pkg];
+      if (e != null && jsonEncode(kept[pkg]) != jsonEncode(e)) {
+        kept[pkg] = e;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    await prefs.setRememberedApps(kept);
+    // A list taken while this was writing was built without these.
+    _byPackage = _known(_entries, kept);
+  }
+
+  static void _use(Prefs prefs, CatalogDoc? doc) {
+    _held = doc;
+    _entries = _entriesOf(doc ?? _bundled);
+    _byPackage = _known(_entries, prefs.rememberedApps);
+  }
+
+  /// [doc]'s entries this build can use, then those the code reads by id
+  /// that it left out, from the bundled copy and hidden: a list may hide
+  /// them, not take them away.
+  static Map<String, Map<String, Object?>> _entriesOf(CatalogDoc doc) {
+    final entries = <String, Map<String, Object?>>{};
+    for (final e in doc.apps) {
+      if (_usable(e)) entries[e['package']! as String] = e;
+    }
+    final ids = {for (final e in doc.apps) e['id']};
+    for (final e in _bundled.apps) {
+      if (kRequiredCatalogIds.contains(e['id']) && !ids.contains(e['id']) && _usable(e)) {
+        entries.putIfAbsent(e['package']! as String, () => {...e, 'hidden': true});
+      }
+    }
+    return entries;
+  }
+
+  /// Whether [e] reads as an entry and is not a system app, which only
+  /// OpenDash itself may list. One that fails is dropped on its own.
+  static bool _usable(Map<String, Object?> e) {
+    final id = e['id'];
+    if (id == 'android-settings' || id == 'stock-dashboard' || e['systemApp'] == true) return false;
+    if (e['package'] is! String) return false;
+    try {
+      KnownApp.fromJson(e);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Map<String, KnownApp> _known(
+    Map<String, Map<String, Object?>> entries,
+    Map<String, Map<String, Object?>> remembered,
+  ) {
+    final known = {for (final MapEntry(:key, :value) in entries.entries) key: KnownApp.fromJson(value)};
+    for (final MapEntry(:key, :value) in remembered.entries) {
+      if (!known.containsKey(key) && value['package'] == key && _usable(value)) {
+        known[key] = KnownApp.fromJson({...value, 'hidden': true});
+      }
+    }
+    return Map.unmodifiable(known);
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _held = null;
+    _busy = false;
+    _entries = _entriesOf(_bundled);
+    _byPackage = _known(_entries, const {});
+  }
+}
+
+/// The ids of apps in [doc] visible on [openDashBuild] that are not in
+/// [seen]. With [seen] null (never run) none: the caller saves what is
+/// there instead.
+Set<String> newAppIds(List<String>? seen, CatalogDoc doc, int openDashBuild) {
+  if (seen == null) return {};
+  final known = seen.toSet();
+  return {
+    for (final e in CompanionCatalog._visible(doc, openDashBuild))
+      if (!known.contains(e['id'])) e['id']! as String,
+  };
+}

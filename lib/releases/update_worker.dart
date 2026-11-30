@@ -1,6 +1,8 @@
 import 'package:http/http.dart' as http;
 
 import '../state/prefs.dart';
+import '../scooter/catalog.dart';
+import '../scooter/catalog_format.dart';
 import '../scooter/ids.dart';
 import 'notify.dart';
 import 'release.dart';
@@ -12,6 +14,7 @@ Future<bool> runUpdateCheck({
   required Prefs prefs,
   required http.Client client,
   required Future<void> Function(String title, String body) notify,
+  String catalogKey = kCatalogPublicKey,
 }) async {
   try {
     if (!prefs.notifyUpdates) return true;
@@ -33,7 +36,10 @@ Future<bool> runUpdateCheck({
     }
 
     // A dev build (build 0) never offers itself an update.
-    if (kCompanionBuild == 0) return true;
+    if (kCompanionBuild == 0) {
+      await _announceNewApps(prefs, client, notify, catalogKey);
+      return true;
+    }
 
     final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
     final coNotice = decideNotice(
@@ -46,8 +52,30 @@ Future<bool> runUpdateCheck({
       await notify('OpenDash Companion ${coNotice.version} is available', 'Open the companion to update it.');
       await prefs.setLastNotifiedCompanion(coNotice.build);
     }
+    await _announceNewApps(prefs, client, notify, catalogKey);
     return true;
   } catch (_) {
     return false;
   }
+}
+
+/// Tells the rider of apps OpenDash newly offers, once. Whatever goes wrong
+/// here must not touch the release notices, and the apps count as seen only
+/// after the rider was told.
+Future<void> _announceNewApps(
+  Prefs prefs,
+  http.Client client,
+  Future<void> Function(String title, String body) notify,
+  String catalogKey,
+) async {
+  try {
+    // The headless isolate has not loaded the list; it starts from the kept one.
+    await CompanionCatalog.load(prefs, publicKey: catalogKey);
+    await CompanionCatalog.refresh(prefs, client, publicKey: catalogKey);
+    final (:names, :seen) = CompanionCatalog.newApps(prefs);
+    if (names.isNotEmpty) {
+      await notify('New in OpenDash: ${names.join(', ')}', 'Install from Apps on your scooter.');
+    }
+    await prefs.setSeenAppIds(seen);
+  } catch (_) {}
 }

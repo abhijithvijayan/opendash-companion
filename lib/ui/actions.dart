@@ -328,7 +328,7 @@ Future<void> uninstallOther(
   WidgetRef ref,
   String pkg,
 ) async {
-  final known = kKnownApps[pkg];
+  final known = knownApps[pkg];
   final ok = await confirm(
     context,
     title: 'Uninstall ${known?.name ?? pkg}?',

@@ -94,7 +94,7 @@ void main() {
   });
 
   test('checkSigner', () {
-    final brave = kKnownApps['com.brave.browser']!;
+    final brave = knownApps['com.brave.browser']!;
     expect(checkSigner(brave, [brave.signer.toUpperCase()]), SignerCheck.genuine);
     expect(checkSigner(brave, [certSha]), SignerCheck.mismatch);
     expect(checkSigner(brave, null), SignerCheck.unchecked);

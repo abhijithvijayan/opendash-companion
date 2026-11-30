@@ -286,12 +286,12 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   Future<ScooterStatus> _readStatus() async {
     for (final seconds in _whileBusy) {
       try {
-        return await readStatus(_adb);
+        return await readStatus(_adb, prefs: ref.read(prefsProvider));
       } on ScooterNotReady {
         await ref.read(pauseProvider)(Duration(seconds: seconds));
       }
     }
-    return readStatus(_adb);
+    return readStatus(_adb, prefs: ref.read(prefsProvider));
   }
 
   void _log(String line) => ref.read(appLogProvider).add(line);

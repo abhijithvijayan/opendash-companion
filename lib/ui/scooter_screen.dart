@@ -473,18 +473,20 @@ class _OtherAppTile extends ConsumerWidget {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final a = app;
-    final known = kKnownApps[a.package];
+    final known = knownApps[a.package];
     final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
     return ListTile(
       key: ValueKey('other-app-${a.package}'),
-      leading: switch (a.signer) {
-        SignerCheck.genuine => Tooltip(
-            message: 'Signed by its developer',
-            child: Icon(Icons.verified_rounded, color: cs.primary),
-          ),
-        SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
-        _ => null,
-      },
+      leading: known != null && known.revoked
+          ? Icon(Icons.gpp_maybe_rounded, color: cs.error)
+          : switch (a.signer) {
+              SignerCheck.genuine => Tooltip(
+                  message: 'Signed by its developer',
+                  child: Icon(Icons.verified_rounded, color: cs.primary),
+                ),
+              SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
+              _ => null,
+            },
       title: Text(known?.name ?? a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -493,11 +495,20 @@ class _OtherAppTile extends ConsumerWidget {
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
+          if (known != null && known.hidden && !known.revoked) const Text('Not offered by OpenDash right now'),
+          if (known != null && known.revoked)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'OpenDash no longer considers ${known.name} safe to keep. Remove it from the scooter.',
+                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
+              ),
+            ),
           if (a.signer == SignerCheck.mismatch)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                "Not signed by ${known!.name}'s developer, so it isn't the app OpenDash installs. "
+                "Not signed by ${known?.name ?? a.package}'s developer, so it isn't the app OpenDash installs. "
                 'Remove it unless you put this copy there yourself.',
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),
