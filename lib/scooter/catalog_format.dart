@@ -5,11 +5,11 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 
-/// Where the signed catalogue is published (`apps.json`, with `apps.json.sig`
+/// Where the signed catalogue is published (`catalog.json`, with `catalog.json.sig`
 /// beside it). A fork points it at its own.
 const kCatalogUrl = String.fromEnvironment(
   'CATALOG_URL',
-  defaultValue: 'https://abhijithvijayan.github.io/opendash/catalog/v1/apps.json',
+  defaultValue: 'https://abhijithvijayan.github.io/opendash/catalog/v1/catalog.json',
 );
 
 /// The Ed25519 public key a fetched catalogue must be signed with, as base64
