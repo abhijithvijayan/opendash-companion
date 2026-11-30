@@ -123,7 +123,13 @@ class Prefs {
 
   Future<void> setRememberedApps(Map<String, Map<String, Object?>> v) => _p.setString('remembered_apps', jsonEncode(v));
 
-  /// The list's app ids already seen; null until it has been looked at once.
-  List<String>? get seenAppIds => _p.getStringList('seen_app_ids');
-  Future<void> setSeenAppIds(List<String> v) => _p.setStringList('seen_app_ids', v);
+  /// The list's items already seen: apps by bare id, themes as `theme:<id>`.
+  /// Null until it has been looked at once. Builds before themes kept the
+  /// apps alone under another key; those carry over until the first save.
+  List<String>? get seenItemIds => _p.getStringList('seen_item_ids') ?? _p.getStringList('seen_app_ids');
+  Future<void> setSeenItemIds(List<String> v) => _p.setStringList('seen_item_ids', v);
+
+  /// True while the seen set is the one an older build kept, apps only:
+  /// the themes then on offer were never announced and must be taken as seen.
+  bool get seenItemsNeedThemes => _p.getStringList('seen_item_ids') == null && _p.getStringList('seen_app_ids') != null;
 }

@@ -151,6 +151,7 @@ void main() {
       'terminal',
       'ota-shield',
       'zzz',
+      'theme:apex',
     ];
 
     Future<List<String>> check(Prefs prefs, String list) async {
@@ -167,12 +168,12 @@ void main() {
     test('first run notifies nothing and seeds seen', () async {
       final prefs = await scooter();
       expect(await check(prefs, 'offered'), isEmpty);
-      expect(prefs.seenAppIds, unorderedEquals(offered));
+      expect(prefs.seenItemIds, unorderedEquals(offered));
     });
 
     test('added app notifies once', () async {
       final prefs = await scooter();
-      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      await prefs.setSeenItemIds(offered.where((i) => i != 'zzz').toList());
       expect(await check(prefs, 'offered'), [
         'New in OpenDash: Zzz|Install from Apps on your scooter.',
       ]);
@@ -181,7 +182,7 @@ void main() {
 
     test('un-hidden app notifies', () async {
       final prefs = await scooter();
-      await prefs.setSeenAppIds(
+      await prefs.setSeenItemIds(
         offered.where((i) => i != 'ota-shield').toList(),
       );
       expect(
@@ -192,7 +193,7 @@ void main() {
 
     test('two new apps: one notification naming both', () async {
       final prefs = await scooter();
-      await prefs.setSeenAppIds(
+      await prefs.setSeenItemIds(
         offered.where((i) => i != 'ota-shield' && i != 'zzz').toList(),
       );
       expect(await check(prefs, 'offered'), [
@@ -202,13 +203,13 @@ void main() {
 
     test("too new for the scooter's OpenDash: no notice", () async {
       final prefs = await scooter();
-      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      await prefs.setSeenItemIds(offered.where((i) => i != 'zzz').toList());
       expect(await check(prefs, 'too_new'), isEmpty);
     });
 
     test('a notify that throws loses nothing: the next run still announces', () async {
       final prefs = await scooter();
-      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      await prefs.setSeenItemIds(offered.where((i) => i != 'zzz').toList());
       final sent = <String>[];
       var fail = true;
       Future<void> notify(String t, String b) async {
@@ -222,7 +223,7 @@ void main() {
       fail = false;
       await runUpdateCheck(prefs: prefs, client: serve('offered', build: 40141), notify: notify, catalogKey: key);
       expect(sent.last, 'New in OpenDash: Zzz');
-      expect(prefs.seenAppIds, contains('zzz'));
+      expect(prefs.seenItemIds, contains('zzz'));
     });
 
     test('notifications off: no fetch', () async {
@@ -235,7 +236,7 @@ void main() {
         catalogKey: key,
       );
       expect(urls, isEmpty);
-      expect(prefs.seenAppIds, isNull);
+      expect(prefs.seenItemIds, isNull);
     });
 
     test(
@@ -284,12 +285,76 @@ void main() {
       expect(newAppIds(const [], doc, kFirstCatalogBuild), {'a'});
     });
 
+    // A rider on the given channel (null: none picked here) whose seen set is [seen].
+    Future<Prefs> rider({bool? beta, List<String>? seen}) async {
+      final p = await scooter();
+      if (beta != null) await p.setBetaUpdates(beta);
+      if (seen != null) await p.setSeenItemIds(seen);
+      return p;
+    }
+
+    const themeBody = 'Try it in Settings → Display on your scooter.';
+    final stableSeen = offered;
+
+    test('seen migration keeps apps and seeds themes silently', () async {
+      // What an older build stored: app ids, under the old key.
+      SharedPreferences.setMockInitialValues({'flutter.seen_app_ids': offered.where((i) => i != 'zzz').toList()});
+      final prefs = Prefs(await SharedPreferences.getInstance());
+      await prefs.setRecents([const Recent('h', build: 40100)]);
+      await prefs.setBetaUpdates(true);
+      expect(prefs.seenItemIds, isNotNull, reason: 'the stored apps carry over');
+      final sent = await check(prefs, 'channels');
+      expect(sent, isEmpty, reason: 'Nova and Apex were already there: not announced');
+      expect(prefs.seenItemIds, containsAll(['theme:apex', 'theme:nova', 'weather']));
+      expect(prefs.seenItemIds, isNot(contains('zzz')));
+    });
+
+    test('a beta theme is announced only to beta riders', () async {
+      final stable = await rider(beta: false, seen: stableSeen);
+      expect(await check(stable, 'channels'), isEmpty);
+      expect(stable.seenItemIds, isNot(contains('theme:nova')));
+      final beta = await rider(beta: true, seen: stableSeen);
+      expect(await check(beta, 'channels'), ['New in OpenDash: Nova theme|$themeBody']);
+      expect(beta.seenItemIds, contains('theme:nova'));
+    });
+
+    test('beta to stable is announced to stable riders, not again to beta riders', () async {
+      final beta = await rider(beta: true, seen: [...stableSeen, 'theme:nova']);
+      expect(await check(beta, 'graduated'), isEmpty, reason: 'beta riders already have both');
+      final stable = await rider(beta: false, seen: stableSeen.where((i) => i != 'weather').toList());
+      expect(await check(stable, 'graduated'), [
+        'New in OpenDash: Weather, Nova theme|On your scooter: Apps and Settings → Display.',
+      ]);
+    });
+
+    test('a withdrawn, an unknown-channel, a too-new theme and Classic are never announced', () async {
+      final prefs = await rider(beta: true, seen: stableSeen);
+      await check(prefs, 'channels');
+      expect(
+        prefs.seenItemIds!.where((i) => i.startsWith('theme:')),
+        unorderedEquals(['theme:apex', 'theme:nova']),
+      );
+    });
+
+    test('an app alone keeps the app body', () async {
+      final prefs = await rider(beta: true, seen: [...stableSeen, 'theme:nova'].where((i) => i != 'weather').toList());
+      expect(await check(prefs, 'channels'), ['New in OpenDash: Weather|Install from Apps on your scooter.']);
+    });
+
+    test('a worker with no companion pick uses the channel the scooter last reported', () async {
+      final prefs = await rider(seen: stableSeen);
+      expect(prefs.betaUpdates, isNull);
+      expect(await check(prefs, 'channels'), isEmpty, reason: 'stable by default');
+      await prefs.setLastScooterBeta(true);
+      expect(await check(prefs, 'channels'), ['New in OpenDash: Nova theme|$themeBody']);
+    });
+
     test('a scooter on an OpenDash older than the list is told nothing it cannot show; once updated, what it gained', () async {
       // The release notice for 40100 aside.
       Future<List<String>> apps(Prefs p) async => [for (final t in await check(p, 'offered')) if (t.startsWith('New in')) t];
       final prefs = await scooter(build: 40000);
       expect(await apps(prefs), isEmpty, reason: 'first run');
-      expect(prefs.seenAppIds, unorderedEquals(offered.where((i) => i != 'ota-shield' && i != 'zzz')));
+      expect(prefs.seenItemIds, unorderedEquals(offered.where((i) => i != 'ota-shield' && i != 'zzz')));
       expect(await apps(prefs), isEmpty, reason: 'OpenDash 0.4.0 shows neither OTA Shield nor Zzz');
       await prefs.setRecents([const Recent('h', build: 40100)]);
       expect(await check(prefs, 'offered'), ['New in OpenDash: OTA Shield, Zzz|Install from Apps on your scooter.']);

@@ -38,7 +38,7 @@ Future<void> main() async {
   // The app list OpenDash reads, so apps are named and checked as it has
   // them. Fetching the newest never holds up launch.
   await CompanionCatalog.load(prefs);
-  unawaited(CompanionCatalog.refresh(prefs, http.Client()).then((_) => CompanionCatalog.seedSeen(prefs)));
+  unawaited(CompanionCatalog.refresh(prefs, http.Client()).then((_) => CompanionCatalog.seedSeen(prefs, beta: prefs.betaUpdates ?? prefs.lastScooterBeta ?? false)));
   try {
     await initNotifications();
     await requestNotificationPermission();
