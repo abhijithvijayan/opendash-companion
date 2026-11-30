@@ -341,6 +341,20 @@ void main() {
       expect(await check(prefs, 'channels'), ['New in OpenDash: Weather|Install from Apps on your scooter.']);
     });
 
+    test('a fresh install seeds at build 0; the first scooter then announces nothing, a later item does', () async {
+      final prefs = await _prefs();
+      await prefs.setRecents([]);
+      await prefs.setBetaUpdates(true);
+      expect(await check(prefs, 'channels'), isEmpty, reason: 'no scooter yet');
+      await prefs.setRecents([const Recent('h', build: 40100)]);
+      expect(await check(prefs, 'channels'), isEmpty, reason: 'what the scooter shows was always there');
+      expect(prefs.seenItemIds, containsAll(['weather', 'theme:apex', 'theme:nova']));
+      expect(prefs.seenItemIds, isNot(contains('theme:mono')));
+      expect(await check(prefs, 'channels'), isEmpty);
+      await prefs.setSeenItemIds(prefs.seenItemIds!.where((i) => i != 'theme:nova').toList());
+      expect(await check(prefs, 'channels'), ['New in OpenDash: Nova theme|$themeBody']);
+    });
+
     test('a worker with no companion pick uses the channel the scooter last reported', () async {
       final prefs = await rider(seen: stableSeen);
       expect(prefs.betaUpdates, isNull);

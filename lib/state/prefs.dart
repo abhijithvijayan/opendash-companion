@@ -132,4 +132,10 @@ class Prefs {
   /// True while the seen set is the one an older build kept, apps only:
   /// the themes then on offer were never announced and must be taken as seen.
   bool get seenItemsNeedThemes => _p.getStringList('seen_item_ids') == null && _p.getStringList('seen_app_ids') != null;
+
+  /// The OpenDash build known when the seen set was last seeded silently
+  /// (0: no scooter seen yet, so what a scooter shows is still unknown);
+  /// null if never seeded this way.
+  int? get seededAtBuild => _p.getInt('seeded_at_build');
+  Future<void> setSeededAtBuild(int v) => _p.setInt('seeded_at_build', v);
 }

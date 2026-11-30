@@ -53,24 +53,27 @@ abstract final class CompanionCatalog {
   /// On a first run, takes the items on offer as already seen, so nothing
   /// is announced that the rider was never without.
   static Future<void> seedSeen(Prefs prefs, {bool beta = false}) async {
-    if (prefs.seenItemIds != null) return;
-    final build = openDashBuild(prefs);
-    await prefs.setSeenItemIds([
-      for (final e in _visible(current, build, beta)) e['id']! as String,
-      for (final t in _visibleThemes(build, beta)) 'theme:${t['id']}',
-    ]);
+    if (!_seeding(prefs)) return;
+    final r = newItems(prefs, beta: beta);
+    await prefs.setSeenItemIds(r.seen);
+    await prefs.setSeededAtBuild(r.seedBuild!);
   }
+
+  /// Whether the seen set is to be taken from what is on offer, not
+  /// announced: on a first run, and while the only build known is 0, since
+  /// a scooter shows more than that, all of which it always had.
+  static bool _seeding(Prefs prefs) => prefs.seenItemIds == null || prefs.seededAtBuild == 0;
 
   /// The names of the items new since last looked at (apps by tile name,
   /// then themes as "Name theme"), the ids to keep as seen once they are
   /// announced, and whether any are apps or themes. Visibility is that of
   /// a rider on [beta]'s channel and the newest OpenDash seen. No names on
-  /// a first run, which only seeds; themes alone are seeded silently the
+  /// a first run, and while no scooter's build is known, which only seed; themes alone are seeded silently the
   /// first time after an older build kept apps only.
-  static ({List<String> names, List<String> seen, bool apps, bool themes}) newItems(Prefs prefs, {bool beta = false}) {
+  static ({List<String> names, List<String> seen, bool apps, bool themes, int? seedBuild}) newItems(Prefs prefs, {bool beta = false}) {
     final seen = prefs.seenItemIds;
     final build = openDashBuild(prefs);
-    final known = seen?.toSet();
+    final known = _seeding(prefs) ? null : seen?.toSet();
     final apps = [
       for (final e in _visible(current, build, beta))
         if (known != null && !known.contains(e['id'])) e,
@@ -92,6 +95,7 @@ abstract final class CompanionCatalog {
       }.toList(),
       apps: apps.isNotEmpty,
       themes: themes.isNotEmpty,
+      seedBuild: _seeding(prefs) ? build : null,
     );
   }
 

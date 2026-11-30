@@ -73,7 +73,7 @@ Future<void> _announceNewApps(
     await CompanionCatalog.load(prefs, publicKey: catalogKey);
     await CompanionCatalog.refresh(prefs, client, publicKey: catalogKey);
     final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
-    final (:names, :seen, :apps, :themes) = CompanionCatalog.newItems(prefs, beta: beta);
+    final (:names, :seen, :apps, :themes, :seedBuild) = CompanionCatalog.newItems(prefs, beta: beta);
     if (names.isNotEmpty) {
       final body = apps && themes
           ? 'On your scooter: Apps and Settings \u2192 Display.'
@@ -83,5 +83,6 @@ Future<void> _announceNewApps(
       await notify('New in OpenDash: ${names.join(', ')}', body);
     }
     await prefs.setSeenItemIds(seen);
+    if (seedBuild != null) await prefs.setSeededAtBuild(seedBuild);
   } catch (_) {}
 }
