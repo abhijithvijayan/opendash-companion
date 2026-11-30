@@ -495,7 +495,7 @@ class _OtherAppTile extends ConsumerWidget {
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
-          if (known != null && known.hidden && !known.revoked) const Text('No longer offered by OpenDash'),
+          if (known != null && known.hidden && !known.revoked) const Text('Not offered by OpenDash right now'),
           if (known != null && known.revoked)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -508,7 +508,7 @@ class _OtherAppTile extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                "Not signed by ${known!.name}'s developer, so it isn't the app OpenDash installs. "
+                "Not signed by ${known?.name ?? a.package}'s developer, so it isn't the app OpenDash installs. "
                 'Remove it unless you put this copy there yourself.',
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),

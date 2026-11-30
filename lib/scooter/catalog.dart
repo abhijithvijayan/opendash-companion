@@ -110,7 +110,10 @@ abstract final class CompanionCatalog {
         changed = true;
       }
     }
-    if (changed) await prefs.setRememberedApps(kept);
+    if (!changed) return;
+    await prefs.setRememberedApps(kept);
+    // A list taken while this was writing was built without these.
+    _byPackage = _known(_entries, kept);
   }
 
   static void _use(Prefs prefs, CatalogDoc? doc) {

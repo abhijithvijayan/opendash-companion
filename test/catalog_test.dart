@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,9 @@ import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:opendash_companion/adb/adb_api.g.dart';
+
+import 'apk_signer_test.dart' show fakeApk, toybox;
 import 'fake_adb.dart';
 import 'widget_test.dart' show pumpApp;
 
@@ -200,13 +204,47 @@ void main() {
       await t.runAsync(() => refresh(serve('changed')));
       await showApp(t, 'org.schabi.newpipe');
       expect(find.text('OpenDash no longer considers NewPipe safe to keep. Remove it from the scooter.'), findsOneWidget);
-      expect(find.text('No longer offered by OpenDash'), findsNothing);
+      expect(find.text('Not offered by OpenDash right now'), findsNothing);
     });
 
-    testWidgets('hidden app says no longer offered', (t) async {
+    testWidgets('a list that drops an app while its signer is read leaves a tile that still shows', (t) async {
+      // Weather's copy is signed by another key; while the next app is
+      // read, a list without Weather lands, before Weather is remembered.
+      final adb = _SwapMidRead(fakeApk([1, 2, 3]), () => refresh(serve('no_weather')));
+      await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+      await t.enterText(find.byType(TextField), '10.1.1.5');
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(knownApps['org.breezyweather'], isNull);
+      final warning = find.text("Not signed by org.breezyweather's developer, so it isn't the app OpenDash installs. "
+          'Remove it unless you put this copy there yourself.');
+      await t.scrollUntilVisible(warning, 200);
+      expect(warning, findsOneWidget);
+    });
+
+    testWidgets('hidden app says not offered right now', (t) async {
       await showApp(t, 'com.hxmst.otablocker');
-      expect(find.textContaining('No longer offered by OpenDash'), findsOneWidget);
+      expect(find.textContaining('Not offered by OpenDash right now'), findsOneWidget);
       expect(find.textContaining('safe to keep'), findsNothing);
     });
   });
+}
+
+class _SwapMidRead extends FakeAdb {
+  _SwapMidRead(this.apk, this.swap)
+      : super(answers: {
+          'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+          'pm path org.breezyweather': 'package:/data/app/w/base.apk',
+          'pm list packages -3': 'package:org.breezyweather\npackage:com.example.mod\n',
+          'dumpsys package org.breezyweather': '    versionName=6.2.2\n',
+        });
+  final Uint8List apk;
+  final Future<Object?> Function() swap;
+
+  @override
+  Future<ShellReply> shell(String cmd) async {
+    if (cmd == 'dumpsys package com.example.mod') await swap();
+    return toybox(cmd, apk) ?? await super.shell(cmd);
+  }
 }
