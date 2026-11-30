@@ -17,6 +17,11 @@ class ProgressScreen extends ConsumerWidget {
     final warned = op.steps.any((s) => s.state == StepState.warning);
     return PopScope(
       canPop: !running,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop && await _confirmStop(context, op.title) && context.mounted) {
+          await ref.read(operationProvider.notifier).cancel();
+        }
+      },
       child: Scaffold(
         appBar: AppBar(title: Text(op.title), automaticallyImplyLeading: !running),
         body: SafeArea(
@@ -76,6 +81,21 @@ class ProgressScreen extends ConsumerWidget {
     );
   }
 }
+
+/// Back while it runs: asked, so a slip of the thumb does not stop an install.
+Future<bool> _confirmStop(BuildContext context, String title) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Stop?'),
+        content: Text('$title is still running. Stop it here? What is done so far stays done.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep going')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Stop')),
+        ],
+      ),
+    ) ??
+    false;
 
 class _Headline extends StatelessWidget {
   const _Headline({required this.running, required this.failed, required this.warned, required this.cancelled});

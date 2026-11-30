@@ -394,12 +394,15 @@ class OperationNotifier extends Notifier<OperationState?> {
     state = OperationState(op.title, state!.steps,
         running: false, background: background, manual: op.manual, cancelled: op.cancelled);
     _current = null;
-    ref.read(appLogProvider).add(describeOperation(op.title, state!.steps, background: background));
+    final log = ref.read(appLogProvider);
+    log.add(describeOperation(op.title, state!.steps, background: background));
+    op.background?.then(log.add, onError: (Object e) => log.add('after "${op.title}": ${e.runtimeType}'));
     await ref.read(connectionProvider.notifier).refresh();
   }
 
-  /// Stop a running operation. Flags it, then aborts the in-flight push/install
-  /// in place (without dropping the connection), so the rider keeps working.
+  /// Stop a running operation. Its running step is recorded as cancelled at
+  /// once; the in-flight push/install is aborted in place (without dropping
+  /// the connection), so the rider keeps working.
   Future<void> cancel() async {
     final op = _current;
     if (op == null || !running) return;

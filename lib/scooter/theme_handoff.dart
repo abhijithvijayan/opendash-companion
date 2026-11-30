@@ -71,6 +71,11 @@ String _name(String id) => kThemes.firstWhere((t) => t.id == id, orElse: () => k
 
 /// For an installed OpenDash: stop it, leave [theme], start it again, so it
 /// reads the theme as it starts. Here a failed write is a failure.
+///
+/// Stopped once: as the home app OpenDash may be started again by Android
+/// right after the stop, before the file is there. That run looks in the
+/// inbox every few seconds and takes it; a second stop would kill it as it
+/// reads (and it removes the file before acting on it).
 Operation themeOps(Adb adb, String theme, {required bool viaHome}) {
   final (step, action) = themeHandoffStep(adb, theme, inboxThere: true).step;
   return Operation('Setting the dashboard theme', [
@@ -85,6 +90,6 @@ Operation themeOps(Adb adb, String theme, {required bool viaHome}) {
         }
       },
     ),
-    launchStep(adb, viaHome: viaHome),
+    launchStep(adb, viaHome: viaHome, stop: false),
   ]);
 }

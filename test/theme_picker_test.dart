@@ -114,13 +114,13 @@ void main() {
     await _tap(t, find.byKey(const ValueKey('apply-theme')));
     await t.tap(find.text('Use Classic'));
     // The payload goes through a real temporary file.
-    for (var i = 0; i < 20 && !adb.log.any((c) => c.startsWith('am start')); i++) {
+    for (var i = 0; i < 100 && !adb.log.any((c) => c.startsWith('am start')); i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await t.pump();
     }
     const pending = '$kOpenDashInbox/theme-pending.json';
     expect(jsonDecode(utf8.decode(adb.pushedBytes['$pending.part']!)), {'v': 1, 'theme': 'classic', 'from': 'companion'});
-    expect(adb.log, containsAllInOrder(['am force-stop $kOpenDashPackage', 'mv $pending.part $pending', 'am start -S -W -n $kOpenDashActivity']));
+    expect(adb.log, containsAllInOrder(['am force-stop $kOpenDashPackage', 'mv $pending.part $pending', 'am start -W -n $kOpenDashActivity']));
   });
 
   testWidgets('no theme to pick while the only OpenDash on offer is one that ignores it', (t) async {
