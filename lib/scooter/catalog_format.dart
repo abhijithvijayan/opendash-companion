@@ -24,6 +24,24 @@ const kCatalogMaxSchema = 1;
 /// Entries the code reads by id. A catalogue may hide them but not drop them.
 const kRequiredCatalogIds = {'carplay', 'maps', 'ota-shield'};
 
+/// The apps of the last OpenDash that carried its list in the code. One
+/// updating from it has no entry of its own for an app it installed, so
+/// these may be hidden, never removed: a rider who has one keeps its tile
+/// and its updates.
+const kLegacyCatalogIds = {
+  'android-auto',
+  'carplay',
+  'brave',
+  'browser',
+  'maps',
+  'newpipe',
+  'weather',
+  'localsend',
+  'file-manager',
+  'terminal',
+  'ota-shield',
+};
+
 class CatalogDoc {
   const CatalogDoc({required this.schema, required this.issued, required this.apps});
 

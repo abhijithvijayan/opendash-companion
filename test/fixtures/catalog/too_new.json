@@ -153,7 +153,7 @@
       "description": "Only in the test catalogue",
       "releaseUrl": "https://github.com/example/zzz/releases",
       "license": "MIT",
-      "minOpenDash": 9999
+      "minOpenDash": 99999999
     }
   ]
 }

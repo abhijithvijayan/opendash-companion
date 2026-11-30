@@ -9,6 +9,7 @@ import '../releases/release.dart' show kUserAgent;
 import '../state/prefs.dart';
 import 'catalog_bundled.g.dart';
 import 'catalog_format.dart';
+import 'ids.dart';
 import 'known_apps.dart';
 
 /// OpenDash's app list, the same signed file OpenDash reads, under the
@@ -56,11 +57,23 @@ abstract final class CompanionCatalog {
   }
 
   /// The entries of [doc] a rider can install on an OpenDash of
-  /// [openDashBuild]; with 0, only those that ask for no minimum.
+  /// [openDashBuild]; with 0, only those that ask for no minimum and that
+  /// every OpenDash has.
   static List<Map<String, Object?>> _visible(CatalogDoc doc, int openDashBuild) => [
     for (final e in doc.apps)
-      if (_usable(e) && e['hidden'] != true && e['revoked'] != true && ((e['minOpenDash'] as int?) ?? 0) <= openDashBuild) e,
+      if (_usable(e) && e['hidden'] != true && e['revoked'] != true && _minOpenDash(e) <= openDashBuild) e,
   ];
+
+  /// The apps an OpenDash older than [kFirstCatalogBuild] offers: those it
+  /// carries in its code, less OTA Shield, which it hides.
+  static final _offeredBeforeTheList = kLegacyCatalogIds.difference({'ota-shield'});
+
+  /// The lowest OpenDash build that shows [e]. One that does not read the
+  /// list shows none of what it adds, nor an app it hides.
+  static int _minOpenDash(Map<String, Object?> e) {
+    final min = (e['minOpenDash'] as int?) ?? 0;
+    return _offeredBeforeTheList.contains(e['id']) ? min : max(min, kFirstCatalogBuild);
+  }
 
   /// The apps OpenDash offers, then those it dropped that were seen
   /// installed, hidden.
