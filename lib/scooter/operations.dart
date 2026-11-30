@@ -426,11 +426,13 @@ List<(OpStep, StepAction)> installSteps(
   ),
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
-  if (theme != null && theme.beforeLaunch) theme.step,
+  // The channel first: OpenDash judges a beta theme by the channel it is on
+  // when it reads the theme.
   if (channel != null && channel.beforeLaunch) channel.step,
+  if (theme != null && theme.beforeLaunch) theme.step,
   launchStep(adb, viaHome: makeHome),
-  if (theme != null && !theme.beforeLaunch) theme.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
+  if (theme != null && !theme.beforeLaunch) theme.step,
 ];
 
 (OpStep, StepAction) launchStep(
@@ -644,6 +646,8 @@ Future<ScooterStatus> readStatus(
     accepts = parseAccepts(
       (await sh('cat $kOpenDashInbox/accepts.json')).output,
     );
+    final beta = accepts?.beta;
+    if (prefs != null && beta != null) await prefs.setLastScooterBeta(beta);
     staged = parseStagedBuild(
       (await sh('cat $kOpenDashInbox/incoming/opendash-release.json'))
           .output,

@@ -155,6 +155,19 @@ const kBundledCatalogJson = r'''{
       "hidden": true,
       "note": "OTA Shield, by its own developer (Codeberg, not GitHub): keeps Ola's firmware updates off the scooter with a root daemon on the head unit. OpenDash installs and opens it, reads its status for Settings → Updates (`ota_shield_state.dart`) and can ask it to activate; turning the block off is OTA Shield's alone. Signer read with `apksigner` from v1.0.0 (CN=Jacob). Behind the passcode: it can take the block down. Hidden because its block does not hold well yet (2026-11-25): not offered to new riders until it does. Set hidden to false to offer it again."
     }
+  ],
+  "themes": [
+    {
+      "id": "classic",
+      "name": "Classic",
+      "blurb": "Minimal, the dashboard you know"
+    },
+    {
+      "id": "apex",
+      "name": "Apex",
+      "blurb": "Bold, segmented, orange; light by day",
+      "minOpenDash": 40000
+    }
   ]
 }
 ''';

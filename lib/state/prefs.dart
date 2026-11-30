@@ -90,6 +90,11 @@ class Prefs {
   bool? get betaUpdates => _p.getBool('beta_updates');
   Future<void> setBetaUpdates(bool v) => _p.setBool('beta_updates', v);
 
+  /// The channel OpenDash last said the scooter is on; null until one has.
+  /// What the background check goes by while the rider hasn't set one here.
+  bool? get lastScooterBeta => _p.getBool('last_scooter_beta');
+  Future<void> setLastScooterBeta(bool v) => _p.setBool('last_scooter_beta', v);
+
   bool get makeHome => _p.getBool('make_home') ?? true;
   Future<void> setMakeHome(bool v) => _p.setBool('make_home', v);
 
@@ -118,7 +123,19 @@ class Prefs {
 
   Future<void> setRememberedApps(Map<String, Map<String, Object?>> v) => _p.setString('remembered_apps', jsonEncode(v));
 
-  /// The list's app ids already seen; null until it has been looked at once.
-  List<String>? get seenAppIds => _p.getStringList('seen_app_ids');
-  Future<void> setSeenAppIds(List<String> v) => _p.setStringList('seen_app_ids', v);
+  /// The list's items already seen: apps by bare id, themes as `theme:<id>`.
+  /// Null until it has been looked at once. Builds before themes kept the
+  /// apps alone under another key; those carry over until the first save.
+  List<String>? get seenItemIds => _p.getStringList('seen_item_ids') ?? _p.getStringList('seen_app_ids');
+  Future<void> setSeenItemIds(List<String> v) => _p.setStringList('seen_item_ids', v);
+
+  /// True while the seen set is the one an older build kept, apps only:
+  /// the themes then on offer were never announced and must be taken as seen.
+  bool get seenItemsNeedThemes => _p.getStringList('seen_item_ids') == null && _p.getStringList('seen_app_ids') != null;
+
+  /// The OpenDash build known when the seen set was last seeded silently
+  /// (0: no scooter seen yet, so what a scooter shows is still unknown);
+  /// null if never seeded this way.
+  int? get seededAtBuild => _p.getInt('seeded_at_build');
+  Future<void> setSeededAtBuild(int v) => _p.setInt('seeded_at_build', v);
 }

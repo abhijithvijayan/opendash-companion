@@ -22,7 +22,7 @@ Future<bool> runUpdateCheck({
     final builds = [for (final r in prefs.recents) r.build ?? 0];
     final installedOpenDash = builds.isEmpty ? 0 : builds.reduce((a, b) => a > b ? a : b);
 
-    final beta = prefs.betaUpdates ?? false;
+    final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
     final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
     final odNotice = decideNotice(
       latest: od is ReleaseFound ? od.release : null,
@@ -59,9 +59,9 @@ Future<bool> runUpdateCheck({
   }
 }
 
-/// Tells the rider of apps OpenDash newly offers, once. Whatever goes wrong
-/// here must not touch the release notices, and the apps count as seen only
-/// after the rider was told.
+/// Tells the rider of apps and themes OpenDash newly offers, once, in one
+/// notice. Whatever goes wrong here must not touch the release notices, and
+/// the items count as seen only after the rider was told.
 Future<void> _announceNewApps(
   Prefs prefs,
   http.Client client,
@@ -72,10 +72,17 @@ Future<void> _announceNewApps(
     // The headless isolate has not loaded the list; it starts from the kept one.
     await CompanionCatalog.load(prefs, publicKey: catalogKey);
     await CompanionCatalog.refresh(prefs, client, publicKey: catalogKey);
-    final (:names, :seen) = CompanionCatalog.newApps(prefs);
+    final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
+    final (:names, :seen, :apps, :themes, :seedBuild) = CompanionCatalog.newItems(prefs, beta: beta);
     if (names.isNotEmpty) {
-      await notify('New in OpenDash: ${names.join(', ')}', 'Install from Apps on your scooter.');
+      final body = apps && themes
+          ? 'On your scooter: Apps and Settings \u2192 Display.'
+          : themes
+              ? 'Try it in Settings \u2192 Display on your scooter.'
+              : 'Install from Apps on your scooter.';
+      await notify('New in OpenDash: ${names.join(', ')}', body);
     }
-    await prefs.setSeenAppIds(seen);
+    await prefs.setSeenItemIds(seen);
+    if (seedBuild != null) await prefs.setSeededAtBuild(seedBuild);
   } catch (_) {}
 }

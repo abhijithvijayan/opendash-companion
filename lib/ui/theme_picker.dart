@@ -1,9 +1,12 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
+import '../state/providers.dart';
 import 'actions.dart';
 
 /// The theme the rider tapped here; null while they haven't.
@@ -17,49 +20,65 @@ class ThemePick extends Notifier<String?> {
 final themePickProvider = NotifierProvider<ThemePick, String?>(ThemePick.new);
 
 class ThemePicker extends ConsumerWidget {
-  const ThemePicker({super.key, required this.status, required this.enabled});
+  const ThemePicker({super.key, required this.status, required this.nextBuild, required this.enabled});
   final ScooterStatus status;
+
+  /// The OpenDash an install or update from here would put on, if known.
+  final int? nextBuild;
   final bool enabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
-    final picked = ref.watch(themePickProvider);
+    final beta = ref.watch(betaChannelProvider);
+    final installedBuild = status.openDashBuild ?? 0;
+    // What is on offer goes by the newest OpenDash the scooter has or would
+    // get from here.
+    final build = max(installedBuild, nextBuild ?? 0);
+    // A pick that went off offer (the channel changed) is as if none.
+    final picked = themeKept(status, ref.watch(themePickProvider), beta: beta, build: build);
     final shown = themeShown(status, picked);
+    final themes = themesOffered(status, beta: beta, build: build);
     final installed = status.openDashInstalled;
     // Only an OpenDash that has answered this app has a folder to leave it
     // in, and only one that reads a theme from it (an older one is updated
-    // first).
+    // first), and offers it on the channel it is on: "now" sends no channel.
     final canApply = installed &&
         takesHandoffs(status.openDashBuild) &&
         status.accepts != null &&
         picked != null &&
-        picked != themeInUse(status);
-    final name = kThemes.firstWhere((th) => th.id == shown).name;
+        picked != themeInUse(status) &&
+        themeOffered(picked, beta: status.accepts?.beta ?? false, build: installedBuild);
+    final name = themeName(shown);
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Dashboard theme', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final (i, th) in kThemes.indexed) ...[
-              if (i > 0) const SizedBox(width: 12),
-              Expanded(
-                child: _Tile(
-                  theme: th,
-                  selected: th.id == shown,
-                  onTap: () => ref.read(themePickProvider.notifier).set(th.id),
+          // Two to a row, as many rows as there are themes.
+          for (var r = 0; r < themes.length; r += 2) ...[
+            if (r > 0) const SizedBox(height: 12),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final (i, th) in themes.skip(r).take(2).indexed) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: _Tile(
+                    theme: th,
+                    selected: th.id == shown,
+                    onTap: () => ref.read(themePickProvider.notifier).set(th.id),
+                  ),
                 ),
-              ),
-            ],
-          ]),
+              ],
+              if (themes.length - r == 1) ...[const SizedBox(width: 12), const Spacer()],
+            ]),
+          ],
           const SizedBox(height: 10),
           Text(
             !installed
                 ? 'OpenDash starts with $name. You can change it later on the scooter, in Settings, Display.'
-                : themeToSend(status, picked) == null
+                : themeToSend(status, picked, beta: beta, build: build) == null
                     ? 'Updates keep the theme in use unless you pick another here.'
                     : 'OpenDash switches to $name with the next install or update${canApply ? ', or now' : ''}.',
             style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -105,7 +124,26 @@ class _Tile extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: AspectRatio(aspectRatio: 5 / 3, child: Image.asset(theme.preview, fit: BoxFit.cover)),
+              child: AspectRatio(
+                aspectRatio: 5 / 3,
+                // A theme newer than this app has no preview here: its name
+                // stands in.
+                child: Image.asset(
+                  'assets/themes/${theme.id}.png',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    key: const ValueKey('theme-placeholder'),
+                    color: cs.surfaceContainerHighest,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      theme.name,
+                      textAlign: TextAlign.center,
+                      style: t.textTheme.titleMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             Row(children: [
@@ -116,8 +154,10 @@ class _Tile extends StatelessWidget {
                 color: selected ? cs.primary : cs.onSurfaceVariant,
               ),
             ]),
-            const SizedBox(height: 2),
-            Text(theme.blurb, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (theme.blurb case final blurb? when blurb.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(blurb, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ],
           ]),
         ),
       ),

@@ -1,12 +1,19 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/parse.dart';
 import 'package:opendash_companion/scooter/theme_handoff.dart';
+import 'package:opendash_companion/state/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
 
@@ -33,20 +40,40 @@ OpenDashAccepts _accepted({String? theme}) => OpenDashAccepts(
             },
     );
 
-ScooterStatus _status({bool installed = true, String? theme, bool inbox = true}) => ScooterStatus(
+ScooterStatus _status({bool installed = true, String? theme, bool inbox = true, int build = 2041}) => ScooterStatus(
       isOlaHeadUnit: true,
-      openDashBuild: installed ? 2041 : null,
+      openDashBuild: installed ? build : null,
       accepts: installed && inbox ? _accepted(theme: theme) : null,
     );
 
 Map<String, Object?> _sent(FakeAdb adb) =>
     jsonDecode(utf8.decode(adb.pushedBytes['$_pending.part']!)) as Map<String, Object?>;
 
+List<String> _ids(List<DashTheme> ts) => [for (final t in ts) t.id];
+
+/// Takes `test/fixtures/catalog/channels.json` as the catalogue in use:
+/// Classic, Apex (40000), Nova (beta, 40001), Dusk (withdrawn), Mono
+/// (50000) and Odd (a channel no build knows).
+Future<void> useChannels() async {
+  const dir = 'test/fixtures/catalog';
+  SharedPreferences.setMockInitialValues({});
+  final prefs = Prefs(await SharedPreferences.getInstance());
+  final client = MockClient((r) async => http.Response(
+      File(r.url.toString() == kCatalogUrl ? '$dir/channels.json' : '$dir/channels.json.sig').readAsStringSync(), 200));
+  final doc = await CompanionCatalog.refresh(prefs, client,
+      publicKey: File('$dir/test_key.pub.b64').readAsStringSync().trim());
+  expect(doc?.issued, 9);
+}
+
 void main() {
+  tearDown(CompanionCatalog.resetForTest);
+
   group('what is sent', () {
-    test('Classic is the default, and two themes are offered: Classic first, Apex beside it', () {
+    test('Classic is the default, and the bundled copy offers Classic first, Apex beside it', () {
       expect(kDefaultTheme, 'classic');
-      expect([for (final t in kThemes) t.id], ['classic', 'apex']);
+      expect(_ids(themesOffered(_status(installed: false), beta: false, build: 40000)), ['classic', 'apex']);
+      expect(themesOffered(_status(installed: false), beta: false, build: 40000)[1].blurb,
+          'Bold, segmented, orange; light by day');
       expect(themeShown(_status(installed: false), null), 'classic');
     });
 
@@ -57,21 +84,70 @@ void main() {
     });
 
     test('a first install always hands over the pick, so the dashboard does not offer it again', () {
-      expect(themeToSend(_status(installed: false), null), 'classic');
-      expect(themeToSend(_status(installed: false), 'apex'), 'apex');
+      expect(themeToSend(_status(installed: false), null, beta: false, build: 40000), 'classic');
+      expect(themeToSend(_status(installed: false), 'apex', beta: false, build: 40000), 'apex');
     });
 
     test('an update hands over only a theme the rider changed, never resetting one chosen on the scooter', () {
-      expect(themeToSend(_status(theme: 'apex'), null), isNull);
-      expect(themeToSend(_status(theme: 'apex'), 'apex'), isNull);
-      expect(themeToSend(_status(theme: 'apex'), 'classic'), 'classic');
-      expect(themeToSend(_status(theme: 'classic'), 'apex'), 'apex');
-      expect(themeToSend(_status(), 'apex'), 'apex');
-      expect(themeToSend(_status(), null), isNull);
+      expect(themeToSend(_status(theme: 'apex'), null, beta: false, build: 40000), isNull);
+      expect(themeToSend(_status(theme: 'apex'), 'apex', beta: false, build: 40000), isNull);
+      expect(themeToSend(_status(theme: 'apex'), 'classic', beta: false, build: 40000), 'classic');
+      expect(themeToSend(_status(theme: 'classic'), 'apex', beta: false, build: 40000), 'apex');
+      expect(themeToSend(_status(), 'apex', beta: false, build: 40000), 'apex');
+      expect(themeToSend(_status(), null, beta: false, build: 40000), isNull);
     });
 
     test('the payload is versioned and says nothing about the rider', () {
       expect(jsonDecode(themePayload('apex')), {'v': 1, 'theme': 'apex', 'from': 'companion'});
+    });
+  });
+
+  group('from the catalogue', () {
+    setUp(useChannels);
+
+    test('a beta theme is offered on the beta channel only', () {
+      final s = _status(build: 40001);
+      expect(_ids(themesOffered(s, beta: false, build: 40001)), ['classic', 'apex']);
+      expect(_ids(themesOffered(s, beta: true, build: 40001)), ['classic', 'apex', 'nova']);
+      expect(themeOffered('nova', beta: false, build: 40001), isFalse);
+      expect(themeToSend(s, 'nova', beta: false, build: 40001), isNull);
+      expect(themeToSend(s, 'nova', beta: true, build: 40001), 'nova');
+    });
+
+    test('a withdrawn theme is never listed or sent', () {
+      for (final beta in [false, true]) {
+        expect(_ids(themesOffered(_status(build: 99999), beta: beta, build: 99999)), isNot(contains('dusk')));
+        expect(themeToSend(_status(build: 99999), 'dusk', beta: beta, build: 99999), isNull);
+        expect(themeToSend(_status(installed: false), 'dusk', beta: beta, build: 99999), 'classic');
+      }
+    });
+
+    test('a theme on a channel no build knows is never listed or sent', () {
+      expect(_ids(themesOffered(_status(build: 99999), beta: true, build: 99999)), isNot(contains('odd')));
+      expect(themeToSend(_status(build: 99999), 'odd', beta: true, build: 99999), isNull);
+      expect(themeInUse(_status(theme: 'odd')), isNull);
+    });
+
+    test('a theme for a newer OpenDash is hidden, and offered when that build is being installed', () {
+      final s = _status(build: 40001);
+      expect(_ids(themesOffered(s, beta: false, build: 40001)), isNot(contains('mono')));
+      expect(themeToSend(s, 'mono', beta: false, build: 40001), isNull);
+      expect(_ids(themesOffered(s, beta: false, build: 50000)), contains('mono'));
+      expect(themeToSend(s, 'mono', beta: false, build: 50000), 'mono');
+    });
+
+    test("the scooter's theme is always listed, whatever it is now", () {
+      expect(_ids(themesOffered(_status(theme: 'nova', build: 40001), beta: false, build: 40001)), ['classic', 'apex', 'nova']);
+      expect(_ids(themesOffered(_status(theme: 'dusk', build: 40001), beta: false, build: 40001)), ['classic', 'apex', 'dusk']);
+      expect(_ids(themesOffered(_status(theme: 'mono', build: 40001), beta: false, build: 40001)), contains('mono'));
+      expect(themeShown(_status(theme: 'nova'), null), 'nova');
+      // Kept, not handed over again.
+      expect(themeToSend(_status(theme: 'nova', build: 40001), 'nova', beta: false, build: 40001), isNull);
+    });
+
+    test('names come from the catalogue', () {
+      expect(themeName('nova'), 'Nova');
+      expect(themeName('mono'), 'Mono');
     });
   });
 

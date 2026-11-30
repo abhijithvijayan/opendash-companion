@@ -1,4 +1,5 @@
 import 'catalog.dart';
+import 'catalog_format.dart';
 
 /// An app OpenDash offers on its Apps screen, as its app list has it.
 class KnownApp {
@@ -9,9 +10,13 @@ class KnownApp {
     this.hidden = false,
     this.revoked = false,
     this.minOpenDash = 0,
+    this.beta = false,
+    this.skipVersions = const [],
+    this.maxVersion = '',
   ]);
 
-  /// An entry of OpenDash's app list. Throws on one without a name.
+  /// An entry of OpenDash's app list. Throws on one without a name, or with
+  /// holds of the wrong type, as OpenDash drops such an entry.
   factory KnownApp.fromJson(Map<String, Object?> j) {
     final appName = j['appName'] as String? ?? '';
     return KnownApp(
@@ -21,6 +26,9 @@ class KnownApp {
       j['hidden'] as bool? ?? false,
       j['revoked'] as bool? ?? false,
       j['minOpenDash'] as int? ?? 0,
+      isBeta(j),
+      List<String>.unmodifiable(j['skipVersions'] as List? ?? const <String>[]),
+      j['maxVersion'] as String? ?? '',
     );
   }
 
@@ -42,6 +50,18 @@ class KnownApp {
 
   /// The first OpenDash build that offers it.
   final int minOpenDash;
+
+  /// On the beta channel: offered only to riders on it.
+  final bool beta;
+
+  /// Versions found bad in testing, and the newest OpenDash offers ('' for
+  /// no limit).
+  final List<String> skipVersions;
+  final String maxVersion;
+
+  /// Whether OpenDash holds riders off [version] and offers the way back.
+  bool badVersion(String? version) =>
+      version != null && versionHeld({'skipVersions': skipVersions, 'maxVersion': maxVersion}, version);
 
   /// What the app calls itself: "Brave", "NewPipe".
   String get name => appName ?? tile;

@@ -9,7 +9,6 @@ import '../releases/release.dart' show kUserAgent;
 import '../state/prefs.dart';
 import 'catalog_bundled.g.dart';
 import 'catalog_format.dart';
-import 'ids.dart';
 import 'known_apps.dart';
 
 /// OpenDash's app list, the same signed file OpenDash reads, under the
@@ -29,39 +28,92 @@ abstract final class CompanionCatalog {
   /// The list in use, the bundled one until a fetched one is taken.
   static CatalogDoc get current => _held ?? _bundled;
 
+  static List<Map<String, Object?>> _themes = _themesOf(_bundled);
+
+  /// The theme entries of the list in use that this build can read, in
+  /// order, whatever their state: the bundled ones when it has none. Which
+  /// to offer is [visibleOn]'s to say.
+  static List<Map<String, Object?>> get themes => _themes;
+
+  /// [doc]'s readable themes, else the bundled copy's. Classic, the theme
+  /// every OpenDash falls back to, is always among them.
+  static List<Map<String, Object?>> _themesOf(CatalogDoc doc) {
+    bool usable(Map<String, Object?> t) => t['name'] is String && channelOk(t);
+    var themes = [for (final t in doc.themes) if (usable(t)) t];
+    if (themes.isEmpty && doc != _bundled) themes = [for (final t in _bundled.themes) if (usable(t)) t];
+    if (!themes.any((t) => t['id'] == 'classic')) {
+      themes = [..._bundled.themes.where((t) => t['id'] == 'classic'), ...themes];
+    }
+    return List.unmodifiable(themes);
+  }
+
   /// The newest build among the scooters seen, 0 if none yet.
   static int openDashBuild(Prefs prefs) => prefs.recents.fold(0, (a, r) => max(a, r.build ?? 0));
 
-  /// On a first run, takes the apps on offer as already seen, so nothing
+  /// On a first run, takes the items on offer as already seen, so nothing
   /// is announced that the rider was never without.
-  static Future<void> seedSeen(Prefs prefs) async {
-    if (prefs.seenAppIds != null) return;
-    await prefs.setSeenAppIds(_visible(current, openDashBuild(prefs)).map((e) => e['id']! as String).toList());
+  static Future<void> seedSeen(Prefs prefs, {bool beta = false}) async {
+    if (!_seeding(prefs)) return;
+    final r = newItems(prefs, beta: beta);
+    await prefs.setSeenItemIds(r.seen);
+    await prefs.setSeededAtBuild(r.seedBuild!);
   }
 
-  /// The tile names of the apps new since last looked at, and the ids to
-  /// keep as seen once they are announced. No names on a first run, which
-  /// only seeds.
-  static ({List<String> names, List<String> seen}) newApps(Prefs prefs) {
-    final seen = prefs.seenAppIds;
+  /// Whether the seen set is to be taken from what is on offer, not
+  /// announced: on a first run, and while the only build known is 0, since
+  /// a scooter shows more than that, all of which it always had.
+  static bool _seeding(Prefs prefs) => prefs.seenItemIds == null || prefs.seededAtBuild == 0;
+
+  /// The names of the items new since last looked at (apps by tile name,
+  /// then themes as "Name theme"), the ids to keep as seen once they are
+  /// announced, and whether any are apps or themes. Visibility is that of
+  /// a rider on [beta]'s channel and the newest OpenDash seen. No names on
+  /// a first run, and while no scooter's build is known, which only seed; themes alone are seeded silently the
+  /// first time after an older build kept apps only.
+  static ({List<String> names, List<String> seen, bool apps, bool themes, int? seedBuild}) newItems(Prefs prefs, {bool beta = false}) {
+    final seen = prefs.seenItemIds;
     final build = openDashBuild(prefs);
-    final visible = _visible(current, build);
-    final fresh = newAppIds(seen, current, build);
+    final known = _seeding(prefs) ? null : seen?.toSet();
+    final apps = [
+      for (final e in _visible(current, build, beta))
+        if (known != null && !known.contains(e['id'])) e,
+    ];
+    final visibleThemes = _visibleThemes(build, beta);
+    final themes = [
+      for (final t in visibleThemes)
+        if (known != null && !prefs.seenItemsNeedThemes && !known.contains('theme:${t['id']}')) t,
+    ];
     return (
       names: [
-        for (final e in visible)
-          if (fresh.contains(e['id'])) e['name']! as String,
+        for (final e in apps) e['name']! as String,
+        for (final t in themes) '${t['name']} theme',
       ],
-      seen: {...?seen, for (final e in visible) e['id']! as String}.toList(),
+      seen: {
+        ...?seen,
+        for (final e in _visible(current, build, beta)) e['id']! as String,
+        for (final t in visibleThemes) 'theme:${t['id']}',
+      }.toList(),
+      apps: apps.isNotEmpty,
+      themes: themes.isNotEmpty,
+      seedBuild: _seeding(prefs) ? build : null,
     );
   }
 
-  /// The entries of [doc] a rider can install on an OpenDash of
-  /// [openDashBuild]; with 0, only those that ask for no minimum and that
-  /// every OpenDash has.
-  static List<Map<String, Object?>> _visible(CatalogDoc doc, int openDashBuild) => [
+  /// The themes a rider on [beta]'s channel can pick on an OpenDash of
+  /// [openDashBuild], Classic aside. Every theme but Classic asks for a
+  /// minimum build, so with no scooter seen (0) none is offered; Apex, built
+  /// in from 40000, is offered from there, as that build shows it.
+  static List<Map<String, Object?>> _visibleThemes(int openDashBuild, bool beta) => [
+    for (final t in _themes)
+      if (t['id'] != 'classic' && visibleOn(t, beta: beta, build: openDashBuild)) t,
+  ];
+
+  /// The entries of [doc] a rider on [beta]'s channel can install on an
+  /// OpenDash of [openDashBuild]; with 0, only those that ask for no minimum
+  /// and that every OpenDash has.
+  static List<Map<String, Object?>> _visible(CatalogDoc doc, int openDashBuild, bool beta) => [
     for (final e in doc.apps)
-      if (_usable(e) && e['hidden'] != true && e['revoked'] != true && _minOpenDash(e) <= openDashBuild) e,
+      if (_usable(e) && visibleOn({...e, 'minOpenDash': _minOpenDash(e)}, beta: beta, build: openDashBuild)) e,
   ];
 
   /// The apps an OpenDash older than [kFirstCatalogBuild] offers: those it
@@ -168,6 +220,7 @@ abstract final class CompanionCatalog {
 
   static void _use(Prefs prefs, CatalogDoc? doc) {
     _held = doc;
+    _themes = _themesOf(doc ?? _bundled);
     _entries = _entriesOf(doc ?? _bundled);
     _byPackage = _known(_entries, prefs.rememberedApps);
   }
@@ -189,12 +242,13 @@ abstract final class CompanionCatalog {
     return entries;
   }
 
-  /// Whether [e] reads as an entry and is not a system app, which only
-  /// OpenDash itself may list. One that fails is dropped on its own.
+  /// Whether [e] reads as an entry, on a channel builds know, and is not a
+  /// system app, which only OpenDash itself may list. One that fails is
+  /// dropped on its own, as OpenDash drops it.
   static bool _usable(Map<String, Object?> e) {
     final id = e['id'];
     if (id == 'android-settings' || id == 'stock-dashboard' || e['systemApp'] == true) return false;
-    if (e['package'] is! String) return false;
+    if (e['package'] is! String || !channelOk(e)) return false;
     try {
       KnownApp.fromJson(e);
       return true;
@@ -220,19 +274,20 @@ abstract final class CompanionCatalog {
   static void resetForTest() {
     _held = null;
     _busy = false;
+    _themes = _themesOf(_bundled);
     _entries = _entriesOf(_bundled);
     _byPackage = _known(_entries, const {});
   }
 }
 
-/// The ids of apps in [doc] visible on [openDashBuild] that are not in
+/// The ids of apps in [doc] visible to [beta]'s channel on [openDashBuild] that are not in
 /// [seen]. With [seen] null (never run) none: the caller saves what is
 /// there instead.
-Set<String> newAppIds(List<String>? seen, CatalogDoc doc, int openDashBuild) {
+Set<String> newAppIds(List<String>? seen, CatalogDoc doc, int openDashBuild, {bool beta = false}) {
   if (seen == null) return {};
   final known = seen.toSet();
   return {
-    for (final e in CompanionCatalog._visible(doc, openDashBuild))
+    for (final e in CompanionCatalog._visible(doc, openDashBuild, beta))
       if (!known.contains(e['id'])) e['id']! as String,
   };
 }
