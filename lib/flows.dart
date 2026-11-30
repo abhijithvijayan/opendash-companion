@@ -169,6 +169,10 @@ Operation githubInstallOps(
 }
 
 const _acceptsPath = '$kOpenDashInbox/accepts.json';
+
+/// Reads of a sendable answer the first report waits for the model:
+/// about ten seconds at the usual poll.
+const _modelWait = 5;
 const _usagePending = '$kOpenDashInbox/usage-pending.json';
 
 /// The two steps that report an install from the phone's connection, and
@@ -235,6 +239,8 @@ UsageSteps? companionUsageSteps(
   Future<void> report(OpStep step) async {
     if (!fresh) return;
     Map<String, Object?>? payload;
+    // Reads that had a payload to send.
+    var usable = 0;
     for (var attempt = 0; attempt < 20; attempt++) {
       if (step.cancelled) throw const StepError('Stopped.');
       final accepts = parseAccepts((await adb.shell('cat $_acceptsPath')).output);
@@ -257,10 +263,16 @@ UsageSteps? companionUsageSteps(
         final p = usage['payload'];
         if (p is Map && p['stock'] is String && p['stock'] != '') {
           payload = p.cast<String, Object?>();
+          usable++;
+          // The scooter says what model it is a moment after the stock build
+          // is known: waited for a little (19 % of first reports on MoveOS 5
+          // had none, to 2026-11-30), not for as long as the theme, since
+          // some scooters never say it.
+          final named = p['model'] is String && p['model'] != '';
           // The theme picked here reaches OpenDash a few seconds after it
           // starts: the first report waits for it, so it does not count a
           // Classic that was never kept. Past the wait it goes as it is.
-          if (theme == null || p['theme'] == theme) break;
+          if ((theme == null || p['theme'] == theme) && (named || usable > _modelWait)) break;
         }
       }
       await Future<void>.delayed(poll);

@@ -130,6 +130,7 @@ void main() {
             'app': '0.2.2',
             'build': 2050,
             'stock': '5.0.4',
+            'model': 'type 6',
             'vin': 'SECRET',
             'week': '',
             'new': true,
@@ -334,6 +335,48 @@ void main() {
       expect(steps.last.state, StepState.done);
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'apex');
+    });
+
+    String withModel(String model) {
+      final a = jsonDecode(answer()) as Map<String, Object?>;
+      ((a['usage']! as Map)['payload']! as Map)['model'] = model;
+      return jsonEncode(a);
+    }
+
+    Future<Map> reportWith(String Function(int read) answerFor) async {
+      var reads = 0;
+      final adb = FakeAdb(
+        answers: {'am start': 'Status: ok'},
+        onShell: (cmd) => cmd == accepts ? ShellReply(output: answerFor(++reads), exitCode: 0) : null,
+      );
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero)!;
+      final steps = await installOps(
+        adb,
+        '/c/o.apk',
+        makeHome: true,
+        beforeLaunch: usage.prepare,
+        usageReport: usage.report,
+        cleanup: usage.abandon,
+      ).run().last;
+      expect(steps.last.state, StepState.done);
+      return {
+        'reads': reads,
+        'ping': jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map,
+      };
+    }
+
+    // To 2026-11-30, 19 % of first reports on MoveOS 5 had no model against
+    // 7 % of weekly ones: the report went as soon as the stock build was
+    // known, a moment before the scooter said what it is.
+    test('the scooter model is waited for a little, so the first report names it', () async {
+      final r = await reportWith((read) => withModel(read < 3 ? '' : 'type 6'));
+      expect((r['ping'] as Map)['model'], 'type 6');
+    });
+
+    test('a scooter that never says its model is reported without one, after a short wait', () async {
+      final r = await reportWith((_) => withModel(''));
+      expect((r['ping'] as Map)['model'], '');
+      expect(r['reads'], lessThanOrEqualTo(6));
     });
 
     test('a report that gets no answer is given up, and stays for OpenDash to retry', () async {
