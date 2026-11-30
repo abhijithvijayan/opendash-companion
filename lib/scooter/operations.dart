@@ -396,11 +396,13 @@ List<(OpStep, StepAction)> installSteps(
   ),
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
-  if (theme != null && theme.beforeLaunch) theme.step,
+  // The channel first: OpenDash judges a beta theme by the channel it is on
+  // when it reads the theme.
   if (channel != null && channel.beforeLaunch) channel.step,
+  if (theme != null && theme.beforeLaunch) theme.step,
   launchStep(adb, viaHome: makeHome),
-  if (theme != null && !theme.beforeLaunch) theme.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
+  if (theme != null && !theme.beforeLaunch) theme.step,
 ];
 
 (OpStep, StepAction) launchStep(Adb adb, {required bool viaHome}) => (

@@ -82,7 +82,10 @@ String? themeToSend(ScooterStatus s, String? picked, {required bool beta, requir
 
 String themePayload(String theme) => jsonEncode({'v': 1, 'theme': theme, 'from': 'companion'});
 
-/// Leaves [theme] in OpenDash's inbox (`inboxHandoffStep`).
+/// Leaves [theme] in OpenDash's inbox (`inboxHandoffStep`). Nothing here
+/// checks [theme]: callers send only one [themeOffered] on the channel
+/// OpenDash will be on when it reads it, the one the scooter is on unless a
+/// channel step goes with it. OpenDash refuses any other.
 HandoffStep themeHandoffStep(
   Adb adb,
   String theme, {
@@ -102,7 +105,9 @@ HandoffStep themeHandoffStep(
 );
 
 /// For an installed OpenDash: stop it, leave [theme], start it again, so it
-/// reads the theme as it starts. Here a failed write is a failure.
+/// reads the theme as it starts. Here a failed write is a failure. No
+/// channel goes with it, so callers send only a theme [themeOffered] on the
+/// scooter's own channel (`accepts.beta`), not the one picked here.
 Operation themeOps(Adb adb, String theme, {required bool viaHome}) {
   final (step, action) = themeHandoffStep(adb, theme, inboxThere: true).step;
   return Operation('Setting the dashboard theme', [

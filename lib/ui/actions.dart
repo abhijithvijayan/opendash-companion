@@ -26,7 +26,8 @@ const _uninstallNote =
     '"Restore stock update settings" first, or turn it on later in the stock dashboard.';
 
 /// The theme picked on the scooter screen that an install hands OpenDash;
-/// null when there is nothing to hand it.
+/// null when there is nothing to hand it. Judged by the channel shown here:
+/// the install hands that over too ([_channelStep]), ahead of the theme.
 /// [build]: the OpenDash being installed; one that can't read a theme gets
 /// none. What is on offer goes by the newer of it and the one installed.
 String? _themeSent(WidgetRef ref, int? build) {
@@ -239,10 +240,11 @@ Future<void> applyTheme(
   String theme, {
   required bool viaHome,
 }) async {
-  // Only a theme on offer to the OpenDash there now.
+  // Only a theme on offer to the OpenDash there now, on the channel it is
+  // on: no channel goes with it.
   final status = ref.read(connectionProvider).status;
   if (status == null ||
-      !themeOffered(theme, beta: ref.read(betaChannelProvider), build: status.openDashBuild ?? 0)) {
+      !themeOffered(theme, beta: status.accepts?.beta ?? false, build: status.openDashBuild ?? 0)) {
     return;
   }
   final name = themeName(theme);

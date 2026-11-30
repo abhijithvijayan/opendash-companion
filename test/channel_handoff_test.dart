@@ -67,7 +67,7 @@ void main() {
   });
 
   group('in the install', () {
-    test('with OpenDash there, it is left before the start, beside the theme', () async {
+    test('with OpenDash there, it is left before the start, ahead of the theme', () async {
       final adb = FakeAdb(answers: {'am start': 'Status: ok'});
       final steps = await installOps(
         adb,
@@ -76,7 +76,7 @@ void main() {
         theme: themeHandoffStep(adb, 'apex', inboxThere: true, poll: Duration.zero),
         channel: channelHandoffStep(adb, true, inboxThere: true, poll: Duration.zero),
       ).run().last;
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'theme', 'channel', 'launch']);
+      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'channel', 'theme', 'launch']);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
       expect(_sent(adb), {'v': 1, 'beta': true, 'from': 'companion'});
       expect(adb.log, containsAllInOrder(['mv $_pending.part $_pending', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME']));

@@ -43,13 +43,13 @@ class ThemePicker extends ConsumerWidget {
     final installed = status.openDashInstalled;
     // Only an OpenDash that has answered this app has a folder to leave it
     // in, and only one that reads a theme from it (an older one is updated
-    // first), and offers it.
+    // first), and offers it on the channel it is on: "now" sends no channel.
     final canApply = installed &&
         takesHandoffs(status.openDashBuild) &&
         status.accepts != null &&
         picked != null &&
         picked != themeInUse(status) &&
-        themeOffered(picked, beta: beta, build: installedBuild);
+        themeOffered(picked, beta: status.accepts?.beta ?? false, build: installedBuild);
     final name = themeName(shown);
     return Card(
       child: Padding(

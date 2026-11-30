@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/main.dart';
 import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
@@ -58,6 +60,31 @@ MockClient _github({String version = '0.4.0', int? build = 40000}) => MockClient
       return http.Response('', 404);
     });
 
+/// GitHub offering OpenDash 0.5.0, build 40001, on either channel, with an
+/// APK whose checksum matches, for an install that runs to the end.
+MockClient _githubApk() {
+  final apk = utf8.encode('apk');
+  final release = {
+    'tag_name': 'v0.5.0',
+    'prerelease': false,
+    'body': 'n',
+    'assets': [
+      {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/r.json'},
+      {'name': 'o-0.5.0.apk', 'browser_download_url': 'https://dl/o.apk'},
+    ],
+  };
+  return MockClient((req) async => switch (req.url.toString()) {
+        'https://api.github.com/repos/$kOpenDashRepo/releases/latest' => http.Response(jsonEncode(release), 200),
+        final u when u.startsWith('https://api.github.com/repos/$kOpenDashRepo/releases?') =>
+          http.Response(jsonEncode([release]), 200),
+        'https://dl/r.json' => http.Response(
+            jsonEncode({'version': '0.5.0', 'build': 40001, 'apk': 'o-0.5.0.apk', 'sha256': sha256.convert(apk).toString()}),
+            200),
+        'https://dl/o.apk' => http.Response.bytes(apk, 200),
+        _ => http.Response('', 404),
+      });
+}
+
 Future<void> _open(WidgetTester t, Adb adb, {MockClient? github}) async {
   final tmp = Directory.systemTemp.createTempSync('companion-theme-test');
   SharedPreferences.setMockInitialValues({'ack_version': kAckVersion});
@@ -68,6 +95,9 @@ Future<void> _open(WidgetTester t, Adb adb, {MockClient? github}) async {
     pauseProvider.overrideWithValue((d) async {}),
     publicKeyProvider.overrideWith((ref) async => 'QAAAAKEY opendash-companion'),
     httpProvider.overrideWithValue(github ?? _github()),
+    inspectProvider.overrideWithValue((path) async => ApkInfo(
+        packageName: kOpenDashPackage, versionName: '0.5.0', versionCode: 40001, certSha256: [kOpenDashCertSha256])),
+    downloadDirProvider.overrideWithValue(Directory('${tmp.path}/downloads')),
     appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
     reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
   ], child: const CompanionApp()));
@@ -182,6 +212,50 @@ void main() {
       await _open(t, FakeAdb(answers: _withOpenDash('nova', build: 40001, beta: false)), github: _github(version: '0.5.0', build: 40001));
       await t.scrollUntilVisible(tile('nova'), 200);
       expect(_selected(t, 'nova'), isTrue);
+    });
+
+    testWidgets('a beta theme picked with Beta updates on is not used now on a scooter still on stable', (t) async {
+      await t.runAsync(useChannels);
+      final adb = FakeAdb(answers: _withOpenDash('classic', build: 40001, beta: false));
+      await _open(t, adb, github: _github(version: '0.5.0', build: 40001));
+      await t.scrollUntilVisible(find.byKey(const ValueKey('beta-updates')), 200);
+      await _tap(t, find.byKey(const ValueKey('beta-updates')));
+      await t.scrollUntilVisible(tile('classic'), -200);
+      await t.scrollUntilVisible(tile('nova'), 200);
+      await _tap(t, tile('nova'));
+      expect(_selected(t, 'nova'), isTrue);
+      expect(find.textContaining('OpenDash switches to Nova with the next install or update.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'OpenDash, still on stable, would refuse it');
+      await _tap(t, tile('apex'));
+      expect(find.text('Use Apex now'), findsOneWidget, reason: 'a stable theme can still be used now');
+    });
+
+    testWidgets('a beta theme picked with Beta updates on goes with a first install, after the channel', (t) async {
+      await t.runAsync(useChannels);
+      final adb = FakeAdb(answers: {..._stock, 'am start': 'Status: ok'});
+      await _open(t, adb, github: _githubApk());
+      await t.scrollUntilVisible(find.byKey(const ValueKey('beta-updates')), 200);
+      await _tap(t, find.byKey(const ValueKey('beta-updates')));
+      await t.scrollUntilVisible(tile('classic'), -200);
+      await t.scrollUntilVisible(tile('nova'), 200);
+      await _tap(t, tile('nova'));
+      await _tap(t, find.text('Install OpenDash 0.5.0'));
+      await t.tap(find.text('Install'));
+      bool moved(String file) => adb.log.contains('mv $kOpenDashInbox/$file.part $kOpenDashInbox/$file');
+      for (var i = 0; i < 100 && !(moved('theme-pending.json') && moved('channel-pending.json')); i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(seconds: 1));
+      }
+      Object? sent(String file) => jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/$file.part']!));
+      expect(sent('channel-pending.json'), {'v': 1, 'beta': true, 'from': 'companion'});
+      expect(sent('theme-pending.json'), {'v': 1, 'theme': 'nova', 'from': 'companion'});
+      // OpenDash judges the theme by the channel it holds when it reads it.
+      expect(
+          adb.log,
+          containsAllInOrder([
+            'mv $kOpenDashInbox/channel-pending.json.part $kOpenDashInbox/channel-pending.json',
+            'mv $kOpenDashInbox/theme-pending.json.part $kOpenDashInbox/theme-pending.json',
+          ]));
     });
 
     testWidgets('a theme for a newer OpenDash is offered with the update to it, not to use now', (t) async {
