@@ -121,13 +121,13 @@ void main() {
     tearDown(CompanionCatalog.resetForTest);
 
     // Serves the signed list [name] beside the usual release files.
-    MockClient serve(String name, {List<String>? urls}) =>
+    MockClient serve(String name, {List<String>? urls, int build = 2000}) =>
         MockClient((req) async {
           final u = req.url.toString();
           urls?.add(u);
           if (u == kCatalogUrl) return http.Response(fx('$name.json'), 200);
           if (u == '$kCatalogUrl.sig') return http.Response(fx('$name.json.sig'), 200);
-          return _handle(u, 2000);
+          return _handle(u, build);
         });
 
     // Every app of offered.json that a rider on build 2000 can install.
@@ -197,6 +197,25 @@ void main() {
       final prefs = await _prefs();
       await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
       expect(await check(prefs, 'too_new'), isEmpty);
+    });
+
+    test('a notify that throws loses nothing: the next run still announces', () async {
+      final prefs = await _prefs();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      final sent = <String>[];
+      var fail = true;
+      Future<void> notify(String t, String b) async {
+        if (fail && t.startsWith('New in')) throw StateError('no notifications');
+        sent.add(t);
+      }
+
+      final ok = await runUpdateCheck(prefs: prefs, client: serve('offered', build: 2041), notify: notify, catalogKey: key);
+      expect(ok, isTrue, reason: 'the app notice cannot fail the release check');
+      expect(sent, ['OpenDash 0.2.1 is available'], reason: 'release notices still go out');
+      fail = false;
+      await runUpdateCheck(prefs: prefs, client: serve('offered', build: 2041), notify: notify, catalogKey: key);
+      expect(sent.last, 'New in OpenDash: Zzz');
+      expect(prefs.seenAppIds, contains('zzz'));
     });
 
     test('notifications off: no fetch', () async {

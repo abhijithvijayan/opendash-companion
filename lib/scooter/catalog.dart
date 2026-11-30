@@ -38,18 +38,21 @@ abstract final class CompanionCatalog {
     await prefs.setSeenAppIds(_visible(current, openDashBuild(prefs)).map((e) => e['id']! as String).toList());
   }
 
-  /// The tile names of the apps new since last looked at; remembers them
-  /// as seen. Empty on a first run, which only seeds.
-  static Future<List<String>> takeNewApps(Prefs prefs) async {
+  /// The tile names of the apps new since last looked at, and the ids to
+  /// keep as seen once they are announced. No names on a first run, which
+  /// only seeds.
+  static ({List<String> names, List<String> seen}) newApps(Prefs prefs) {
     final seen = prefs.seenAppIds;
     final build = openDashBuild(prefs);
     final visible = _visible(current, build);
     final fresh = newAppIds(seen, current, build);
-    await prefs.setSeenAppIds({...?seen, for (final e in visible) e['id']! as String}.toList());
-    return [
-      for (final e in visible)
-        if (fresh.contains(e['id'])) e['name']! as String,
-    ];
+    return (
+      names: [
+        for (final e in visible)
+          if (fresh.contains(e['id'])) e['name']! as String,
+      ],
+      seen: {...?seen, for (final e in visible) e['id']! as String}.toList(),
+    );
   }
 
   /// The entries of [doc] a rider can install on an OpenDash of
