@@ -261,7 +261,7 @@ void main() {
 
     // holds.json: Breezy Weather skips 1.0, NewPipe offers nothing above
     // 0.9, Organic Maps skips 1.0-beta1.
-    const held = 'This version has problems. OpenDash on the scooter offers a working one.';
+    const held = 'This version has problems. OpenDash on the scooter will offer the way back.';
 
     testWidgets('a skipped version says it has problems', (t) async {
       await t.runAsync(() => refresh(serve('holds')));
@@ -273,6 +273,13 @@ void main() {
       await t.runAsync(() => refresh(serve('holds')));
       await showApp(t, 'org.schabi.newpipe');
       expect(find.text(held), findsOneWidget);
+    });
+
+    testWidgets('held and hidden: the held line alone, not "not offered" as well', (t) async {
+      await t.runAsync(() => refresh(serve('holds')));
+      await showApp(t, 'com.hxmst.otablocker');
+      expect(find.text(held), findsOneWidget);
+      expect(find.textContaining('Not offered by OpenDash right now'), findsNothing);
     });
 
     testWidgets('a release is not the pre-release that is skipped', (t) async {

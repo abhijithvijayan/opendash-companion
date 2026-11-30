@@ -475,6 +475,7 @@ class _OtherAppTile extends ConsumerWidget {
     final a = app;
     final known = knownApps[a.package];
     final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
+    final held = known != null && !known.revoked && known.badVersion(a.versionName);
     return ListTile(
       key: ValueKey('other-app-${a.package}'),
       leading: known != null && known.revoked
@@ -495,7 +496,7 @@ class _OtherAppTile extends ConsumerWidget {
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
-          if (known != null && !known.revoked && (known.hidden || (known.beta && !ref.watch(betaChannelProvider))))
+          if (known != null && !known.revoked && !held && (known.hidden || (known.beta && !ref.watch(betaChannelProvider))))
             const Text('Not offered by OpenDash right now'),
           if (known != null && known.revoked)
             Padding(
@@ -505,11 +506,11 @@ class _OtherAppTile extends ConsumerWidget {
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),
             ),
-          if (known != null && !known.revoked && known.badVersion(a.versionName))
+          if (held)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                'This version has problems. OpenDash on the scooter offers a working one.',
+                'This version has problems. OpenDash on the scooter will offer the way back.',
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),
             ),

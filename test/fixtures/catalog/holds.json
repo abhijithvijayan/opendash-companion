@@ -151,7 +151,10 @@
       "signer": "4244c54f0d5e847d72d9dbbf0db00252040e1cb60806cc7a1f5cccf74fe05adb",
       "license": "GPL-3.0",
       "passcode": true,
-      "hidden": true
+      "hidden": true,
+      "skipVersions": [
+        "1.0"
+      ]
     }
   ]
 }
