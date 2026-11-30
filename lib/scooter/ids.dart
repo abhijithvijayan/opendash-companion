@@ -30,13 +30,6 @@ const kOpenDashHandoffBuild = 39951;
 /// Whether OpenDash build [build] takes a theme or channel from this app.
 bool takesHandoffs(int? build) => build != null && build >= kOpenDashHandoffBuild;
 
-/// The first OpenDash build that reads the app list from GitHub Pages: any
-/// build above 0.4.0's 40000 (OpenDash's scripts/build-number.sh), the last
-/// release that carried the list in its code. The next version was not
-/// chosen when this was set; every version after 0.4.0 numbers above it.
-/// An older OpenDash shows only the apps it was built with.
-const kFirstCatalogBuild = 40001;
-
 const kOpenDashPackage = 'in.abhijithvijayan.opendash';
 const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
 const kStockPackage = 'com.olaelectric.hmiclient';

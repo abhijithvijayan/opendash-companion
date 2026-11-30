@@ -9,7 +9,6 @@ import '../releases/release.dart' show kUserAgent;
 import '../state/prefs.dart';
 import 'catalog_bundled.g.dart';
 import 'catalog_format.dart';
-import 'ids.dart';
 import 'known_apps.dart';
 
 /// OpenDash's app list, the same signed file OpenDash reads, under the
@@ -189,12 +188,13 @@ abstract final class CompanionCatalog {
     return entries;
   }
 
-  /// Whether [e] reads as an entry and is not a system app, which only
-  /// OpenDash itself may list. One that fails is dropped on its own.
+  /// Whether [e] reads as an entry, on a channel builds know, and is not a
+  /// system app, which only OpenDash itself may list. One that fails is
+  /// dropped on its own, as OpenDash drops it.
   static bool _usable(Map<String, Object?> e) {
     final id = e['id'];
     if (id == 'android-settings' || id == 'stock-dashboard' || e['systemApp'] == true) return false;
-    if (e['package'] is! String) return false;
+    if (e['package'] is! String || !channelOk(e)) return false;
     try {
       KnownApp.fromJson(e);
       return true;

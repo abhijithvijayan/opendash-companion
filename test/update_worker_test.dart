@@ -7,7 +7,6 @@ import 'package:http/testing.dart';
 import 'package:opendash_companion/releases/update_worker.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/catalog_format.dart';
-import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -272,6 +271,18 @@ void main() {
         expect(newAppIds(null, doc, kFirstCatalogBuild + 5), isEmpty);
       },
     );
+
+    test('newAppIds: an entry on a channel no build knows is dropped on its own', () {
+      final doc = CatalogDoc(
+        schema: 1,
+        issued: 1,
+        apps: [
+          {'id': 'a', 'name': 'A', 'package': 'p.a', 'tile': 'A'},
+          {'id': 'odd', 'name': 'Odd', 'package': 'p.odd', 'tile': 'Odd', 'channel': 'nightly'},
+        ],
+      );
+      expect(newAppIds(const [], doc, kFirstCatalogBuild), {'a'});
+    });
 
     test('a scooter on an OpenDash older than the list is told nothing it cannot show; once updated, what it gained', () async {
       // The release notice for 40100 aside.
