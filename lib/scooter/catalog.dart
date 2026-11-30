@@ -25,6 +25,40 @@ abstract final class CompanionCatalog {
   static Map<String, KnownApp> _byPackage = _known(_entries, const {});
   static bool _busy = false;
 
+  /// The list in use, the bundled one until a fetched one is taken.
+  static CatalogDoc get current => _held ?? _bundled;
+
+  /// The newest build among the scooters seen, 0 if none yet.
+  static int openDashBuild(Prefs prefs) => prefs.recents.fold(0, (a, r) => max(a, r.build ?? 0));
+
+  /// On a first run, takes the apps on offer as already seen, so nothing
+  /// is announced that the rider was never without.
+  static Future<void> seedSeen(Prefs prefs) async {
+    if (prefs.seenAppIds != null) return;
+    await prefs.setSeenAppIds(_visible(current, openDashBuild(prefs)).map((e) => e['id']! as String).toList());
+  }
+
+  /// The tile names of the apps new since last looked at; remembers them
+  /// as seen. Empty on a first run, which only seeds.
+  static Future<List<String>> takeNewApps(Prefs prefs) async {
+    final seen = prefs.seenAppIds;
+    final build = openDashBuild(prefs);
+    final visible = _visible(current, build);
+    final fresh = newAppIds(seen, current, build);
+    await prefs.setSeenAppIds({...?seen, for (final e in visible) e['id']! as String}.toList());
+    return [
+      for (final e in visible)
+        if (fresh.contains(e['id'])) e['name']! as String,
+    ];
+  }
+
+  /// The entries of [doc] a rider can install on an OpenDash of
+  /// [openDashBuild]; with 0, only those that ask for no minimum.
+  static List<Map<String, Object?>> _visible(CatalogDoc doc, int openDashBuild) => [
+    for (final e in doc.apps)
+      if (_usable(e) && e['hidden'] != true && e['revoked'] != true && ((e['minOpenDash'] as int?) ?? 0) <= openDashBuild) e,
+  ];
+
   /// The apps OpenDash offers, then those it dropped that were seen
   /// installed, hidden.
   static Map<String, KnownApp> get byPackage => _byPackage;
@@ -173,4 +207,16 @@ abstract final class CompanionCatalog {
     _entries = _entriesOf(_bundled);
     _byPackage = _known(_entries, const {});
   }
+}
+
+/// The ids of apps in [doc] visible on [openDashBuild] that are not in
+/// [seen]. With [seen] null (never run) none: the caller saves what is
+/// there instead.
+Set<String> newAppIds(List<String>? seen, CatalogDoc doc, int openDashBuild) {
+  if (seen == null) return {};
+  final known = seen.toSet();
+  return {
+    for (final e in CompanionCatalog._visible(doc, openDashBuild))
+      if (!known.contains(e['id'])) e['id']! as String,
+  };
 }

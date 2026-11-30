@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opendash_companion/releases/update_worker.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -109,5 +112,134 @@ void main() {
     final client = MockClient((_) async => http.Response('nope', 404));
     expect(await runUpdateCheck(prefs: prefs, client: client, notify: (t, b) async => sent.add(t)), isTrue);
     expect(sent, isEmpty);
+  });
+
+  group('new apps', () {
+    const dir = 'test/fixtures/catalog';
+    String fx(String n) => File('$dir/$n').readAsStringSync();
+    final key = fx('test_key.pub.b64').trim();
+    tearDown(CompanionCatalog.resetForTest);
+
+    // Serves the signed list [name] beside the usual release files.
+    MockClient serve(String name, {List<String>? urls}) =>
+        MockClient((req) async {
+          final u = req.url.toString();
+          urls?.add(u);
+          if (u == kCatalogUrl) return http.Response(fx('$name.json'), 200);
+          if (u == '$kCatalogUrl.sig') return http.Response(fx('$name.json.sig'), 200);
+          return _handle(u, 2000);
+        });
+
+    // Every app of offered.json that a rider on build 2000 can install.
+    const offered = [
+      'android-auto',
+      'carplay',
+      'brave',
+      'browser',
+      'maps',
+      'newpipe',
+      'weather',
+      'localsend',
+      'file-manager',
+      'terminal',
+      'ota-shield',
+      'zzz',
+    ];
+
+    Future<List<String>> check(Prefs prefs, String list) async {
+      final sent = <String>[];
+      await runUpdateCheck(
+        prefs: prefs,
+        client: serve(list),
+        notify: (t, b) async => sent.add('$t|$b'),
+        catalogKey: key,
+      );
+      return sent;
+    }
+
+    test('first run notifies nothing and seeds seen', () async {
+      final prefs = await _prefs();
+      expect(await check(prefs, 'offered'), isEmpty);
+      expect(prefs.seenAppIds, unorderedEquals(offered));
+    });
+
+    test('added app notifies once', () async {
+      final prefs = await _prefs();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      expect(await check(prefs, 'offered'), [
+        'New in OpenDash: Zzz|Install from Apps on your scooter.',
+      ]);
+      expect(await check(prefs, 'offered'), isEmpty);
+    });
+
+    test('un-hidden app notifies', () async {
+      final prefs = await _prefs();
+      await prefs.setSeenAppIds(
+        offered.where((i) => i != 'ota-shield').toList(),
+      );
+      expect(
+        (await check(prefs, 'offered')).single,
+        startsWith('New in OpenDash: OTA Shield|'),
+      );
+    });
+
+    test('two new apps: one notification naming both', () async {
+      final prefs = await _prefs();
+      await prefs.setSeenAppIds(
+        offered.where((i) => i != 'ota-shield' && i != 'zzz').toList(),
+      );
+      expect(await check(prefs, 'offered'), [
+        'New in OpenDash: OTA Shield, Zzz|Install from Apps on your scooter.',
+      ]);
+    });
+
+    test("too new for the scooter's OpenDash: no notice", () async {
+      final prefs = await _prefs();
+      await prefs.setSeenAppIds(offered.where((i) => i != 'zzz').toList());
+      expect(await check(prefs, 'too_new'), isEmpty);
+    });
+
+    test('notifications off: no fetch', () async {
+      final prefs = await _prefs(notify: false);
+      final urls = <String>[];
+      await runUpdateCheck(
+        prefs: prefs,
+        client: serve('offered', urls: urls),
+        notify: (t, b) async {},
+        catalogKey: key,
+      );
+      expect(urls, isEmpty);
+      expect(prefs.seenAppIds, isNull);
+    });
+
+    test(
+      'newAppIds: a scooter never seen counts only apps with no minimum',
+      () {
+        final doc = CatalogDoc(
+          schema: 1,
+          issued: 1,
+          apps: [
+            {'id': 'a', 'name': 'A', 'package': 'p.a', 'tile': 'A'},
+            {
+              'id': 'b',
+              'name': 'B',
+              'package': 'p.b',
+              'tile': 'B',
+              'minOpenDash': 5,
+            },
+            {
+              'id': 'c',
+              'name': 'C',
+              'package': 'p.c',
+              'tile': 'C',
+              'revoked': true,
+            },
+          ],
+        );
+        expect(newAppIds(const [], doc, 0), {'a'});
+        expect(newAppIds(const [], doc, 5), {'a', 'b'});
+        expect(newAppIds(null, doc, 5), isEmpty);
+      },
+    );
   });
 }

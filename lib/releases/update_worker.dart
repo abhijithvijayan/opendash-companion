@@ -1,6 +1,8 @@
 import 'package:http/http.dart' as http;
 
 import '../state/prefs.dart';
+import '../scooter/catalog.dart';
+import '../scooter/catalog_format.dart';
 import '../scooter/ids.dart';
 import 'notify.dart';
 import 'release.dart';
@@ -12,6 +14,7 @@ Future<bool> runUpdateCheck({
   required Prefs prefs,
   required http.Client client,
   required Future<void> Function(String title, String body) notify,
+  String catalogKey = kCatalogPublicKey,
 }) async {
   try {
     if (!prefs.notifyUpdates) return true;
@@ -30,6 +33,15 @@ Future<bool> runUpdateCheck({
     if (odNotice != null) {
       await notify('OpenDash ${odNotice.version} is available', 'Open the companion to update your scooter.');
       await prefs.setLastNotifiedOpenDash(odNotice.build);
+    }
+
+    // The headless isolate has not loaded the list; it starts from the kept one.
+    await CompanionCatalog.load(prefs, publicKey: catalogKey);
+    await CompanionCatalog.refresh(prefs, client, publicKey: catalogKey);
+    final firstRun = prefs.seenAppIds == null;
+    final added = await CompanionCatalog.takeNewApps(prefs);
+    if (!firstRun && added.isNotEmpty) {
+      await notify('New in OpenDash: ${added.join(', ')}', 'Install from Apps on your scooter.');
     }
 
     // A dev build (build 0) never offers itself an update.
