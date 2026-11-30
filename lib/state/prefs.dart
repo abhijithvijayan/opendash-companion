@@ -92,4 +92,33 @@ class Prefs {
 
   bool get makeHome => _p.getBool('make_home') ?? true;
   Future<void> setMakeHome(bool v) => _p.setBool('make_home', v);
+
+  /// OpenDash's app list as last fetched, with its signature and ETag. Read
+  /// only through CompanionCatalog, which checks the signature again.
+  String? get catalogJson => _p.getString('catalog_json');
+  Future<void> setCatalogJson(String v) => _p.setString('catalog_json', v);
+  String? get catalogSig => _p.getString('catalog_sig');
+  Future<void> setCatalogSig(String v) => _p.setString('catalog_sig', v);
+  String? get catalogEtag => _p.getString('catalog_etag');
+  Future<void> setCatalogEtag(String? v) => v == null ? _p.remove('catalog_etag') : _p.setString('catalog_etag', v);
+
+  /// The list's entries for apps seen installed, by package, so one dropped
+  /// from the list is still known by name.
+  Map<String, Map<String, Object?>> get rememberedApps {
+    try {
+      final m = jsonDecode(_p.getString('remembered_apps') ?? '{}') as Map;
+      return {
+        for (final e in m.entries)
+          if (e.key is String && e.value is Map) e.key as String: (e.value as Map).cast<String, Object?>(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> setRememberedApps(Map<String, Map<String, Object?>> v) => _p.setString('remembered_apps', jsonEncode(v));
+
+  /// The list's app ids already seen; null until it has been looked at once.
+  List<String>? get seenAppIds => _p.getStringList('seen_app_ids');
+  Future<void> setSeenAppIds(List<String> v) => _p.setStringList('seen_app_ids', v);
 }

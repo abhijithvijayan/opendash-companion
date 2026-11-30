@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/state/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
 
@@ -231,6 +233,20 @@ void main() {
       ('in.abhijithvijayan.opendash', '0.2.1', true),
       ('com.example.mod', '1.2', false),
     ]);
+  });
+
+  test('readStatus remembers the entries of the apps OpenDash offers that it finds', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = Prefs(await SharedPreferences.getInstance());
+    await readStatus(
+      FakeAdb(answers: {
+        'pm path com.olaelectric.hmiclient': 'package:/system/priv-app/HMIClient/HMIClient.apk',
+        'pm list packages -3': 'package:org.breezyweather\npackage:com.example.mod\n',
+      }),
+      prefs: prefs,
+    );
+    expect(prefs.rememberedApps.keys, ['org.breezyweather']);
+    expect(prefs.rememberedApps['org.breezyweather']!['appName'], 'Breezy Weather');
   });
 
   test('readStatus on a device without the stock dashboard, whose package manager answers', () async {

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "issued": 7,
+  "apps": [
+    {
+      "id": "weather",
+      "name": "Weather",
+      "package": "org.breezyweather",
+      "description": "Signed by the test key in this folder, never by a real one",
+      "releaseUrl": "https://github.com/breezy-weather/breezy-weather/releases",
+      "license": "LGPL-3.0"
+    }
+  ]
+}

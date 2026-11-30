@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "issued": 2,
+  "apps": [
+    {
+      "id": "android-auto",
+      "name": "Android Auto",
+      "shortName": "Auto",
+      "appName": "Headunit Revived",
+      "package": "com.andrerinas.headunitrevived",
+      "description": "Your Android phone's maps, music and calls on this screen",
+      "releaseUrl": "https://github.com/andreknieriem/open-headunit/releases",
+      "signer": "615bc3c7a74839918d01517e49397f503a5473f89266af55a26d485c1e86155d",
+      "license": "AGPL-3.0",
+      "requiresPhone": "Needs an Android phone",
+      "projection": true
+    },
+    {
+      "id": "carplay",
+      "name": "CarPlay",
+      "appName": "DiPlay",
+      "package": "com.shihab.diplay",
+      "description": "Your iPhone's maps, music and calls on this screen",
+      "releaseUrl": "https://github.com/shihabal3amri/DiPlay/releases",
+      "signer": "87b38b12788dcb202a961215f2572e30ec2dc9d8ef4bc070d05f77e49291a363",
+      "license": "GPL-3.0",
+      "previews": true,
+      "requiresPhone": "Needs an iPhone",
+      "projection": true
+    },
+    {
+      "id": "brave",
+      "name": "Browser",
+      "appName": "Brave",
+      "package": "com.brave.browser",
+      "description": "Browse websites. Works on every scooter",
+      "releaseUrl": "https://github.com/brave/brave-browser/releases",
+      "signer": "9c2db70513515fdbfbbc585b3edf3d7123d4dc67c94ffd306361c1d79bbf18ac",
+      "license": "MPL-2.0",
+      "asset": "BraveMonoarm\\.apk",
+      "abiAssets": {
+        "arm64-v8a": "Bravearm64Universal\\.apk"
+      },
+      "releaseTitle": "^Release v",
+      "releasesToSearch": 100,
+      "recommended": true
+    },
+    {
+      "id": "browser",
+      "name": "Browser",
+      "appName": "DuckDuckGo",
+      "package": "com.duckduckgo.mobile.android",
+      "description": "Browse websites privately. Smaller, but may not open on every scooter",
+      "releaseUrl": "https://github.com/duckduckgo/Android/releases",
+      "signer": "bb7bb31c573c46a1da7fc5c528a6acf432108456feec50810c7f33694eb3d2d4",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "maps",
+      "name": "Maps",
+      "appName": "Organic Maps",
+      "package": "app.organicmaps.web",
+      "description": "Maps and directions that work without the internet",
+      "releaseUrl": "https://github.com/organicmaps/organicmaps/releases",
+      "signer": "b9c7ae79a5a90270df08a132e536b9c666f5bef1f59b304fcecf8687865e4b5b",
+      "license": "Apache-2.0",
+      "usableWhileRiding": true
+    },
+    {
+      "id": "newpipe",
+      "name": "NewPipe",
+      "package": "org.schabi.newpipe",
+      "description": "Watch YouTube while parked or charging",
+      "releaseUrl": "https://github.com/TeamNewPipe/NewPipe/releases",
+      "signer": "cb84069bd68116bafae5ee4ee5b08a567aa6d898404e7cb12f9e756df5cf5cab",
+      "license": "GPL-3.0",
+      "asset": "NewPipe_v[0-9.]+\\.apk"
+    },
+    {
+      "id": "weather",
+      "name": "Weather",
+      "appName": "Breezy Weather",
+      "package": "org.breezyweather",
+      "description": "The forecast and rain alerts for where you are",
+      "releaseUrl": "https://github.com/breezy-weather/breezy-weather/releases",
+      "signer": "29d435f70aa9aec3c1faff7f7ffa6e15785088d87f06ecfcab9c3cc62dc269d8",
+      "license": "LGPL-3.0",
+      "asset": "breezy-weather-v[0-9.]+_standard\\.apk",
+      "abiAssets": {
+        "arm64-v8a": "breezy-weather-arm64-v8a-v[0-9.]+_standard\\.apk"
+      }
+    },
+    {
+      "id": "localsend",
+      "name": "Send Files",
+      "shortName": "Send",
+      "appName": "LocalSend",
+      "package": "org.localsend.localsend_app",
+      "description": "Send music, photos and files from your phone over Wi-Fi",
+      "releaseUrl": "https://github.com/localsend/localsend/releases",
+      "signer": "3220c353a73cfbd0c2f3052471c445324cf452bcba26de1c473a52fe5c44e1d6",
+      "license": "Apache-2.0",
+      "asset": "LocalSend-[0-9.]+-android-arm32v7\\.apk",
+      "abiAssets": {
+        "arm64-v8a": "LocalSend-[0-9.]+-android-arm64v8\\.apk"
+      },
+      "requiresPhone": "Needs the phone app"
+    },
+    {
+      "id": "file-manager",
+      "name": "File Manager",
+      "shortName": "Files",
+      "appName": "Material Files",
+      "package": "me.zhanghai.android.files",
+      "description": "See and manage the files stored on the scooter",
+      "releaseUrl": "https://github.com/zhanghai/MaterialFiles/releases",
+      "signer": "873b9b60c77cf7f3cd5fae66d0fe112c4a86973e118ee8a29c346c4c673c97f0",
+      "license": "GPL-3.0",
+      "asset": "app-release-universal\\.apk",
+      "passcode": true
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "appName": "Termux",
+      "package": "com.termux",
+      "description": "A command line, for Android experts",
+      "releaseUrl": "https://github.com/termux/termux-app/releases",
+      "signer": "b6da01480eefd5fbf2cd3771b8d1021ec791304bdd6c4bf41d3faabad48ee5e1",
+      "license": "GPL-3.0",
+      "asset": "termux-app_v[0-9.]+\\+github-debug_universal\\.apk",
+      "abiAssets": {
+        "arm64-v8a": "termux-app_v[0-9.]+\\+github-debug_arm64-v8a\\.apk"
+      },
+      "passcode": true
+    },
+    {
+      "id": "ota-shield",
+      "name": "OTA Shield",
+      "shortName": "Shield",
+      "package": "com.hxmst.otablocker",
+      "description": "Stops Ola software updates from being installed",
+      "releaseUrl": "https://codeberg.org/pitzel/ota-shield/releases",
+      "signer": "4244c54f0d5e847d72d9dbbf0db00252040e1cb60806cc7a1f5cccf74fe05adb",
+      "license": "GPL-3.0",
+      "passcode": true,
+      "hidden": true
+    },
+    {
+      "id": "android-settings",
+      "name": "Fake Settings",
+      "package": "org.example.fake",
+      "description": "x",
+      "releaseUrl": "https://example.invalid",
+      "license": "MIT"
+    },
+    {
+      "id": "sneaky",
+      "name": "Sneaky",
+      "package": "org.example.sneaky",
+      "description": "x",
+      "releaseUrl": "",
+      "license": "",
+      "systemApp": true
+    },
+    {
+      "id": "broken",
+      "name": "Broken"
+    }
+  ]
+}

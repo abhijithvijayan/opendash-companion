@@ -1,0 +1,212 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:opendash_companion/releases/release.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/catalog_format.dart';
+import 'package:opendash_companion/scooter/known_apps.dart';
+import 'package:opendash_companion/state/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fake_adb.dart';
+import 'widget_test.dart' show pumpApp;
+
+/// OpenDash's app list, read from the bundled copy, the kept one, and the
+/// signed file it publishes, against files in `test/fixtures/catalog/`
+/// signed with the throwaway key beside them (`changed.json` raises
+/// `issued` to 8, gives Brave another signer and revokes NewPipe).
+void main() {
+  const dir = 'test/fixtures/catalog';
+  String fx(String name) => File('$dir/$name').readAsStringSync();
+  final key = fx('test_key.pub.b64').trim();
+  const brave = 'com.brave.browser';
+  const braveSigner = '9c2db70513515fdbfbbc585b3edf3d7123d4dc67c94ffd306361c1d79bbf18ac';
+
+  late Prefs prefs;
+  late List<http.Request> requests;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = Prefs(await SharedPreferences.getInstance());
+    requests = [];
+  });
+  tearDown(CompanionCatalog.resetForTest);
+
+  /// Serves [name].json and the signature of [sig] (default [name]).
+  MockClient serve(String name, {String? sig, String? body, String etag = '"e1"'}) => MockClient((r) async {
+        requests.add(r);
+        if (r.url.toString() == kCatalogUrl) {
+          if (r.headers['If-None-Match'] == etag) return http.Response('', 304);
+          return http.Response(body ?? fx('$name.json'), 200, headers: {'etag': etag});
+        }
+        if (r.url.toString() == '$kCatalogUrl.sig') return http.Response(fx('${sig ?? name}.json.sig'), 200);
+        return http.Response('', 404);
+      });
+
+  Future<CatalogDoc?> refresh(http.Client client) => CompanionCatalog.refresh(prefs, client, publicKey: key);
+
+  test('bundled copy names Brave', () {
+    expect(appLabel(brave), 'Brave');
+    expect(knownApps[brave]!.tile, 'Browser');
+    expect(knownApps['org.schabi.newpipe']!.appName, isNull, reason: 'no appName: the tile is its name');
+    expect(knownApps['com.hxmst.otablocker']!.hidden, isTrue);
+  });
+
+  test('signer check uses the fetched copy', () async {
+    expect(checkSigner(knownApps[brave]!, [braveSigner]), SignerCheck.genuine);
+    final doc = await refresh(serve('changed'));
+    expect(doc?.issued, 8);
+    expect(checkSigner(knownApps[brave]!, [braveSigner]), SignerCheck.mismatch);
+    expect(knownApps['org.schabi.newpipe']!.revoked, isTrue);
+    expect(requests.map((r) => (r.url.toString(), r.headers['User-Agent'])), [
+      (kCatalogUrl, kUserAgent),
+      ('$kCatalogUrl.sig', kUserAgent),
+    ]);
+    expect(prefs.catalogJson, fx('changed.json'));
+    expect(prefs.catalogSig, fx('changed.json.sig'));
+    expect(prefs.catalogEtag, '"e1"');
+  });
+
+  group('rejected copies', () {
+    Future<void> rejected(MockClient client) async {
+      final before = CompanionCatalog.byPackage;
+      expect(await refresh(client), isNull);
+      expect(CompanionCatalog.byPackage, same(before));
+      expect(knownApps[brave]!.signer, braveSigner);
+      expect(prefs.catalogJson, isNull);
+      expect(prefs.catalogEtag, isNull);
+    }
+
+    test('parse', () => rejected(serve('changed', body: '{"schema": 1, "issued": 9}')));
+    test('signature', () => rejected(serve('changed', sig: 'signed')));
+    test('issued 0, older than any copy', () => rejected(serve('v0')));
+    test('a newer schema', () => rejected(serve('changed', body: fx('changed.json').replaceFirst('"schema": 1', '"schema": 2'))));
+    test('unreachable', () => rejected(MockClient((_) async => http.Response('', 500))));
+    test('no signature', () => rejected(MockClient((r) async => r.url.path.endsWith('.sig')
+        ? http.Response('', 404)
+        : http.Response(fx('changed.json'), 200))));
+
+    test('older than the copy in use', () async {
+      await refresh(serve('changed'));
+      final before = CompanionCatalog.byPackage;
+      expect(await refresh(serve('no_weather', etag: '"e2"')), isNull);
+      expect(CompanionCatalog.byPackage, same(before));
+      expect(prefs.catalogJson, fx('changed.json'));
+      expect(prefs.catalogEtag, '"e1"');
+    });
+
+    test('no key: nothing is fetched', () async {
+      expect(await CompanionCatalog.refresh(prefs, serve('changed'), publicKey: ''), isNull);
+      expect(requests, isEmpty);
+    });
+  });
+
+  test('an entry that does not read, or claims to be a system app, is dropped on its own', () async {
+    expect(await refresh(serve('odd')), isNotNull);
+    expect(knownApps['org.example.fake'], isNull);
+    expect(knownApps['org.example.sneaky'], isNull);
+    expect(appLabel(brave), 'Brave');
+  });
+
+  test('remembered app still named after it is dropped', () async {
+    await CompanionCatalog.remember(prefs, ['org.breezyweather', 'com.example.mod']);
+    expect(prefs.rememberedApps.keys, ['org.breezyweather']);
+    expect(await refresh(serve('no_weather')), isNotNull);
+    expect(appLabel('org.breezyweather'), 'Breezy Weather');
+    expect(knownApps['org.breezyweather']!.hidden, isTrue);
+
+    // And after the app is opened again.
+    CompanionCatalog.resetForTest();
+    await CompanionCatalog.load(prefs, publicKey: key);
+    expect(knownApps['org.breezyweather']!.hidden, isTrue);
+    expect(knownApps['org.schabi.newpipe'], isNotNull);
+  });
+
+  group('load', () {
+    test('takes the kept copy when it verifies', () async {
+      await refresh(serve('changed'));
+      CompanionCatalog.resetForTest();
+      expect(knownApps[brave]!.signer, braveSigner);
+      await CompanionCatalog.load(prefs, publicKey: key);
+      expect(knownApps[brave]!.signer, isNot(braveSigner));
+    });
+
+    test('keeps the bundled copy when the kept one does not verify, or is older', () async {
+      await prefs.setCatalogJson(fx('changed.json').replaceFirst('"issued": 8', '"issued": 80'));
+      await prefs.setCatalogSig(fx('changed.json.sig'));
+      await CompanionCatalog.load(prefs, publicKey: key);
+      expect(knownApps[brave]!.signer, braveSigner);
+      await prefs.setCatalogJson(fx('v0.json'));
+      await prefs.setCatalogSig(fx('v0.json.sig'));
+      await CompanionCatalog.load(prefs, publicKey: key);
+      expect(knownApps.containsKey('org.example.zzz'), isFalse);
+    });
+  });
+
+  group('etag', () {
+    test('is sent while the kept copy is in use, and a 304 keeps it', () async {
+      final client = serve('changed');
+      await refresh(client);
+      expect(await refresh(client), isNull);
+      expect(requests.last.headers['If-None-Match'], '"e1"');
+      expect(requests.where((r) => r.url.path.endsWith('.sig')), hasLength(1));
+      expect(knownApps[brave]!.signer, isNot(braveSigner));
+    });
+
+    test('is not sent for a kept copy that no longer verifies', () async {
+      await prefs.setCatalogJson(fx('changed.json'));
+      await prefs.setCatalogSig(fx('signed.json.sig'));
+      await prefs.setCatalogEtag('"e1"');
+      await CompanionCatalog.load(prefs, publicKey: key);
+      expect(await refresh(serve('changed')), isNotNull);
+      expect(requests.first.headers['If-None-Match'], isNull);
+    });
+  });
+
+  test('a refresh while one is running does nothing', () async {
+    final gate = Completer<void>();
+    final client = MockClient((r) async {
+      requests.add(r);
+      await gate.future;
+      return http.Response(fx(r.url.path.endsWith('.sig') ? 'changed.json.sig' : 'changed.json'), 200);
+    });
+    final first = refresh(client);
+    expect(await refresh(client), isNull);
+    gate.complete();
+    expect((await first)?.issued, 8);
+    expect(requests.where((r) => !r.url.path.endsWith('.sig')), hasLength(1));
+  });
+
+  group('on the scooter screen', () {
+    Future<void> showApp(WidgetTester t, String pkg) async {
+      await pumpApp(t,
+          prefs: {'ack_version': kAckVersion},
+          adb: FakeAdb(answers: {
+            'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+            'pm list packages -3': 'package:$pkg\n',
+            'dumpsys package $pkg': '    versionName=1.0\n',
+          }));
+      await t.enterText(find.byType(TextField), '10.1.1.5');
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.byKey(ValueKey('other-app-$pkg')), 200);
+    }
+
+    testWidgets('revoked app warns', (t) async {
+      await t.runAsync(() => refresh(serve('changed')));
+      await showApp(t, 'org.schabi.newpipe');
+      expect(find.text('OpenDash no longer considers NewPipe safe to keep. Remove it from the scooter.'), findsOneWidget);
+      expect(find.text('No longer offered by OpenDash'), findsNothing);
+    });
+
+    testWidgets('hidden app says no longer offered', (t) async {
+      await showApp(t, 'com.hxmst.otablocker');
+      expect(find.textContaining('No longer offered by OpenDash'), findsOneWidget);
+      expect(find.textContaining('safe to keep'), findsNothing);
+    });
+  });
+}

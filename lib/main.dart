@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import 'releases/notifications.dart';
 import 'releases/update_schedule.dart';
 import 'releases/update_worker.dart';
 import 'report/app_log.dart';
+import 'scooter/catalog.dart';
 import 'state/auto_send.dart';
 import 'state/prefs.dart';
 import 'state/providers.dart';
@@ -33,6 +35,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerLicenses();
   final prefs = Prefs(await SharedPreferences.getInstance());
+  // The app list OpenDash reads, so apps are named and checked as it has
+  // them. Fetching the newest never holds up launch.
+  await CompanionCatalog.load(prefs);
+  unawaited(CompanionCatalog.refresh(prefs, http.Client()));
   try {
     await initNotifications();
     await requestNotificationPermission();

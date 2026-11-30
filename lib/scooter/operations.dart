@@ -2,7 +2,9 @@ import 'dart:async';
 
 import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
+import '../state/prefs.dart';
 import 'apk_signer.dart';
+import 'catalog.dart';
 import 'ids.dart';
 import 'known_apps.dart';
 import 'parse.dart';
@@ -540,9 +542,11 @@ class ScooterNotReady implements Exception {
 
 /// [timeout] is for each line. A status line answers in a second or two, and
 /// the link's own timeout is minutes long (an install needs that): a line
-/// that takes longer is on a dead link, which is dropped at once.
+/// that takes longer is on a dead link, which is dropped at once. [prefs]
+/// keeps the app list's entries of the apps found ([CompanionCatalog.remember]).
 Future<ScooterStatus> readStatus(
   Adb adb, {
+  Prefs? prefs,
   Duration timeout = const Duration(seconds: 20),
 }) async {
   Future<ShellReply> sh(String cmd) => adb
@@ -585,19 +589,20 @@ Future<ScooterStatus> readStatus(
       final v = parseDumpsysVersion(
         (await sh('dumpsys package $pkg')).output,
       );
-      final known = kKnownApps[pkg];
+      final known = knownApps[pkg];
       others.add(
         OtherApp(
           pkg,
           v.versionName,
           isOpenDash: false,
-          signer: known == null
+          signer: known == null || known.signer.isEmpty
               ? null
               : checkSigner(known, await installedSigners(sh, pkg)),
         ),
       );
     }
   }
+  if (prefs != null) await CompanionCatalog.remember(prefs, pkgs);
   OpenDashAccepts? accepts;
   int? staged;
   if (od.versionCode != null) {
