@@ -3,17 +3,19 @@
 # app reads to tell whether a release is newer than itself. It does not
 # publish anything.
 #
-# Usage: COMPANION_CERT_SHA256=<sha256 of the release certificate> scripts/release.sh <version>
+# Usage: RELEASE_CERT_SHA256=<sha256 of the release certificate> scripts/release.sh <version>
 #
 # The certificate's SHA-256 is built into the app: it only installs an update
 # of itself signed by that key. So the variable is required, and the build is
-# refused when the APK is signed by anything else.
+# refused when the APK is signed by anything else. (The same fingerprint is
+# baked into the app under the COMPANION_CERT_SHA256 dart-define below; this
+# RELEASE_CERT_SHA256 is the operator/CI name, matching OpenDash.)
 #
 # It refuses to build when:
 #   - <version> is not the version in pubspec.yaml;
 #   - android/key.properties is missing (the build would be debug-signed);
 #   - the working tree has uncommitted changes;
-#   - the APK is not signed by COMPANION_CERT_SHA256.
+#   - the APK is not signed by RELEASE_CERT_SHA256.
 #
 # Output, in dist/:
 #   opendash-companion-<version>.apk
@@ -21,9 +23,9 @@
 set -euo pipefail
 
 VERSION="${1:-}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "Usage: COMPANION_CERT_SHA256=<sha256> scripts/release.sh <version>   (e.g. 0.1.0)"; exit 1; }
-PIN="$(printf '%s' "${COMPANION_CERT_SHA256:-}" | tr -d ':' | tr 'A-F' 'a-f')"
-[[ "$PIN" =~ ^[0-9a-f]{64}$ ]] || { echo "Refusing: COMPANION_CERT_SHA256 must be the release certificate's SHA-256 (64 hex digits)."; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "Usage: RELEASE_CERT_SHA256=<sha256> scripts/release.sh <version>   (e.g. 0.1.0)"; exit 1; }
+PIN="$(printf '%s' "${RELEASE_CERT_SHA256:-}" | tr -d ':' | tr 'A-F' 'a-f')"
+[[ "$PIN" =~ ^[0-9a-f]{64}$ ]] || { echo "Refusing: RELEASE_CERT_SHA256 must be the release certificate's SHA-256 (64 hex digits)."; exit 1; }
 
 cd "$(dirname "$0")/.."
 
@@ -83,7 +85,7 @@ if printf '%s\n' "$CERTS" | grep -q 'CN=Android Debug'; then
   exit 1
 fi
 if [[ "$CERT" != "$PIN" ]]; then
-  echo "Refusing: the APK is signed by $CERT, not by COMPANION_CERT_SHA256 ($PIN)."
+  echo "Refusing: the APK is signed by $CERT, not by RELEASE_CERT_SHA256 ($PIN)."
   echo "An app built this way could never update itself."
   rm -f "dist/$APK"
   exit 1
