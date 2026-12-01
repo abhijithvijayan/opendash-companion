@@ -207,7 +207,23 @@ StepAction _soft(Adb adb, String cmd, String warning) => (step, changed) async {
   }
 };
 
-/// Wake the display, force-stop, then relaunch. Via the HOME intent Android hands the app a fresh Surface,
+/// The display's state from `dumpsys power`: Awake, Asleep or Dozing, or null
+/// when the line is missing.
+String? parseWakefulness(String dumpsys) =>
+    RegExp(r'mWakefulness=(\w+)').firstMatch(dumpsys)?.group(1);
+
+/// The head unit stays awake while powered, so a screen woken here stays lit
+/// until Ola's own sleep path turns it off (14 min after an install on a
+/// locked scooter). Only an awake screen is woken (to clear the screensaver
+/// or the Kanzi halt), or one whose state could not be read.
+Future<void> _wakeIfAwake(Adb adb) async {
+  final r = await adb.shell('dumpsys power | grep mWakefulness=');
+  final state = r.exitCode == 0 ? parseWakefulness(r.output) : null;
+  if (state == 'Asleep' || state == 'Dozing') return;
+  await adb.shell('input keyevent KEYCODE_WAKEUP');
+}
+
+/// Wake an awake display (`_wakeIfAwake`), force-stop, then relaunch. Via the HOME intent Android hands the app a fresh Surface,
 /// which clears the Kanzi white-screen halt; otherwise start the activity directly.
 /// [stop] false: the app was stopped already, and Android may have started
 /// it again as the home app since; that run is brought forward, not killed.
@@ -218,7 +234,7 @@ StepAction _launch(
   required bool viaHome,
   bool stop = true,
 }) => (step, changed) async {
-  await adb.shell('input keyevent KEYCODE_WAKEUP');
+  await _wakeIfAwake(adb);
   if (stop) await adb.shell('am force-stop $package');
   final r = await adb.shell(
     viaHome
@@ -327,6 +343,28 @@ StepAction _install(
   }
 };
 
+const kScreensaverAlreadyOff = 'It was already off.';
+
+/// Read before writing: on the stock software a write to this setting makes
+/// the power service rewrite a display brightness file while holding its
+/// lock, and one such write was followed by a system restart mid-install.
+StepAction _screensaverOff(Adb adb) {
+  final put = _soft(
+    adb,
+    'settings put secure screensaver_enabled 0',
+    "Couldn't turn off the screensaver.",
+  );
+  return (step, changed) async {
+    final r = await adb.shell('settings get secure screensaver_enabled');
+    if (r.exitCode == 0 && r.output.trim() == '0') {
+      step.detail = kScreensaverAlreadyOff;
+      changed();
+      return;
+    }
+    await put(step, changed);
+  };
+}
+
 (OpStep, StepAction) _homeStep(Adb adb) => (
   OpStep('home', 'Make OpenDash the home screen'),
   _soft(
@@ -410,11 +448,7 @@ List<(OpStep, StepAction)> installSteps(
   // density) only blew up every other app and Android's own screens.
   (
     OpStep('screensaver', 'Turn off the screensaver'),
-    _soft(
-      adb,
-      'settings put secure screensaver_enabled 0',
-      "Couldn't turn off the screensaver.",
-    ),
+    _screensaverOff(adb),
   ),
   (
     OpStep('stop', 'Stop OpenDash'),

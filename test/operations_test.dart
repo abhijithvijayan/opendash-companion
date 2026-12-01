@@ -26,10 +26,12 @@ void main() {
     final adb = FakeAdb(answers: {'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'});
     final steps = await finish(installOps(adb, '/c/o.apk', makeHome: true));
     expect(adb.log, [
+      'settings get secure screensaver_enabled',
       'settings put secure screensaver_enabled 0',
       'am force-stop in.abhijithvijayan.opendash',
       'install /c/o.apk -r -g',
       'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop in.abhijithvijayan.opendash',
       'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
@@ -63,15 +65,69 @@ void main() {
     final adb = FakeAdb(answers: {'am start': 'Status: ok'});
     await finish(Operation('t', [launchStep(adb, viaHome: false, stop: false)]));
     expect(adb.log, [
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am start -W -n in.abhijithvijayan.opendash/.MainActivity',
     ]);
   });
 
+  for (final state in ['Asleep', 'Dozing']) {
+    test('a screen that is $state is not woken: OpenDash starts without lighting it', () async {
+      final adb = FakeAdb(answers: {'dumpsys power': '  mWakefulness=$state\n', 'am start': 'Status: ok'});
+      final steps = await finish(launchOps(adb, viaHome: true));
+      expect(adb.log, [
+        'dumpsys power | grep mWakefulness=',
+        'am force-stop in.abhijithvijayan.opendash',
+        'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+      ]);
+      expect(steps.single.state, StepState.done);
+    });
+  }
+
+  test('an awake screen is woken, to clear the screensaver or a halted dashboard', () async {
+    final adb = FakeAdb(answers: {'dumpsys power': '  mWakefulness=Awake\n', 'am start': 'Status: ok'});
+    await finish(launchOps(adb, viaHome: true));
+    expect(adb.log, contains('input keyevent KEYCODE_WAKEUP'));
+  });
+
+  test('a screen state that cannot be read is woken, as before', () async {
+    final adb = FakeAdb(
+      answers: {'dumpsys power': '  mWakefulness=Asleep\n', 'am start': 'Status: ok'},
+      onShell: (c) => c.startsWith('dumpsys power') ? ShellReply(output: 'grep: not found', exitCode: 1) : null,
+    );
+    await finish(launchOps(adb, viaHome: true));
+    expect(adb.log, contains('input keyevent KEYCODE_WAKEUP'));
+  });
+
+  test('parseWakefulness reads the state, and nothing from mWakefulnessChanging', () {
+    expect(parseWakefulness('  mWakefulness=Dozing\n  mWakefulnessChanging=false'), 'Dozing');
+    expect(parseWakefulness('mWakefulnessChanging=false'), isNull);
+    expect(parseWakefulness(''), isNull);
+  });
+
+  test('a screensaver already off is not written, and the step says so', () async {
+    final adb = FakeAdb(answers: {'settings get secure screensaver_enabled': '0\n', 'am start': 'Status: ok'});
+    final steps = await finish(installOps(adb, '/c/o.apk', makeHome: false));
+    expect(adb.log, isNot(contains('settings put secure screensaver_enabled 0')));
+    final step = steps.firstWhere((s) => s.id == 'screensaver');
+    expect(step.state, StepState.done);
+    expect(step.detail, kScreensaverAlreadyOff);
+  });
+
+  for (final value in ['1', 'null']) {
+    test('a screensaver setting of $value is turned off', () async {
+      final adb = FakeAdb(answers: {'settings get secure screensaver_enabled': '$value\n', 'am start': 'Status: ok'});
+      final steps = await finish(installOps(adb, '/c/o.apk', makeHome: false));
+      expect(adb.log, containsAllInOrder(['settings get secure screensaver_enabled', 'settings put secure screensaver_enabled 0']));
+      expect(steps.firstWhere((s) => s.id == 'screensaver').detail, isNull);
+    });
+  }
+
   test('launch error output fails the step', () async {
     final adb = FakeAdb(answers: {'am start': 'Error: Activity class does not exist.'});
     final steps = await finish(launchOps(adb, viaHome: false));
     expect(adb.log, [
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop in.abhijithvijayan.opendash',
       'am start -S -W -n in.abhijithvijayan.opendash/.MainActivity',
@@ -172,6 +228,7 @@ void main() {
     final adb = FakeAdb(answers: {'am start': 'Starting: Intent { act=android.intent.action.MAIN }'});
     final steps = await finish(launchStockOps(adb, viaHome: true));
     expect(adb.log, [
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop com.olaelectric.hmiclient',
       'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
@@ -183,6 +240,7 @@ void main() {
     final adb = FakeAdb(answers: {'am start': 'Status: ok'});
     final steps = await finish(launchStockOps(adb, viaHome: false));
     expect(adb.log, [
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop com.olaelectric.hmiclient',
       'am start -S -W -n com.olaelectric.hmiclient/.MainActivity',
@@ -194,6 +252,7 @@ void main() {
     final adb = FakeAdb(answers: {'am start': 'Starting: Intent { act=android.intent.action.MAIN }'});
     final steps = await finish(launchOps(adb, viaHome: true));
     expect(adb.log, [
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop in.abhijithvijayan.opendash',
       'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
@@ -506,6 +565,7 @@ void main() {
     final steps = await finish(makeHomeOps(adb));
     expect(adb.log, [
       'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
+      'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
       'am force-stop in.abhijithvijayan.opendash',
       'am start -a android.intent.action.MAIN -c android.intent.category.HOME',

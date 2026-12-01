@@ -15,33 +15,61 @@ import 'report_actions.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
 
-/// "Beta updates": which OpenDash releases this app installs and offers,
+/// "Release channel": which OpenDash releases this app installs and offers,
 /// and its own. Shown as the scooter's channel until the rider sets it here.
 class BetaUpdatesTile extends ConsumerWidget {
   const BetaUpdatesTile({super.key, required this.status, required this.handsOver});
   final ScooterStatus status;
 
   /// The next install or update can tell OpenDash the channel. When not, the
-  /// switch still picks what this app offers, and promises nothing else.
+  /// choice still picks what this app offers, and promises nothing else.
   final bool handsOver;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
     final picked = ref.watch(betaPickProvider);
     final on = channelShown(status, picked);
     final send = status.openDashInstalled && handsOver ? channelToSend(status, picked) : null;
+    // An OpenDash that answers this app but names no channel is on stable.
+    final now = status.openDashInstalled && status.accepts != null ? status.accepts!.beta ?? false : null;
+    final muted = t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     return Card(
-      child: SwitchListTile(
-        key: const ValueKey('beta-updates'),
-        value: on,
-        onChanged: (v) => ref.read(betaPickProvider.notifier).set(v),
-        title: const Text('Beta updates'),
-        subtitle: Text([
-          on
-              ? 'Get test builds early. They may have bugs.'
-              : 'Only stable releases. A scooter on a beta stays on it until a newer stable comes out.',
-          if (send != null) 'The scooter switches to ${send ? 'beta updates' : 'stable releases'} with the next install or update.',
-        ].join(' ')),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Release channel', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          if (now != null) ...[
+            const SizedBox(height: 2),
+            Text('This scooter is on ${now ? 'Beta' : 'Stable'}.', style: muted),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              key: const ValueKey('beta-updates'),
+              segments: const [
+                ButtonSegment(value: false, label: Text('Stable')),
+                ButtonSegment(value: true, label: Text('Beta')),
+              ],
+              selected: {on},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => ref.read(betaPickProvider.notifier).set(v.first),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            [
+              on
+                  ? 'Beta gets test builds early. They may have bugs.'
+                  : 'Stable gets tested releases only. A scooter on a beta stays on it until a newer stable comes out.',
+              'This also picks the updates for this app.',
+              if (send != null) 'The scooter switches to ${send ? 'Beta' : 'Stable'} with the next install or update.',
+            ].join(' '),
+            style: muted,
+          ),
+        ]),
       ),
     );
   }
@@ -301,16 +329,18 @@ class _Body extends ConsumerWidget {
             ),
           ],
           if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 10)],
-          // Beside "Make OpenDash the home screen": both choose what an
-          // install or update does.
           BetaUpdatesTile(status: status, handsOver: handsOver),
-          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
+            child: Text('When installing or updating',
+                style: t.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+          ),
           Card(
             child: SwitchListTile(
               value: ref.watch(makeHomeProvider),
               onChanged: (v) => ref.read(makeHomeProvider.notifier).set(v),
               title: const Text('Make OpenDash the home screen'),
-              subtitle: const Text('When installing or updating'),
+              subtitle: const Text('Opens instead of the stock dashboard.'),
             ),
           ),
           if (installed) ...[

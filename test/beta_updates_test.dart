@@ -78,7 +78,9 @@ Future<Prefs> _open(WidgetTester t, Adb adb, List<String> seen, {bool? pick, Moc
 
 final _switch = find.byKey(const ValueKey('beta-updates'));
 
-bool _on(WidgetTester t) => t.widget<SwitchListTile>(_switch).value;
+bool _on(WidgetTester t) => t.widget<SegmentedButton<bool>>(_switch).selected.single;
+
+Finder _segment(String label) => find.descendant(of: _switch, matching: find.text(label));
 
 void main() {
   testWidgets('off by default: the newest full release is offered; on, the newest of all, and it is remembered', (t) async {
@@ -87,14 +89,24 @@ void main() {
     expect(find.text('Update to 0.4.1'), findsOneWidget);
     await t.scrollUntilVisible(_switch, 200);
     expect(_on(t), isFalse);
-    expect(find.text('Beta updates'), findsOneWidget);
+    expect(find.text('Release channel'), findsOneWidget);
+    expect(find.text('This scooter is on Stable.'), findsOneWidget);
+    expect(find.textContaining('also picks the updates for this app'), findsOneWidget);
     expect(seen, isNot(contains(_list)));
-    await t.tap(_switch);
+    await t.tap(_segment('Beta'));
     await t.pumpAndSettle();
     expect(_on(t), isTrue);
     expect(p.betaUpdates, isTrue);
     expect(seen, contains(_list));
-    expect(find.textContaining('The scooter switches to beta updates'), findsOneWidget);
+    expect(find.text('This scooter is on Stable.'), findsOneWidget, reason: 'what the scooter is on, not the pick');
+    expect(find.textContaining('The scooter switches to Beta'), findsOneWidget);
+    await t.tap(_segment('Stable'));
+    await t.pumpAndSettle();
+    expect(_on(t), isFalse);
+    expect(p.betaUpdates, isFalse);
+    expect(find.textContaining('The scooter switches'), findsNothing);
+    await t.tap(_segment('Beta'));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.text('Update to 0.5.0-beta.1'), -200);
     expect(find.text('Update to 0.5.0-beta.1'), findsOneWidget);
   });
@@ -104,6 +116,7 @@ void main() {
     await _open(t, FakeAdb(answers: _scooter(beta: true)), seen);
     await t.scrollUntilVisible(_switch, 200);
     expect(_on(t), isTrue);
+    expect(find.text('This scooter is on Beta.'), findsOneWidget);
     expect(seen, contains(_list));
     expect(find.textContaining('The scooter switches'), findsNothing);
   });
@@ -113,7 +126,7 @@ void main() {
     await _open(t, FakeAdb(answers: _scooter(beta: false)), seen, pick: true);
     await t.scrollUntilVisible(_switch, 200);
     expect(_on(t), isTrue);
-    expect(find.textContaining('The scooter switches to beta updates'), findsOneWidget);
+    expect(find.textContaining('The scooter switches to Beta'), findsOneWidget);
   });
 
   testWidgets('a scooter on a beta ahead of the newest stable is offered no older build', (t) async {

@@ -219,7 +219,7 @@ void main() {
       final adb = FakeAdb(answers: _withOpenDash('classic', build: 40001, beta: false));
       await _open(t, adb, github: _github(version: '0.5.0', build: 40001));
       await t.scrollUntilVisible(find.byKey(const ValueKey('beta-updates')), 200);
-      await _tap(t, find.byKey(const ValueKey('beta-updates')));
+      await _tap(t, find.descendant(of: find.byKey(const ValueKey('beta-updates')), matching: find.text('Beta')));
       await t.scrollUntilVisible(tile('classic'), -200);
       await t.scrollUntilVisible(tile('nova'), 200);
       await _tap(t, tile('nova'));
@@ -235,7 +235,7 @@ void main() {
       final adb = FakeAdb(answers: {..._stock, 'am start': 'Status: ok'});
       await _open(t, adb, github: _githubApk());
       await t.scrollUntilVisible(find.byKey(const ValueKey('beta-updates')), 200);
-      await _tap(t, find.byKey(const ValueKey('beta-updates')));
+      await _tap(t, find.descendant(of: find.byKey(const ValueKey('beta-updates')), matching: find.text('Beta')));
       await t.scrollUntilVisible(tile('classic'), -200);
       await t.scrollUntilVisible(tile('nova'), 200);
       await _tap(t, tile('nova'));
