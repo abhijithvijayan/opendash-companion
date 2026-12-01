@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 1,
+  "issued": 2,
   "apps": [
     {
       "id": "android-auto",
@@ -167,6 +167,27 @@ const kBundledCatalogJson = r'''{
       "name": "Apex",
       "blurb": "Bold, segmented, orange; light by day",
       "minOpenDash": 40000
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse",
+      "blurb": "Rings of dots that light with the speed",
+      "channel": "beta",
+      "minOpenDash": 49953
+    },
+    {
+      "id": "ember",
+      "name": "Ember",
+      "blurb": "A capsule of light over a sunset road",
+      "channel": "beta",
+      "minOpenDash": 49953
+    },
+    {
+      "id": "cockpit",
+      "name": "Cockpit",
+      "blurb": "Twin chevrons around a big speed; light by day",
+      "channel": "beta",
+      "minOpenDash": 49953
     }
   ]
 }
