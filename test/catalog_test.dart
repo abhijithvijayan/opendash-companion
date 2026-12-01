@@ -54,7 +54,7 @@ void main() {
   Future<CatalogDoc?> refresh(http.Client client) => CompanionCatalog.refresh(prefs, client, publicKey: key);
 
   test('themes: the list in use, else the bundled copy', () async {
-    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'pulse', 'ember', 'cockpit']);
+    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'pulse', 'ember', 'cockpit', 'blades', 'ribbon', 'terrain']);
     await refresh(serve('channels'));
     expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'nova', 'dusk', 'mono'],
         reason: 'odd is on a channel no build knows');
@@ -62,7 +62,7 @@ void main() {
 
   test('a list without themes keeps the bundled ones', () async {
     expect((await refresh(serve('changed')))?.themes, isEmpty);
-    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'pulse', 'ember', 'cockpit']);
+    expect([for (final e in CompanionCatalog.themes) e['id']], ['classic', 'apex', 'pulse', 'ember', 'cockpit', 'blades', 'ribbon', 'terrain']);
   });
 
   test('a held version, as OpenDash decides it', () {

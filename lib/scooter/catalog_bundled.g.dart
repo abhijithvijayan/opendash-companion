@@ -188,6 +188,27 @@ const kBundledCatalogJson = r'''{
       "blurb": "Twin chevrons around a big speed; light by day",
       "channel": "beta",
       "minOpenDash": 49953
+    },
+    {
+      "id": "blades",
+      "name": "Blades",
+      "blurb": "Glass blades that light from the dial out",
+      "channel": "beta",
+      "minOpenDash": 49953
+    },
+    {
+      "id": "ribbon",
+      "name": "Ribbon",
+      "blurb": "Strands of light arching over the dash",
+      "channel": "beta",
+      "minOpenDash": 49953
+    },
+    {
+      "id": "terrain",
+      "name": "Terrain",
+      "blurb": "Ridgelines that roll toward you as you ride",
+      "channel": "beta",
+      "minOpenDash": 49953
     }
   ]
 }
