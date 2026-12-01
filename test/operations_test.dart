@@ -28,8 +28,10 @@ void main() {
     expect(adb.log, [
       'settings get secure screensaver_enabled',
       'settings put secure screensaver_enabled 0',
+      'am broadcast -a in.abhijithvijayan.opendash.helper.UPDATING -n in.abhijithvijayan.opendash.helper/.UpdateReceiver --es phase start --el expect_ms 180000',
       'am force-stop in.abhijithvijayan.opendash',
       'install /c/o.apk -r -g',
+      'am broadcast -a in.abhijithvijayan.opendash.helper.UPDATING -n in.abhijithvijayan.opendash.helper/.UpdateReceiver --es phase done',
       'cmd package set-home-activity in.abhijithvijayan.opendash/.MainActivity',
       'dumpsys power | grep mWakefulness=',
       'input keyevent KEYCODE_WAKEUP',
@@ -279,6 +281,8 @@ void main() {
     expect(adb.log, [
       'cmd package set-home-activity com.olaelectric.hmiclient/.MainActivity',
       'am start -W -n com.olaelectric.hmiclient/.MainActivity',
+      'settings get secure enabled_accessibility_services',
+      'pm path in.abhijithvijayan.opendash.helper',
       'pm uninstall in.abhijithvijayan.opendash',
     ]);
     expect(adb.log.any((l) => l.contains('density')), isFalse);
@@ -334,6 +338,10 @@ void main() {
     final adb = FakeAdb();
     expect(() => uninstallOtherOps(adb, 'com.olaelectric.hmiclient'), throwsArgumentError);
     expect(() => uninstallOtherOps(adb, 'com.olaelectric.ota'), throwsArgumentError);
+  });
+
+  test('OpenDash Helper is never offered for removal on its own: it goes with OpenDash', () {
+    expect(() => uninstallOtherOps(FakeAdb(), 'in.abhijithvijayan.opendash.helper'), throwsArgumentError);
   });
 
   test('readStatus', () async {

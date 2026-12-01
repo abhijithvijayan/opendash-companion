@@ -76,7 +76,7 @@ void main() {
         theme: themeHandoffStep(adb, 'apex', inboxThere: true, poll: Duration.zero),
         channel: channelHandoffStep(adb, true, inboxThere: true, poll: Duration.zero),
       ).run().last;
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'channel', 'theme', 'launch']);
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'channel', 'theme', 'launch']);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
       expect(_sent(adb), {'v': 1, 'beta': true, 'from': 'companion'});
       expect(adb.log, containsAllInOrder(['mv $_pending.part $_pending', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME']));
@@ -94,7 +94,7 @@ void main() {
         makeHome: false,
         channel: channelHandoffStep(adb, true, inboxThere: false, poll: Duration.zero),
       ).run().last;
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'launch', 'channel']);
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'launch', 'channel']);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
       expect(_sent(adb)['beta'], isTrue);
     });

@@ -163,7 +163,7 @@ void main() {
     test('with OpenDash there, it is left before the start, so OpenDash reads it as it starts', () async {
       final adb = FakeAdb(answers: {'am start': 'Status: ok'});
       final steps = await install(adb, _status(theme: 'classic'), 'apex');
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'theme', 'launch']);
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'theme', 'launch']);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
       expect(_sent(adb), {'v': 1, 'theme': 'apex', 'from': 'companion'});
       expect(
@@ -184,7 +184,7 @@ void main() {
         onShell: (cmd) => cmd == '[ -f $_accepts ]' ? ShellReply(output: '', exitCode: ++looks < 3 ? 1 : 0) : null,
       );
       final steps = await install(adb, _status(installed: false), 'classic');
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'launch', 'theme']);
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'launch', 'theme']);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
       expect(looks, 3);
       expect(_sent(adb)['theme'], 'classic');
@@ -247,7 +247,7 @@ void main() {
     test('without a theme to hand over the install is as it was', () async {
       final adb = FakeAdb(answers: {'am start': 'Status: ok'});
       final steps = await installOps(adb, '/c/o.apk', makeHome: true).run().last;
-      expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'launch']);
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'launch']);
     });
   });
 

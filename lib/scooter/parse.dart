@@ -38,7 +38,8 @@ List<String> parseThirdPartyPackages(String out) => [
       if (line.trim().substring(8) case final pkg
           when pkg.isNotEmpty &&
               !isStockPackage(pkg) &&
-              pkg != kCompanionPackage)
+              pkg != kCompanionPackage &&
+              pkg != kHelperPackage)
         pkg,
 ];
 
