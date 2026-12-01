@@ -35,7 +35,7 @@ void main() {
       channel: channelHandoffStep(adb, true, inboxThere: true, poll: Duration.zero),
       terms: termsHandoffStep(adb, inboxThere: true, poll: Duration.zero),
     ).run().last;
-    expect([for (final s in steps) s.id], ['screensaver', 'stop', 'install', 'home', 'terms', 'channel', 'launch']);
+    expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'terms', 'channel', 'launch']);
     expect(steps.every((s) => s.state == StepState.done), isTrue);
     expect(jsonDecode(utf8.decode(adb.pushedBytes['$_pending.part']!)), {'v': 1, 'terms': kTermsVersion, 'from': 'companion'});
   });

@@ -283,7 +283,7 @@ Future<void> makeOpenDashHome(BuildContext context, WidgetRef ref) async {
   _run(context, ref, makeHomeOps(ref.read(adbProvider)));
 }
 
-/// Brings the stock Ola dashboard back — the recovery for a white screen after a
+/// Brings the stock dashboard back — the recovery for a white screen after a
 /// restart with no OpenDash. [viaHome] is true when the stock dash is the home app.
 Future<void> launchStockDash(
   BuildContext context,
@@ -330,7 +330,7 @@ Future<void> uninstallOpenDash(BuildContext context, WidgetRef ref) async {
     context,
     title: 'Uninstall OpenDash?',
     body:
-        '$kParkedWarning\n\nThe stock dashboard becomes the home screen again.\n\n$_uninstallNote',
+        '$kParkedWarning\n\nOpenDash Helper is removed with it, and the stock dashboard becomes the home screen again.\n\n$_uninstallNote',
     confirm: 'Uninstall',
     danger: true,
   );

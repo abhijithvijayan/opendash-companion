@@ -43,7 +43,7 @@ Packages:
     ));
   });
 
-  test('other apps filter: drops stock, com.olaelectric.* and this app, keeps OpenDash and the rest', () {
+  test('other apps filter: drops stock, com.olaelectric.*, this app and OpenDash Helper, keeps OpenDash and the rest', () {
     const out = '''
 package:com.olaelectric.hmiclient
 package:com.olaelectric.ota
@@ -51,6 +51,7 @@ package:in.abhijithvijayan.opendash
 package:com.example.somemod
 package:com.hxmst.otablocker
 package:in.abhijithvijayan.opendash.companion
+package:in.abhijithvijayan.opendash.helper
 package:com.android.hmiserverapp
 package:com.ola.mfgapp
 package:com.ola.olalogger.receiver

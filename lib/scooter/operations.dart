@@ -5,6 +5,7 @@ import '../adb/adb_api.g.dart';
 import '../state/prefs.dart';
 import 'apk_signer.dart';
 import 'catalog.dart';
+import 'helper.dart';
 import 'ids.dart';
 import 'known_apps.dart';
 import 'parse.dart';
@@ -343,6 +344,34 @@ StepAction _install(
   }
 };
 
+/// The helper is told first, so OpenDash going away reads as an update, not
+/// a crash. A stop that fails ends the update it was told of.
+StepAction _stopForUpdate(Adb adb) {
+  final stop = shellStep(adb, 'am force-stop $kOpenDashPackage');
+  return (step, changed) async {
+    await tellHelper(adb, 'start', expectMs: kHelperExpectMs);
+    try {
+      await stop(step, changed);
+    } catch (_) {
+      await tellHelper(adb, 'failed');
+      rethrow;
+    }
+  };
+}
+
+/// Tells the helper how the install ended: once it is done the helper opens
+/// OpenDash itself if nothing else has; a failed one offers the dashboard
+/// that was there, or the stock one.
+StepAction _toldHelper(Adb adb, StepAction install) => (step, changed) async {
+  try {
+    await install(step, changed);
+  } catch (_) {
+    await tellHelper(adb, 'failed');
+    rethrow;
+  }
+  await tellHelper(adb, 'done');
+};
+
 const kScreensaverAlreadyOff = 'It was already off.';
 
 /// Read before writing: on the stock software a write to this setting makes
@@ -453,13 +482,11 @@ List<(OpStep, StepAction)> installSteps(
     OpStep('screensaver', 'Turn off the screensaver'),
     _screensaverOff(adb),
   ),
-  (
-    OpStep('stop', 'Stop OpenDash'),
-    shellStep(adb, 'am force-stop $kOpenDashPackage'),
-  ),
+  helperInstallStep(adb, apkPath),
+  (OpStep('stop', 'Stop OpenDash'), _stopForUpdate(adb)),
   (
     OpStep('install', 'Install OpenDash'),
-    _install(adb, apkPath, comeBack: comeBack, build: build, settle: settle),
+    _toldHelper(adb, _install(adb, apkPath, comeBack: comeBack, build: build, settle: settle)),
   ),
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
@@ -492,7 +519,7 @@ List<(OpStep, StepAction)> installSteps(
 Operation launchOps(Adb adb, {required bool viaHome}) =>
     Operation('Starting OpenDash', [launchStep(adb, viaHome: viaHome)]);
 
-/// Brings the stock Ola dashboard back — the recovery for a white screen after
+/// Brings the stock dashboard back — the recovery for a white screen after
 /// a restart with no OpenDash installed. Same wake → force-stop → HOME-intent
 /// sequence; [viaHome] is true when the stock dash is the home app (it is
 /// whenever OpenDash isn't the home screen).
@@ -545,6 +572,7 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
           "Couldn't start the stock dashboard; it starts on the next boot.",
         ),
       ),
+      helperRemoveStep(adb),
       (
         OpStep('uninstall', 'Uninstall OpenDash'),
         _pmUninstall(adb, kOpenDashPackage),
@@ -559,6 +587,9 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
 Operation uninstallOtherOps(Adb adb, String pkg) {
   if (isStockPackage(pkg)) {
     throw ArgumentError.value(pkg, 'pkg', 'stock packages are never removed');
+  }
+  if (pkg == kHelperPackage) {
+    throw ArgumentError.value(pkg, 'pkg', 'the helper goes with OpenDash');
   }
   final name = appLabel(pkg);
   return Operation('Removing $name', [

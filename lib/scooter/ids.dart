@@ -34,6 +34,14 @@ const kOpenDashPackage = 'in.abhijithvijayan.opendash';
 const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
 const kStockPackage = 'com.olaelectric.hmiclient';
 const kStockActivity = 'com.olaelectric.hmiclient/.MainActivity';
+
+/// OpenDash Helper, part of OpenDash: its own small app (bundled in OpenDash's
+/// APK) that keeps a way back over other apps and stands in while OpenDash is
+/// gone. Never force-stopped: that switches its accessibility service off.
+const kHelperPackage = 'in.abhijithvijayan.opendash.helper';
+const kHelperService = '$kHelperPackage/$kHelperPackage.HelperService';
+const kHelperReceiver = '$kHelperPackage/.UpdateReceiver';
+const kHelperUpdating = '$kHelperPackage.UPDATING';
 const kCompanionPackage = 'in.abhijithvijayan.opendash.companion';
 const kAdbPort = 5555;
 
