@@ -12,6 +12,7 @@ import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
+import '../scooter/terms_handoff.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
@@ -55,6 +56,15 @@ HandoffStep? _channelStep(WidgetRef ref, int? build) {
   return channelHandoffStep(ref.read(adbProvider), beta, inboxThere: status.accepts != null);
 }
 
+/// The rider's acceptance of the terms, for an OpenDash [build] that takes
+/// handoffs. Sent with every install: a newer text accepted here is passed
+/// on with the next one.
+HandoffStep? _termsStep(WidgetRef ref, int? build) {
+  final status = ref.read(connectionProvider).status;
+  if (status == null || !takesHandoffs(build)) return null;
+  return termsHandoffStep(ref.read(adbProvider), inboxThere: status.accepts != null);
+}
+
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
   Navigator.of(context)
@@ -90,6 +100,7 @@ Future<void> installFromGitHub(
       theme: _themeStep(ref, r.build),
       themeSent: _themeSent(ref, r.build),
       channel: _channelStep(ref, r.build),
+      terms: _termsStep(ref, r.build),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
     ),
   );
@@ -211,6 +222,7 @@ Future<bool> _installPicked(
       afterwards: usage?.report,
       theme: _themeStep(ref, info?.versionCode),
       channel: _channelStep(ref, info?.versionCode),
+      terms: _termsStep(ref, info?.versionCode),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
     ),

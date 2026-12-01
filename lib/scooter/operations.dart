@@ -411,6 +411,7 @@ Operation installOps(
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
   HandoffStep? channel,
+  HandoffStep? terms,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -422,6 +423,7 @@ Operation installOps(
     beforeLaunch: beforeLaunch,
     theme: theme,
     channel: channel,
+    terms: terms,
     comeBack: comeBack,
     build: build,
     settle: settle,
@@ -437,6 +439,7 @@ List<(OpStep, StepAction)> installSteps(
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
   HandoffStep? channel,
+  HandoffStep? terms,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -462,9 +465,11 @@ List<(OpStep, StepAction)> installSteps(
   ?beforeLaunch,
   // The channel first: OpenDash judges a beta theme by the channel it is on
   // when it reads the theme.
+  if (terms != null && terms.beforeLaunch) terms.step,
   if (channel != null && channel.beforeLaunch) channel.step,
   if (theme != null && theme.beforeLaunch) theme.step,
   launchStep(adb, viaHome: makeHome),
+  if (terms != null && !terms.beforeLaunch) terms.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
   if (theme != null && !theme.beforeLaunch) theme.step,
 ];

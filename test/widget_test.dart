@@ -117,6 +117,30 @@ void main() {
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
 
+  testWidgets('an update with a changed notice asks again, and says it changed', (t) async {
+    await pumpApp(t, prefs: {'ack_version': kAckVersion - 1});
+    expect(find.text('Before you start'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ack-changed')), findsOneWidget);
+    expect(find.text('Connect to your scooter'), findsNothing);
+  });
+
+  testWidgets('first launch does not say the notice changed; it names liability', (t) async {
+    await pumpApp(t);
+    expect(find.byKey(const ValueKey('ack-changed')), findsNothing);
+    expect(find.textContaining('not liable'), findsOneWidget);
+  });
+
+  testWidgets('the terms are shown in full and cannot be accepted before the end', (t) async {
+    await pumpApp(t);
+    // The box comes into view a little before the end of the list.
+    await t.scrollUntilVisible(find.text('Read to the end to accept.'), 40);
+    expect(t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged, isNull);
+    await t.drag(find.byKey(const ValueKey('ack-list')), const Offset(0, -2000));
+    await t.pumpAndSettle();
+    expect(t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged, isNotNull);
+    expect(find.text('Read to the end to accept.'), findsNothing);
+  });
+
   testWidgets('an accepted acknowledgement goes straight to Connect', (t) async {
     await pumpApp(t, prefs: {'ack_version': kAckVersion});
     expect(find.text('Connect to your scooter'), findsOneWidget);
