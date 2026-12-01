@@ -2,7 +2,7 @@
 // scooter at 192.168.1.42, in a 1080x2340 phone, light theme. Lives outside
 // test/, so `flutter test` does not run it. Run:
 //   flutter test tool/screenshots/render_test.dart \
-//     --dart-define=COMPANION_VERSION=0.2.0 --dart-define=COMPANION_BUILD=7
+//     --dart-define=COMPANION_VERSION=0.3.0-beta.1 --dart-define=COMPANION_BUILD=8
 // PNGs land in build/screenshots at full size; scale them to 554x1200 for
 // screenshots/ (magick build/screenshots/x.png -resize 554x1200 screenshots/x.png).
 // SHOT_OPENDASH (an environment variable) is the OpenDash version shown,
@@ -112,7 +112,7 @@ void main() {
 
     final tmp = Directory.systemTemp.createTempSync('shots');
     // ignore: invalid_use_of_visible_for_testing_member
-    SharedPreferences.setMockInitialValues({'ack_version': kAckVersion, 'make_home': true});
+    SharedPreferences.setMockInitialValues({'make_home': true});
     final prefs = Prefs(await SharedPreferences.getInstance());
     final adb = _Scooter();
     final log = AppLog(File('${tmp.path}/companion.log'))..add('connected to 192.168.1.42');
@@ -152,6 +152,20 @@ void main() {
     }
 
     await settle();
+    expect(find.text('Before you start'), findsOneWidget);
+    await shot('before-you-start');
+    final ack = find.byType(Scrollable).first;
+    final accept = find.text('I understand');
+    await t.scrollUntilVisible(accept, 600, scrollable: ack);
+    await settle();
+    await t.tap(find.byType(Checkbox));
+    await settle();
+    await shot('terms-accept');
+    await t.tap(accept);
+    await settle();
+    expect(find.text('Connect'), findsOneWidget);
+    await shot('connect');
+
     await t.tap(find.byIcon(Icons.info_outline_rounded).first, warnIfMissed: false);
     await settle();
     if (find.text('About').evaluate().isNotEmpty) {
@@ -165,6 +179,11 @@ void main() {
     await settle();
     expect(find.text('Your scooter'), findsOneWidget);
     await shot('scooter');
+    await t.scrollUntilVisible(find.text('Release channel'), 300, scrollable: find.byType(Scrollable).first);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -120));
+    await shot('release-channel');
+    await t.drag(find.byType(Scrollable).first, const Offset(0, 4000));
+    await settle();
 
     // The dialog's own button would start a real download; this closes it
     // and runs the same steps, each taking a moment instead.
@@ -225,5 +244,18 @@ void main() {
     await settle();
     expect(find.text('Which logs?'), findsOneWidget);
     await shot('share-logs');
+    await t.pageBack();
+    await settle();
+
+    await t.tap(find.text('Clear logs from scooter'));
+    await settle();
+    expect(find.text('Clear logs from the scooter?'), findsOneWidget);
+    await shot('clear-logs');
+    await t.tap(find.text('Cancel'));
+    await settle();
+
+    // The fallback when the scooter's diagnostics service won't add the key.
+    nav.push(MaterialPageRoute<void>(builder: (_) => const ManualKeyScreen(host: '192.168.1.42')));
+    await shot('set-up-access');
   });
 }
