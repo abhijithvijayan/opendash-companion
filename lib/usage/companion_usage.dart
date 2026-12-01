@@ -35,6 +35,10 @@ const usagePayloadKeys = [
   'ram_gb',
   'fw',
   'patch',
+  'emmc_chip',
+  'emmc_year',
+  'emmc_life',
+  'emmc_eol',
 ];
 
 /// The inner `ping` of a first report for [week], from OpenDash's [payload].
