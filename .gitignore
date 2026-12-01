@@ -46,8 +46,16 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
-/docs/
+
+# Kept on the maintainer's machine only: research notes, plans and specs,
+# agent instructions and their worktrees. None of it is needed to build,
+# test or install OpenDash Companion.
+/research/
+CLAUDE.md
+.claude/
 .superpowers/
+.worktrees/
+
 android/key.properties
 *.jks
 *.keystore

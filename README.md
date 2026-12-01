@@ -64,6 +64,7 @@
 - **Finds the scooter** on your Wi-Fi, on the scooter's hotspot, or on your phone's hotspot. You can also type its address.
 - **Installs or updates OpenDash** from its GitHub releases. Every download is checked against the release's checksum and OpenDash's release signing key before it goes anywhere near the scooter. It then makes OpenDash the home screen (optional) and starts it. It leaves the scooter's display density alone.
 - **Tells you about updates** each time you open it, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
+- **Picks the dashboard theme** OpenDash starts with, Classic or Apex, shown as it looks on the scooter. Only themes the OpenDash going on the scooter can draw are offered. See OpenDash's [Themes](https://github.com/abhijithvijayan/opendash#themes) for every theme and palette.
 - **Installs from a file** too, for builds you made yourself. It warns you when an APK isn't signed with the release key.
 - **Uninstalls OpenDash**, giving the home screen back to the stock dashboard.
 - **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, or is on a version OpenDash holds back (OpenDash on the scooter then offers the way back).
@@ -73,12 +74,14 @@
 
 ## Screenshots
 
+Drawn by the app's own code against a demo scooter (see [Making the Screenshots](#making-the-screenshots) to make them again).
+
 | | | |
 |:---:|:---:|:---:|
-| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does and the warranty notice" /><br />Before you start | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: sample screen showing where to find this phone's adb key" /><br />First time: this phone's adb key |
-| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.4.0 ready to install and its dashboard theme to pick" /><br />Your scooter and the apps on it | <img src="screenshots/done.png" width="240" alt="OpenDash 0.4.0 installation completed" /><br />Every install step, checked | <img src="screenshots/installed.png" width="240" alt="OpenDash 0.4.0 installed as the home screen" /><br />Installed, ready to update or remove |
-| <img src="screenshots/about-share-logs.png" width="240" alt="About screen with Share logs and report links" /><br />Help is available even before connecting | <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash, CAN bus logs and the scooter's crash records to share" /><br />Choose logs for a report |
-| <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings by default |  |  |
+| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does, the warranty notice, and the terms of use below" /><br />Before you start | <img src="screenshots/terms-accept.png" width="240" alt="The end of the terms of use, with the owner checkbox ticked and I understand" /><br />The terms, accepted once read | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter |
+| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.4.0 ready to install and its dashboard theme to pick" /><br />Your scooter, and its theme | <img src="screenshots/release-channel.png" width="240" alt="Release channel set to Stable, and Make OpenDash the home screen switched on" /><br />Stable or Beta | <img src="screenshots/done.png" width="240" alt="OpenDash 0.4.0 installation completed, every step checked" /><br />Every install step, checked |
+| <img src="screenshots/installed.png" width="240" alt="OpenDash 0.4.0 installed as the home screen, with Start, Restart, Reinstall and Install from a file" /><br />Installed, ready to update or remove | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: the scooter doesn't accept this phone yet, with this phone's adb key to copy" /><br />When access can't be set up for you | <img src="screenshots/about-share-logs.png" width="240" alt="About screen with privacy, update notifications, Share logs and report links" /><br />Help, even before connecting |
+| <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash, CAN bus logs and the scooter's crash records to share" /><br />Choose logs for a report | <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings |
 
 ## Before You Start
 
@@ -126,6 +129,16 @@ dart run pigeon --input pigeons/adb_api.dart
 ```
 
 A debug build can't update itself (it isn't signed with the release key) and can't be installed over a release build, or the reverse. Uninstall first when switching between them.
+
+### Making the Screenshots
+
+The screenshots in this README are drawn by the app against a fake scooter at `192.168.1.42`, in a 1080×2340 phone, with no phone or scooter needed. They show the OpenDash version in `SHOT_OPENDASH` (0.4.0 unless set), and need [OpenDash](https://github.com/abhijithvijayan/opendash) checked out next to this repository for its build number:
+
+```bash
+flutter test tool/screenshots/render_test.dart \
+  --dart-define=COMPANION_VERSION=<version> --dart-define=COMPANION_BUILD=<build>
+for f in build/screenshots/*.png; do magick "$f" -resize 554x1200 "screenshots/$(basename "$f")"; done
+```
 
 ## Releasing
 
