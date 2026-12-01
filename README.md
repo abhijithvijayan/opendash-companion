@@ -64,7 +64,7 @@
 - **Finds the scooter** on your Wi-Fi, on the scooter's hotspot, or on your phone's hotspot. You can also type its address.
 - **Installs or updates OpenDash** from its GitHub releases. Every download is checked against the release's checksum and OpenDash's release signing key before it goes anywhere near the scooter. It then makes OpenDash the home screen (optional) and starts it. It leaves the scooter's display density alone.
 - **Tells you about updates** each time you open it, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
-- **Picks the dashboard theme** OpenDash starts with, Classic or Apex, shown as it looks on the scooter. Only themes the OpenDash going on the scooter can draw are offered. See OpenDash's [Themes](https://github.com/abhijithvijayan/opendash#themes) for every theme and palette.
+- **Picks the dashboard theme** OpenDash starts with, from Classic, Apex and the themes riders made, each shown as it looks on the scooter. Only themes the OpenDash going on the scooter can draw are offered. See OpenDash's [Themes](https://github.com/abhijithvijayan/opendash#themes) for every theme and palette.
 - **Installs from a file** too, for builds you made yourself. It warns you when an APK isn't signed with the release key.
 - **Uninstalls OpenDash**, giving the home screen back to the stock dashboard.
 - **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, or is on a version OpenDash holds back (OpenDash on the scooter then offers the way back).
