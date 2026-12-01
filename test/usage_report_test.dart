@@ -26,6 +26,11 @@ void main() {
     expect(zeros, greaterThanOrEqualTo(8));
   });
 
+  test('the head unit\'s eMMC fields go with the rest', () {
+    final ping = jsonDecode(usagePing({'v': 2, 'emmc_chip': 'GX6BAB', 'emmc_year': '2023', 'emmc_life': '11', 'emmc_eol': '1'}, '2026-W49')) as Map;
+    expect([ping['emmc_chip'], ping['emmc_year'], ping['emmc_life'], ping['emmc_eol']], ['GX6BAB', '2023', '11', '1']);
+  });
+
   test('only what the server stores is forwarded', () {
     final ping = jsonDecode(
       usagePing({
