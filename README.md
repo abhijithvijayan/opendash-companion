@@ -63,10 +63,10 @@
 
 - **Finds the scooter** on your Wi-Fi, on the scooter's hotspot, or on your phone's hotspot. You can also type its address.
 - **Installs or updates OpenDash** from its GitHub releases. Every download is checked against the release's checksum and OpenDash's release signing key before it goes anywhere near the scooter. It then makes OpenDash the home screen (optional) and starts it. It leaves the scooter's display density alone.
-- **Tells you about updates** each time you open it, with the release notes. You can skip a version.
+- **Tells you about updates** each time you open it, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
 - **Installs from a file** too, for builds you made yourself. It warns you when an APK isn't signed with the release key.
 - **Uninstalls OpenDash**, giving the home screen back to the stock dashboard.
-- **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust.
+- **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, or is on a version OpenDash holds back (OpenDash on the scooter then offers the way back).
 - **Refuses anything that isn't an Ola head unit**, so it can't change the wrong device.
 - **Updates itself** from this repository's releases, through Android's own installer.
 - **Helps you report problems and manage logs**: **Share logs** lets you choose this app's log, OpenDash's log and CAN bus recordings for a zip to attach to a report. While connected, the zip also holds Android's own record of the scooter's system crashes and restarts from the last day, with network addresses, serial numbers and the VIN masked. **Clear logs from scooter** removes OpenDash and CAN bus log files; raw recordings stay unless you choose to delete them too.
@@ -83,6 +83,7 @@
 ## Before You Start
 
 - **The app sets up access for you, the first time.** If the scooter doesn't yet trust this phone, the app adds the phone's adb key over the scooter's own diagnostics service and sets the scooter to `mfg` mode, which opens its diagnostics ports (the documented mechanism). The keys already on the scooter stay, so your other adb tools keep working. No laptop and no copying keys by hand. It isn't guaranteed on every scooter: on some MoveOS 4 builds the diagnostics service doesn't allow it, and the app says so. Those scooters need OpenDash side-loaded manually instead; see [Before You Install](https://github.com/abhijithvijayan/opendash#before-you-install) in the OpenDash README.
+- **You accept the terms of use first.** The first screen carries OpenDash's terms in full; read them to the end and accept them. They are the same terms OpenDash shows, so after an install from this app OpenDash does not ask again. If the terms change in an update, both apps ask again.
 - **Install and uninstall only while the scooter is parked.** The dashboard restarts.
 - **This may affect your warranty.** See the [disclaimer](#disclaimer).
 
@@ -99,7 +100,9 @@ Every release is signed with the same key. You can check a download with `apksig
 
 The app checks for a new OpenDash and a new version of itself each time you open it. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
 
-Turn on **Beta updates** on the scooter screen to install test builds of OpenDash, and get those of this app, as soon as they are out. They may have bugs. You still get every stable release that is newer than your beta, and turning it off never puts an older build on the scooter: you stay on the beta until a newer stable release comes out. The choice goes to OpenDash with the next install or update, and OpenDash's own updates then follow it too (Settings, Updates, Beta updates on the scooter is the same switch). Until you change it here, the app follows the setting OpenDash already has.
+Pick the **Release channel** on the scooter screen: **Stable** for tested releases only, or **Beta** to install test builds of OpenDash, and get those of this app, as soon as they are out. Betas may have bugs. On Beta you still get every stable release that is newer than your beta, and going back to Stable never puts an older build on the scooter: you stay on the beta until a newer stable release comes out. The screen says which channel the scooter is on now. The choice goes to OpenDash with the next install or update, and OpenDash's own updates then follow it too (Settings, Updates, Beta updates on the scooter is the same switch). Until you change it here, the app follows the setting OpenDash already has.
+
+Updating from 0.2.0, the app shows its first screen again once, because the notice now carries the full terms of use.
 
 ## Privacy
 
