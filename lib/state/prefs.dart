@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Raised when the acknowledgement's text changes, so it is shown again.
-const kAckVersion = 1;
+const kAckVersion = 2;
 
 class Recent {
   const Recent(this.host, {this.mac, this.addresses = const [], this.build, this.seen = 0});
@@ -45,6 +45,9 @@ class Prefs {
   final SharedPreferences _p;
 
   bool get ackAccepted => (_p.getInt('ack_version') ?? 0) >= kAckVersion;
+
+  /// Accepted an older text: an update brought a changed notice.
+  bool get ackChanged => !ackAccepted && (_p.getInt('ack_version') ?? 0) > 0;
   Future<void> acceptAck() => _p.setInt('ack_version', kAckVersion);
 
   List<Recent> get recents {

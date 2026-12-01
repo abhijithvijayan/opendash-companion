@@ -2,11 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/providers.dart';
+import 'report_actions.dart';
+
+const kDisclaimerUrl = 'https://github.com/$kCompanionRepo#disclaimer';
 
 const _points = [
   (Icons.build_circle_outlined, 'This installs software on a scooter you own, over adb. It may affect your warranty.'),
   (Icons.local_parking_rounded, 'Install and uninstall only while the scooter is parked — the dashboard restarts.'),
   (Icons.info_outline_rounded, 'OpenDash and this app are not made by Ola.'),
+  (Icons.gpp_maybe_outlined,
+      'Both come as is, with no warranty, and you use them at your own risk. Their authors are not liable for any damage to your scooter, injury, loss or fine.'),
   (Icons.verified_user_outlined,
       "This app checks every OpenDash download against its release key. It can't vouch for other apps on your scooter; you can remove them here."),
 ];
@@ -47,6 +52,12 @@ class _AckScreenState extends ConsumerState<AckScreen> {
               const SizedBox(height: 6),
             ],
             Text('Before you start', style: t.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+            if (!widget.readOnly && ref.read(prefsProvider).ackChanged) ...[
+              const SizedBox(height: 8),
+              Text('This notice has changed since you last accepted it.',
+                  key: const ValueKey('ack-changed'),
+                  style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.primary, fontWeight: FontWeight.w600)),
+            ],
             const SizedBox(height: 24),
             for (final (icon, text) in _points)
               Padding(
@@ -62,6 +73,14 @@ class _AckScreenState extends ConsumerState<AckScreen> {
                   ),
                 ),
               ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => openUrl(context, ref, kDisclaimerUrl),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: const Text('Read the full disclaimer'),
+              ),
+            ),
             if (!widget.readOnly) ...[
               const SizedBox(height: 8),
               CheckboxListTile(
@@ -69,7 +88,7 @@ class _AckScreenState extends ConsumerState<AckScreen> {
                 onChanged: (v) => setState(() => _owner = v ?? false),
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: EdgeInsets.zero,
-                title: const Text('I own this scooter and accept the above.'),
+                title: const Text("I own this scooter, or have its owner's permission, and accept the above."),
               ),
               const SizedBox(height: 12),
               FilledButton(

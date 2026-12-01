@@ -117,6 +117,19 @@ void main() {
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
 
+  testWidgets('an update with a changed notice asks again, and says it changed', (t) async {
+    await pumpApp(t, prefs: {'ack_version': kAckVersion - 1});
+    expect(find.text('Before you start'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ack-changed')), findsOneWidget);
+    expect(find.text('Connect to your scooter'), findsNothing);
+  });
+
+  testWidgets('first launch does not say the notice changed; it names liability', (t) async {
+    await pumpApp(t);
+    expect(find.byKey(const ValueKey('ack-changed')), findsNothing);
+    expect(find.textContaining('not liable'), findsOneWidget);
+  });
+
   testWidgets('an accepted acknowledgement goes straight to Connect', (t) async {
     await pumpApp(t, prefs: {'ack_version': kAckVersion});
     expect(find.text('Connect to your scooter'), findsOneWidget);
