@@ -20,7 +20,7 @@
 #     branch push, and only for a commit that is on main;
 #   - every action is pinned to a commit, not a tag that can be moved;
 #   - the built APK's certificate must equal the fingerprint on record
-#     (the COMPANION_CERT_SHA256 variable), which is also built into the app.
+#     (the RELEASE_CERT_SHA256 variable), which is also built into the app.
 #
 # The tests (verify) and the signed build (build) run side by side; the
 # draft is made only once both have passed. The signed APK goes from build to
@@ -75,6 +75,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      cert: ${{ steps.cert.outputs.cert }}
     env:
       INPUT_VERSION: ${{ inputs.version }}
     steps:
@@ -126,7 +127,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          CERT: ${{ vars.COMPANION_CERT_SHA256 }}
+          CERT: ${{ vars.RELEASE_CERT_SHA256 || secrets.RELEASE_CERT_SHA256 }}
         run: |
           for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD CERT; do
             if [ -z "${!name}" ]; then
@@ -144,7 +145,9 @@ jobs:
 
       - name: Build and sign
         env:
-          COMPANION_CERT_SHA256: ${{ vars.COMPANION_CERT_SHA256 }}
+          # The operator/CI name for the release cert, as in OpenDash. release.sh
+          # bakes it into the app under the COMPANION_CERT_SHA256 dart-define.
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 || secrets.RELEASE_CERT_SHA256 }}
           # Where this app updates itself from: the repository it is released from.
           COMPANION_REPO: ${{ github.repository }}
           # The OpenDash it installs and that OpenDash's release key, set
@@ -153,6 +156,20 @@ jobs:
           OPENDASH_CERT_SHA256: ${{ vars.OPENDASH_CERT_SHA256 }}
           USAGE_PING_URL: ${{ vars.USAGE_PING_URL || secrets.USAGE_PING_URL }}
         run: scripts/release.sh "$VERSION"
+
+      # The fingerprint the release notes advertise is read back from the
+      # APK that was just signed, not from a variable, so the notes can
+      # never be blank or disagree with what shipped. release.sh has already
+      # refused the build unless this equals RELEASE_CERT_SHA256.
+      - name: Certificate fingerprint for the notes
+        id: cert
+        run: |
+          APKSIGNER="$(ls "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
+          [ -n "$APKSIGNER" ] || { echo "apksigner was not found, so the certificate could not be read."; exit 1; }
+          DIGEST="$("$APKSIGNER" verify --print-certs "dist/opendash-companion-$VERSION.apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u | head -1)"
+          CERT="$(printf '%s' "$DIGEST" | tr -d ':' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"
+          [ -n "$CERT" ] || { echo "Could not read the signing certificate from the APK."; exit 1; }
+          echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
       - name: Remove the signing key
         if: always()
@@ -177,6 +194,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      CERT: ${{ needs.build.outputs.cert }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -186,9 +204,8 @@ jobs:
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-          COMPANION_CERT_SHA256: ${{ vars.COMPANION_CERT_SHA256 }}
         run: |
-          CERT="$(printf '%s' "$COMPANION_CERT_SHA256" | tr -d ':' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"
+          [ -n "$CERT" ] || { echo "The build job did not report a certificate fingerprint."; exit 1; }
           printf 'Signed by the release key. SHA-256 of its certificate:\n\n```\n%s\n```\n' "$CERT" > "$RUNNER_TEMP/notes.md"
           # A pre-release is offered only to riders who turned on Beta updates.
           case "$VERSION" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
