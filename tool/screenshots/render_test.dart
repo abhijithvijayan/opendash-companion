@@ -30,6 +30,7 @@ import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
 import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:opendash_companion/ui/progress_screen.dart';
+import 'package:opendash_companion/ui/sealed_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test/fake_adb.dart';
@@ -93,6 +94,8 @@ Future<void> _loadFonts() async {
   }
 
   await load('Archivo', 'assets/fonts/Archivo-Variable.ttf');
+  // Widget tests have no system monospace font for the ADB key fields.
+  await load('monospace', 'assets/fonts/Archivo-Variable.ttf');
   final root = Platform.environment['FLUTTER_ROOT'];
   final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   if (icons.existsSync()) await load('MaterialIcons', icons.path);
@@ -254,8 +257,10 @@ void main() {
     await t.tap(find.text('Cancel'));
     await settle();
 
-    // The fallback when the scooter's diagnostics service won't add the key.
+    // The two setup screens shown when automatic access fails.
     nav.push(MaterialPageRoute<void>(builder: (_) => const ManualKeyScreen(host: '192.168.1.42')));
     await shot('set-up-access');
+    nav.push(MaterialPageRoute<void>(builder: (_) => const SealedScreen(host: '192.168.1.42')));
+    await shot('authorized-adb-key');
   });
 }

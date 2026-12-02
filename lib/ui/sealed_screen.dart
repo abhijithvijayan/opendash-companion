@@ -71,7 +71,7 @@ class _SealedScreenState extends ConsumerState<SealedScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'OpenDash has to be side-loaded onto this scooter instead. The OpenDash README describes how, under "Before You Install".',
+            'If you don’t have an authorized ADB key for this scooter, see "Before You Install" in the OpenDash README for manual installation.',
             style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
