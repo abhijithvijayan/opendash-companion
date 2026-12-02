@@ -536,6 +536,57 @@ Operation launchStockOps(Adb adb, {required bool viaHome}) =>
       ),
     ]);
 
+/// Asks OpenDash whether the scooter may restart: parked, stopped and
+/// unplugged, by the scooter's own data. A stopped OpenDash gets no broadcast
+/// (it is not started for this), and one that does not answer within
+/// [timeout] counts as unknown, never as a no: a stuck dashboard is when a
+/// restart is wanted most.
+Future<RestartCheck> askRestartCheck(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+  try {
+    final r = await adb
+        .shell('timeout 4 am broadcast -a $kRestartCheckAction -n $kOpenDashQueryReceiver')
+        .timeout(timeout);
+    return parseRestartCheck(r.output);
+  } catch (_) {
+    return RestartCheck.unknown;
+  }
+}
+
+/// Restarts the scooter's Android head unit, after asking OpenDash again at
+/// the tap: the dialog may have been up while the scooter moved off or was
+/// plugged in. A live "no" stops it. No answer goes on only when the rider
+/// said it is parked ([riderVouched]), as on OpenDash's own Restart Scooter.
+/// A lost ADB connection after the command is sent is expected while it
+/// reboots, so report that as a warning with reconnect guidance rather than
+/// as a failed reboot.
+Operation rebootScooterOps(Adb adb, {required bool riderVouched, Future<RestartCheck> Function()? check}) =>
+    Operation('Restarting the scooter', [
+      (OpStep('check', 'Check the scooter is parked'), (step, changed) async {
+        final c = await (check ?? () => askRestartCheck(adb))();
+        if (c.blocked) throw StepError(restartRefusal(c));
+        if (!c.cleared && !riderVouched) {
+          throw const StepError("Couldn't check the scooter is parked. Try again.");
+        }
+      }),
+      (OpStep('reboot', 'Restart the scooter'), (step, changed) async {
+        try {
+          final r = await adb.shell('reboot');
+          if (r.exitCode != 0) {
+            throw StepError(
+              _firstLine(r.output).isEmpty
+                  ? 'The scooter refused to restart.'
+                  : _firstLine(r.output),
+            );
+          }
+        } on AdbFailure catch (e) {
+          if (!e.linkWasUp) rethrow;
+          throw const StepWarning(
+            'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
+          );
+        }
+      }),
+    ]);
+
 StepAction _pmUninstall(Adb adb, String pkg) => (step, changed) async {
   final r = await adb.shell('pm uninstall $pkg');
   if (!r.output.contains('Success')) {

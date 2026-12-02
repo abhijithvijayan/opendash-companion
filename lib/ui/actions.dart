@@ -17,6 +17,7 @@ import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
 import 'progress_screen.dart';
+import 'restart_dialog.dart';
 import 'theme_picker.dart';
 import 'widgets.dart';
 
@@ -298,6 +299,16 @@ Future<void> launchStockDash(
   );
   if (!ok || !context.mounted) return;
   _run(context, ref, launchStockOps(ref.read(adbProvider), viaHome: viaHome));
+}
+
+/// Only while parked: OpenDash is asked first, and a scooter it sees moving
+/// or charging is not restarted. The question is asked again at the tap
+/// ([rebootScooterOps]).
+Future<void> rebootScooter(BuildContext context, WidgetRef ref) async {
+  final adb = ref.read(adbProvider);
+  final vouched = await showRestartScooterDialog(context, askRestartCheck(adb));
+  if (vouched == null || !context.mounted) return;
+  _run(context, ref, rebootScooterOps(adb, riderVouched: vouched));
 }
 
 /// Force-stop + relaunch (launchOps does a fresh-Surface start), to recover a crashed or white-screened dashboard.
