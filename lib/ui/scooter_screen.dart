@@ -232,17 +232,16 @@ class _Body extends ConsumerWidget {
           // Before a first install the choice comes first; once installed,
           // what the rider came for (update, start) stays on top.
           if (!installed && handsOver) ...[ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 16)],
-          // When the stock dash is the home app (always so when OpenDash isn't
-          // installed), offer to relaunch it — the fix for a white screen after
-          // a restart. The HOME intent gives it a fresh Surface.
-          if (!status.openDashIsHome) ...[
-            OutlinedButton.icon(
-              onPressed: enabled ? () => launchStockDash(context, ref, viaHome: true) : null,
-              icon: const Icon(Icons.dashboard_customize_outlined),
-              label: const Text('Launch stock dashboard'),
-            ),
-            const SizedBox(height: 10),
-          ],
+          // Keep a direct stock-dashboard recovery path available even when
+          // OpenDash is the selected home app.
+          OutlinedButton.icon(
+            onPressed: enabled
+                ? () => launchStockDash(context, ref, viaHome: !status.openDashIsHome)
+                : null,
+            icon: const Icon(Icons.dashboard_customize_outlined),
+            label: const Text('Launch stock dashboard'),
+          ),
+          const SizedBox(height: 10),
           if (!installed && latest != null) ...[
             FilledButton.icon(
               onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
@@ -290,6 +289,19 @@ class _Body extends ConsumerWidget {
               onPressed: enabled ? () => restartOpenDash(context, ref, viaHome: status.openDashIsHome) : null,
               icon: const Icon(Icons.restart_alt_rounded),
               label: const Text('Restart OpenDash'),
+            ),
+            const SizedBox(height: 10),
+            Notice(
+              icon: Icons.help_outline_rounded,
+              title: 'If the screen is blank',
+              body:
+                  'Try Restart OpenDash. If it stays blank, use Launch stock dashboard. You can restart the scooter as a last step; wait for it to finish starting before reconnecting.',
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: enabled ? () => rebootScooter(context, ref) : null,
+              icon: const Icon(Icons.power_settings_new_rounded),
+              label: const Text('Restart scooter'),
             ),
             const SizedBox(height: 10),
             if (!status.openDashIsHome) ...[

@@ -100,3 +100,47 @@ String? parsePmPath(String out) {
   ];
   return paths.where((p) => p.endsWith('/base.apk')).firstOrNull ?? paths.firstOrNull;
 }
+
+/// What OpenDash said when asked, over adb, whether the scooter may restart
+/// (its `CompanionQuery.kt`). [answered] false: no OpenDash, one from before
+/// the question, one not running, or one too stuck to answer in time.
+class RestartCheck {
+  const RestartCheck({required this.answered, this.live = false, this.ok = false, this.why});
+  static const unknown = RestartCheck(answered: false);
+
+  final bool answered;
+
+  /// OpenDash sees the scooter's own data; false, it can't tell park.
+  final bool live;
+
+  /// Parked, at a proven standstill and unplugged.
+  final bool ok;
+
+  /// Why not, in OpenDash's words, when [live] and not [ok].
+  final String? why;
+
+  /// The scooter itself says no: moving, motor on or charging.
+  bool get blocked => answered && live && !ok;
+
+  /// Checked and parked: no need to ask the rider.
+  bool get cleared => answered && live && ok;
+}
+
+/// OpenDash's reason for a [RestartCheck.blocked] answer, as a sentence.
+String restartRefusal(RestartCheck c) =>
+    '${(c.why ?? 'Park the scooter to restart').replaceFirst(RegExp(r'\.$'), '')}.';
+
+/// `am broadcast`'s report of the ordered broadcast's result: `result=1,
+/// data="{…}"` from an OpenDash that answered, `result=0` otherwise.
+RestartCheck parseRestartCheck(String out) {
+  final m = RegExp(r'^Broadcast completed: result=(-?\d+)(?:, data="(.*)")?\s*$', multiLine: true).firstMatch(out);
+  if (m == null || m.group(1) != '1' || m.group(2) == null) return RestartCheck.unknown;
+  try {
+    final j = jsonDecode(m.group(2)!);
+    if (j is! Map || j['live'] is! bool || j['ok'] is! bool) return RestartCheck.unknown;
+    final why = j['why'];
+    return RestartCheck(answered: true, live: j['live'] as bool, ok: j['ok'] as bool, why: why is String && why.isNotEmpty ? why : null);
+  } catch (_) {
+    return RestartCheck.unknown;
+  }
+}

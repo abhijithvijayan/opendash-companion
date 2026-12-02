@@ -32,6 +32,12 @@ bool takesHandoffs(int? build) => build != null && build >= kOpenDashHandoffBuil
 
 const kOpenDashPackage = 'in.abhijithvijayan.opendash';
 const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
+
+/// Where this app asks OpenDash, over adb, whether the scooter may restart
+/// (OpenDash's `CompanionQuery.kt`). Answered in the broadcast's result, so
+/// nothing is written on the scooter.
+const kOpenDashQueryReceiver = '$kOpenDashPackage/.CompanionQueryReceiver';
+const kRestartCheckAction = '$kOpenDashPackage.RESTART_CHECK';
 const kStockPackage = 'com.olaelectric.hmiclient';
 const kStockActivity = 'com.olaelectric.hmiclient/.MainActivity';
 
