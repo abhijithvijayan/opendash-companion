@@ -87,6 +87,19 @@ void main() {
       expect(adb.log, ['reboot']);
     });
 
+    test('a reboot nobody answers (the head unit went off Wi-Fi) ends as the warning, not a stuck step', () async {
+      final adb = FakeAdb()..beforeShell = (cmd) => cmd == 'reboot' ? Completer<void>().future : Future.value();
+      final steps = await _finish(rebootScooterOps(adb, riderVouched: false, check: () async => _cleared, answerWithin: const Duration(milliseconds: 20)));
+      expect(steps.last.state, StepState.warning);
+      expect(adb.log, ['reboot']);
+    });
+
+    test('not connected at all is an error: reboot never went out', () async {
+      final adb = FakeAdb(onShell: (cmd) => cmd == 'reboot' ? throw const AdbFailure('Not connected to the scooter.', linkWasUp: false) : null);
+      final steps = await _finish(rebootScooterOps(adb, riderVouched: false, check: () async => _cleared));
+      expect(steps.last.state, StepState.failed);
+    });
+
     test('the link dropping as it restarts is a warning', () async {
       final adb = FakeAdb(onShell: (cmd) => cmd == 'reboot' ? throw const AdbFailure('gone') : null);
       final steps = await _finish(rebootScooterOps(adb, riderVouched: false, check: () async => _cleared));

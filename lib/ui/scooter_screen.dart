@@ -18,8 +18,8 @@ import 'widgets.dart';
 /// "Release channel": which OpenDash releases this app installs and offers,
 /// and its own. Shown as the scooter's channel until the rider sets it here.
 class BetaUpdatesTile extends ConsumerWidget {
-  const BetaUpdatesTile({super.key, required this.status, required this.handsOver});
-  final ScooterStatus status;
+  const BetaUpdatesTile({super.key, this.status, required this.handsOver});
+  final ScooterStatus? status;
 
   /// The next install or update can tell OpenDash the channel. When not, the
   /// choice still picks what this app offers, and promises nothing else.
@@ -30,11 +30,38 @@ class BetaUpdatesTile extends ConsumerWidget {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final picked = ref.watch(betaPickProvider);
-    final on = channelShown(status, picked);
-    final send = status.openDashInstalled && handsOver ? channelToSend(status, picked) : null;
+    final scooterStatus = status;
+    final on = scooterStatus == null ? (picked ?? false) : channelShown(scooterStatus, picked);
+    final send = scooterStatus != null && scooterStatus.openDashInstalled && handsOver ? channelToSend(scooterStatus, picked) : null;
     // An OpenDash that answers this app but names no channel is on stable.
-    final now = status.openDashInstalled && status.accepts != null ? status.accepts!.beta ?? false : null;
+    final now = scooterStatus != null && scooterStatus.openDashInstalled && scooterStatus.accepts != null ? scooterStatus.accepts!.beta ?? false : null;
     final muted = t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
+    if (scooterStatus == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Release channel', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                key: const ValueKey('beta-updates'),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Stable')),
+                  ButtonSegment(value: true, label: Text('Beta')),
+                ],
+                selected: {on},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => ref.read(betaPickProvider.notifier).set(v.first),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(on ? 'Test builds for this app and the next scooter install.' : 'Tested releases for this app and the next scooter install.', style: muted),
+          ]),
+        ),
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),

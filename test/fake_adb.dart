@@ -11,6 +11,9 @@ class FakeAdb implements Adb {
   /// command that fails, or whose answer changes.
   final ShellReply? Function(String cmd)? onShell;
 
+  /// Awaited before a shell line is answered: a command that hangs.
+  Future<void> Function(String cmd)? beforeShell;
+
   final Map<String, String> answers;
   final Object? installError;
   final List<String> log = [];
@@ -41,6 +44,7 @@ class FakeAdb implements Adb {
   @override
   Future<ShellReply> shell(String cmd) async {
     log.add(cmd);
+    await beforeShell?.call(cmd);
     final scripted = onShell?.call(cmd);
     if (scripted != null) return scripted;
     for (final e in answers.entries) {
