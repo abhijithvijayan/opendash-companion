@@ -102,7 +102,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             val r = k.shell(command)
             ShellReply(r.allOutput, r.exitCode.toLong())
         } catch (e: Exception) {
-            dropOnFailure(e)
+            dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
         }
     }
@@ -138,7 +138,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         } catch (e: Exception) {
             // A rider-requested stop isn't a failure: leave the connection up.
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
-            dropOnFailure(e)
+            dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
         }
     }
@@ -149,7 +149,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             k.pull(File(localPath), remotePath)
         } catch (e: Exception) {
             File(localPath).delete()
-            dropOnFailure(e)
+            dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
         }
     }
@@ -170,7 +170,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             throw AdbApiError("install_failed", e.message ?: "Install failed", null)
         } catch (e: Exception) {
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
-            dropOnFailure(e)
+            dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
         }
     }
@@ -235,8 +235,14 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     /// A timeout leaves the socket open on a link that no longer answers, and
     /// every later call would wait out the long read timeout on it again.
-    private fun dropOnFailure(e: Exception) {
+    /// Only the connection [failed] on: a `reboot` that times out two minutes
+    /// later must not close the one the rider has made since.
+    private fun dropOnFailure(e: Exception, failed: Kadb) {
         val k = kadb ?: return
+        if (k !== failed) {
+            runCatching { failed.close() }
+            return
+        }
         if (e is InterruptedIOException || e.cause is InterruptedIOException || !k.connectionCheck()) disconnectNow()
     }
 

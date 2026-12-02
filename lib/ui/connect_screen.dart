@@ -235,6 +235,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   ],
                 ]),
               ),
+            // Before connecting, so the first install already comes from the
+            // chosen channel. Last, so it never pushes Connect off the screen.
+            const SizedBox(height: 20),
+            BetaUpdatesTile(status: conn.status, handsOver: false),
           ],
         ),
       ),

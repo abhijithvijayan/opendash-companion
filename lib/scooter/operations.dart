@@ -559,7 +559,17 @@ Future<RestartCheck> askRestartCheck(Adb adb, {Duration timeout = const Duration
 /// A lost ADB connection after the command is sent is expected while it
 /// reboots, so report that as a warning with reconnect guidance rather than
 /// as a failed reboot.
-Operation rebootScooterOps(Adb adb, {required bool riderVouched, Future<RestartCheck> Function()? check}) =>
+/// How long `reboot` may go unanswered. A head unit going down often drops
+/// off Wi-Fi without closing the socket, and the shell would otherwise wait
+/// out the link's 120 s socket timeout with the step still spinning.
+const rebootAnswerWithin = Duration(seconds: 10);
+
+Operation rebootScooterOps(
+  Adb adb, {
+  required bool riderVouched,
+  Future<RestartCheck> Function()? check,
+  Duration answerWithin = rebootAnswerWithin,
+}) =>
     Operation('Restarting the scooter', [
       (OpStep('check', 'Check the scooter is parked'), (step, changed) async {
         final c = await (check ?? () => askRestartCheck(adb))();
@@ -570,7 +580,7 @@ Operation rebootScooterOps(Adb adb, {required bool riderVouched, Future<RestartC
       }),
       (OpStep('reboot', 'Restart the scooter'), (step, changed) async {
         try {
-          final r = await adb.shell('reboot');
+          final r = await adb.shell('reboot').timeout(answerWithin);
           if (r.exitCode != 0) {
             throw StepError(
               _firstLine(r.output).isEmpty
@@ -578,7 +588,12 @@ Operation rebootScooterOps(Adb adb, {required bool riderVouched, Future<RestartC
                   : _firstLine(r.output),
             );
           }
+        } on TimeoutException {
+          throw const StepWarning(
+            'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
+          );
         } on AdbFailure catch (e) {
+          // Not connected at all: `reboot` never went out.
           if (!e.linkWasUp) rethrow;
           throw const StepWarning(
             'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
