@@ -39,6 +39,25 @@ class _TookTheKey extends FakeAdb {
   Future<ConnectOutcome> connect(String host) async => ++calls > 10 ? ConnectOutcome.ok : ConnectOutcome.unauthorized;
 }
 
+class _Sealed extends FakeAdb {
+  _Sealed() {
+    provisionOutcome = ProvisionOutcome.unimplemented;
+  }
+
+  @override
+  Future<ConnectOutcome> connect(String host) async => ConnectOutcome.unauthorized;
+}
+
+class _KeyApi implements AdbHostApi {
+  final selections = <String?>[];
+
+  @override
+  Future<void> setPrivateKey(String? pem) async => selections.add(pem);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 const _withOpenDash = {
   'pm path com.olaelectric.hmiclient': 'package:/x.apk',
   'dumpsys package in.abhijithvijayan.opendash': 'versionCode=2041\nversionName=0.2.1\n',
@@ -159,6 +178,34 @@ void main() {
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
+  });
+
+  testWidgets('a refused key leaves the fallback open so the rider can restore the phone key', (t) async {
+    final adb = _Sealed();
+    final api = _KeyApi();
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, hostApi: api);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text('TRY ANOTHER ADB KEY'), findsOneWidget);
+    expect(adb.provisionCalls, 1);
+
+    await t.enterText(find.byType(TextField), 'synthetic test input');
+    await t.pumpAndSettle();
+    final retry = find.text('Save key and try');
+    await t.ensureVisible(retry);
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(api.selections, ['synthetic test input']);
+    expect(adb.provisionCalls, 1);
+    expect(find.textContaining('That key was not accepted'), findsOneWidget);
+
+    final restore = find.text('Use this phone’s generated key');
+    await t.ensureVisible(restore);
+    await t.tap(restore);
+    await t.pumpAndSettle();
+    expect(api.selections, ['synthetic test input', null]);
+    expect(find.text('Using this phone’s generated key again.'), findsOneWidget);
   });
 
   testWidgets('Reconnect after a lost connection lands on a working scooter screen', (t) async {

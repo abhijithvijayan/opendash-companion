@@ -111,6 +111,15 @@ void main() {
     expect(c.read(prefsProvider).priorScooterMode('10.1.1.5'), 'cust');
   });
 
+  test('an imported-key retry stops on refusal without provisioning', () async {
+    final adb = _Scripted([ConnectOutcome.unauthorized]);
+    final c = await make(adb: adb);
+    await c.read(connectionProvider.notifier).connect('10.1.1.5', skipProvision: true);
+    expect(c.read(connectionProvider).outcome, ConnectOutcome.unauthorized);
+    expect(adb.connects, 1);
+    expect(adb.provisionCalls, 0);
+  });
+
   test('an already-mfg scooter records no prior mode', () async {
     final adb = _ProvisionsThenConnects()..provisionDetail = 'mfg';
     final c = await make(adb: adb);

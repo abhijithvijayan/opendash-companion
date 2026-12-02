@@ -34,7 +34,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     private class TransferCancelled : Exception()
 
     init {
-        KadbCert.configure(OkioFilePrivateKeyStore(File(context.filesDir, "adbkey").toOkioPath()))
+        KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
         // Copies handed to the installer or a share target ([shareable]). Both
         // have their own copy by the time this app starts again.
         for (dir in listOf("downloads", "reports")) runCatching { File(context.cacheDir, dir).deleteRecursively() }
@@ -80,6 +80,9 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun provision(host: String): ProvisionReply = withContext(Dispatchers.IO) {
+        if (File(context.filesDir, "adbkey-imported").isFile) {
+            return@withContext ProvisionReply("unimplemented", "Automatic key provisioning is disabled while an imported key is active")
+        }
         // adbd reads the key store line "<base64> <comment>"; keep only the key
         // bytes from publicKey() and tag it so the injected key is identifiable.
         val keyLine = publicKey().substringBefore(' ') + " adb@opendash"
@@ -186,6 +189,26 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     override fun publicKey(): String {
         val pem = KadbCert.ensureReady().privateKeyPem
         return AdbPubkey.line(pem, "opendash-companion")
+    }
+
+    override fun setPrivateKey(pem: String?) {
+        disconnectNow()
+        val imported = File(context.filesDir, "adbkey-imported")
+        if (pem == null) {
+            imported.delete()
+        } else {
+            val bytes = pem.trim().plus("\n").toByteArray(Charsets.UTF_8)
+            // Parse before saving so a malformed import never replaces the
+            // currently usable key.
+            AdbPubkey.line(bytes, "opendash-imported")
+            imported.writeBytes(bytes)
+        }
+        KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
+    }
+
+    private fun keyFile(): File {
+        val imported = File(context.filesDir, "adbkey-imported")
+        return if (imported.isFile) imported else File(context.filesDir, "adbkey")
     }
 
     override fun inspectApk(path: String): ApkInfo? = ApkInspector.inspect(context.packageManager, path)

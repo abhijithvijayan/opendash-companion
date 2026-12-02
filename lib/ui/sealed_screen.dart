@@ -1,15 +1,59 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'actions.dart' show hostApiProvider;
+import '../state/providers.dart';
 import 'widgets.dart';
 
 /// The scooter refused to be set up over the network; copying a key can't help either.
-class SealedScreen extends ConsumerWidget {
+class SealedScreen extends ConsumerStatefulWidget {
   const SealedScreen({super.key, required this.host});
   final String host;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SealedScreen> createState() => _SealedScreenState();
+}
+
+class _SealedScreenState extends ConsumerState<SealedScreen> {
+  final _key = TextEditingController();
+  bool _busy = false;
+  String? _message;
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tryImportedKey() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await ref.read(hostApiProvider).setPrivateKey(_key.text);
+      await ref.read(connectionProvider.notifier).connect(widget.host, skipProvision: true);
+      if (!ref.read(connectionProvider).connected && mounted) {
+        setState(() => _message = 'That key was not accepted. Check the PEM and whether its public key is trusted by this scooter.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not use that key. Paste an unencrypted RSA PKCS#8 PEM private key.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _usePhoneKey() async {
+    try {
+      await ref.read(hostApiProvider).setPrivateKey(null);
+      setState(() => _message = 'Using this phone’s generated key again.');
+    } catch (_) {
+      setState(() => _message = 'Could not restore this phone’s generated key.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     return Scaffold(
@@ -20,7 +64,7 @@ class SealedScreen extends ConsumerWidget {
           Notice(
             icon: Icons.lock_outline_rounded,
             color: cs.error,
-            title: "$host can't be set up from here",
+            title: "${widget.host} can't be set up from here",
             body:
                 "This scooter's diagnostics service doesn't allow this phone to be set up over the network, "
                 'so OpenDash Companion cannot grant itself access.',
@@ -29,6 +73,32 @@ class SealedScreen extends ConsumerWidget {
           Text(
             'OpenDash has to be side-loaded onto this scooter instead. The OpenDash README describes how, under "Before You Install".',
             style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          const SectionLabel('Try another ADB key'),
+          Text('If you already have an authorized key for this scooter, paste its unencrypted RSA PKCS#8 PEM here. The key stays in this app’s private storage and is used only for ADB authentication.',
+              style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _key,
+            onChanged: (_) => setState(() {}),
+            minLines: 4,
+            maxLines: 8,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.multiline,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '-----BEGIN PRIVATE KEY-----'),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _busy || _key.text.trim().isEmpty ? null : _tryImportedKey,
+            child: Text(_busy ? 'Trying…' : 'Save key and try'),
+          ),
+          TextButton(onPressed: _busy ? null : _usePhoneKey, child: const Text('Use this phone’s generated key')),
+          if (_message != null) Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_message!, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ),
         ],
       ),

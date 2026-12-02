@@ -32,6 +32,11 @@ class AdbPubkeyTest {
         assertEquals("opendash-companion", line.substringAfter(' '))
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun `an imported key must be valid PKCS 8 PEM`() {
+        AdbPubkey.line("not a private key".toByteArray(), "imported")
+    }
+
     // Android 10's Conscrypt hands back a plain RSAPrivateKey for a PKCS#8
     // key, with no public exponent on it. A key whose CRT numbers are zero
     // does the same on the JVM. The exponent is in the key file either way.

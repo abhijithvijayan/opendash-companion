@@ -86,7 +86,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         });
         nav.popUntil((r) => r.isFirst);
         nav.push(MaterialPageRoute(builder: (_) => const ScooterScreen()));
-      } else if (next.outcome == ConnectOutcome.unauthorized && prev?.outcome != ConnectOutcome.unauthorized) {
+      } else if (next.outcome == ConnectOutcome.unauthorized &&
+          prev?.outcome != ConnectOutcome.unauthorized &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
         nav.popUntil((r) => r.isFirst);
         final host = next.host!;
         nav.push(MaterialPageRoute(

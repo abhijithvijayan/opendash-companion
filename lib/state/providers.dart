@@ -142,7 +142,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   String _label = 'scooter';
 
   /// [manual]: an address the rider typed.
-  Future<void> connect(String host, {String? mac, bool manual = false}) async {
+  Future<void> connect(String host, {String? mac, bool manual = false, bool skipProvision = false}) async {
     host = normalizeHost(host);
     _label = manual ? 'manual address' : (host.contains(':') ? 'scooter (IPv6)' : 'scooter');
     _mac = mac ?? macFromLinkLocal(host);
@@ -154,6 +154,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       final r = await _reach(
         host,
         busyWaits: _whileBusy,
+        allowProvision: !skipProvision,
         onProvision: () => state = ConnectionState(host: host, busy: true, note: known ? _settingUpAgain : _settingUp),
       );
       if (r.outcome == ConnectOutcome.ok) {
@@ -189,11 +190,13 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   Future<({ConnectOutcome outcome, ProvisionOutcome? provision})> _reach(
     String host, {
     required List<int> busyWaits,
+    bool allowProvision = true,
     bool Function()? stop,
     void Function()? onProvision,
   }) async {
     var outcome = await _dial(host, 'connect', busyWaits, (o) => o == ConnectOutcome.busy, stop);
     if (outcome != ConnectOutcome.unauthorized) return (outcome: outcome, provision: null);
+    if (!allowProvision) return (outcome: outcome, provision: null);
     onProvision?.call();
     final (prov, detail) = await _adb.provision(host);
     _log('provision $_label: ${prov.name}${prov == ProvisionOutcome.ok || detail == null ? '' : ' (${maskAddresses(detail)})'}');
