@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../adb/adb.dart';
 import 'actions.dart' show hostApiProvider;
+import 'manual_key_screen.dart' show publicKeyProvider;
 import '../state/providers.dart';
 import 'widgets.dart';
 
@@ -32,10 +34,17 @@ class _SealedScreenState extends ConsumerState<SealedScreen> {
     });
     try {
       await ref.read(hostApiProvider).setPrivateKey(_key.text);
+      if (!mounted) return;
+      ref.invalidate(publicKeyProvider);
       await ref.read(connectionProvider.notifier).connect(widget.host, skipProvision: true);
-      if (!ref.read(connectionProvider).connected && mounted) {
-        setState(() => _message = 'That key was not accepted. Check the PEM and whether its public key is trusted by this scooter.');
-      }
+      if (!mounted) return;
+      final conn = ref.read(connectionProvider);
+      setState(() => _message = switch (conn.outcome) {
+        ConnectOutcome.unauthorized => 'That key was not accepted. Check the PEM and whether its public key is trusted by this scooter.',
+        ConnectOutcome.busy => conn.error ?? 'The scooter is still starting. Try again in a moment.',
+        ConnectOutcome.unreachable => "Couldn’t reach the scooter. Check its address and Wi-Fi connection, then try again.",
+        _ => null,
+      });
     } catch (_) {
       if (mounted) setState(() => _message = 'Could not use that key. Paste an unencrypted RSA PKCS#8 PEM private key.');
     } finally {
@@ -46,9 +55,11 @@ class _SealedScreenState extends ConsumerState<SealedScreen> {
   Future<void> _usePhoneKey() async {
     try {
       await ref.read(hostApiProvider).setPrivateKey(null);
+      if (!mounted) return;
+      ref.invalidate(publicKeyProvider);
       setState(() => _message = 'Using this phone’s generated key again.');
     } catch (_) {
-      setState(() => _message = 'Could not restore this phone’s generated key.');
+      if (mounted) setState(() => _message = 'Could not restore this phone’s generated key.');
     }
   }
 

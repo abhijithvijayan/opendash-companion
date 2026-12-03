@@ -40,16 +40,20 @@ class _TookTheKey extends FakeAdb {
 }
 
 class _Sealed extends FakeAdb {
-  _Sealed() {
+  ConnectOutcome outcome = ConnectOutcome.unauthorized;
+  _Sealed() : super(answers: _withOpenDash) {
     provisionOutcome = ProvisionOutcome.unimplemented;
   }
 
   @override
-  Future<ConnectOutcome> connect(String host) async => ConnectOutcome.unauthorized;
+  Future<ConnectOutcome> connect(String host) async => outcome;
 }
 
 class _KeyApi implements AdbHostApi {
   final selections = <String?>[];
+
+  @override
+  Future<bool> hasImportedPrivateKey() async => selections.isNotEmpty && selections.last != null;
 
   @override
   Future<void> setPrivateKey(String? pem) async => selections.add(pem);
@@ -66,6 +70,9 @@ const _withOpenDash = {
 class _Flaky extends FakeAdb {
   _Flaky() : super(answers: _withOpenDash);
   bool broken = false;
+  ConnectOutcome outcome = ConnectOutcome.ok;
+  @override
+  Future<ConnectOutcome> connect(String host) async => outcome;
   int disconnects = 0;
   @override
   Future<ShellReply> shell(String cmd) async {
@@ -206,6 +213,57 @@ void main() {
     await t.pumpAndSettle();
     expect(api.selections, ['synthetic test input', null]);
     expect(find.text('Using this phone’s generated key again.'), findsOneWidget);
+  });
+
+  testWidgets('an imported key can be restored from About after a successful connection', (t) async {
+    final adb = _Sealed();
+    final api = _KeyApi();
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, hostApi: api);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    adb.outcome = ConnectOutcome.unreachable;
+    await t.enterText(find.byType(TextField), 'test key');
+    final retry = find.text('Save key and try');
+    await t.ensureVisible(retry);
+    await t.pumpAndSettle();
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Couldn’t reach the scooter'), findsOneWidget);
+    adb.outcome = ConnectOutcome.busy;
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(find.textContaining("isn't answering yet"), findsOneWidget);
+
+    adb.outcome = ConnectOutcome.ok;
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(find.text('Start OpenDash'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('About'));
+    await t.pumpAndSettle();
+    final restore = find.text('Use this phone’s generated key');
+    await t.scrollUntilVisible(restore, 250);
+    await t.tap(restore);
+    await t.pumpAndSettle();
+    expect(api.selections.last, isNull);
+    expect(restore, findsNothing);
+  });
+
+  testWidgets('a refused Reconnect opens access setup from the scooter screen', (t) async {
+    final adb = _Flaky()..provisionOutcome = ProvisionOutcome.unimplemented;
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    adb.broken = true;
+    await t.tap(find.byTooltip('Refresh'));
+    await t.pumpAndSettle();
+    adb.outcome = ConnectOutcome.unauthorized;
+    await t.tap(find.text('Reconnect'));
+    await t.pumpAndSettle();
+    expect(find.text('TRY ANOTHER ADB KEY'), findsOneWidget);
   });
 
   testWidgets('Reconnect after a lost connection lands on a working scooter screen', (t) async {

@@ -299,10 +299,13 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
 
   void _log(String line) => ref.read(appLogProvider).add(line);
 
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool restarting = false}) async {
     _log('disconnect');
+    state = restarting
+        ? ConnectionState(host: state.host, outcome: ConnectOutcome.unreachable,
+            error: 'Wait for the scooter to finish starting, then reconnect.')
+        : const ConnectionState();
     await _adb.disconnect();
-    state = const ConnectionState();
   }
 }
 
@@ -389,6 +392,7 @@ class OperationNotifier extends Notifier<OperationState?> {
 
   Future<void> start(Operation op, {bool background = false}) async {
     if (running) return;
+    final connection = ref.read(connectionProvider);
     _current = op;
     state = OperationState(op.title, op.steps, running: true, background: background, manual: op.manual);
     await for (final steps in op.run()) {
@@ -400,7 +404,15 @@ class OperationNotifier extends Notifier<OperationState?> {
     final log = ref.read(appLogProvider);
     log.add(describeOperation(op.title, state!.steps, background: background));
     op.background?.then(log.add, onError: (Object e) => log.add('after "${op.title}": ${e.runtimeType}'));
-    await ref.read(connectionProvider.notifier).refresh();
+    if (!identical(connection, ref.read(connectionProvider))) return;
+    final conn = ref.read(connectionProvider.notifier);
+    final linkEndingStepRan = op.steps.any((s) => s.endsConnection &&
+        (s.state == StepState.done || s.state == StepState.warning || s.state == StepState.cancelled));
+    if (linkEndingStepRan) {
+      await conn.disconnect(restarting: true);
+    } else {
+      await conn.refresh();
+    }
   }
 
   /// Stop a running operation. Its running step is recorded as cancelled at

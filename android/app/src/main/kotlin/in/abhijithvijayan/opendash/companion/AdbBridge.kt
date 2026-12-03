@@ -22,10 +22,11 @@ import java.io.File
 import java.io.InterruptedIOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicReference
 
 class AdbBridge(private val context: Context, private val events: AdbEvents) : AdbHostApi {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    @Volatile private var kadb: Kadb? = null
+    private val kadb = AtomicReference<Kadb?>()
 
     /// Set by [cancelTransfer]; the counting source bails on it so a push or
     /// install stops mid-transfer. Reset at the start of each transfer.
@@ -63,7 +64,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         }
         // The working client waits long: a cold start or the installer's dexopt
         // on the head unit can be silent for well over ten seconds.
-        kadb = Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000)
+        kadb.set(Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000))
         ConnectReply("ok", "handshake: ${asked.detail}")
     }
 
@@ -80,7 +81,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun provision(host: String): ProvisionReply = withContext(Dispatchers.IO) {
-        if (File(context.filesDir, "adbkey-imported").isFile) {
+        if (hasImportedPrivateKey()) {
             return@withContext ProvisionReply("unimplemented", "Automatic key provisioning is disabled while an imported key is active")
         }
         // adbd reads the key store line "<base64> <comment>"; keep only the key
@@ -100,7 +101,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun shell(command: String): ShellReply = withContext(Dispatchers.IO) {
-        val k = kadb ?: throw AdbApiError("not_connected", "Not connected", null)
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         try {
             val r = k.shell(command)
             ShellReply(r.allOutput, r.exitCode.toLong())
@@ -133,7 +134,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun push(localPath: String, remotePath: String) = withContext(Dispatchers.IO) {
-        val k = kadb ?: throw AdbApiError("not_connected", "Not connected", null)
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         val file = File(localPath)
         cancelRequested = false
         try {
@@ -147,7 +148,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun pull(remotePath: String, localPath: String) = withContext(Dispatchers.IO) {
-        val k = kadb ?: throw AdbApiError("not_connected", "Not connected", null)
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         try {
             k.pull(File(localPath), remotePath)
         } catch (e: Exception) {
@@ -158,7 +159,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override suspend fun install(apkPath: String, options: List<String>): String = withContext(Dispatchers.IO) {
-        val k = kadb ?: throw AdbApiError("not_connected", "Not connected", null)
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         val file = File(apkPath)
         val total = file.length()
         val counting = counting(file)
@@ -183,7 +184,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override fun disconnect() {
-        scope.launch(Dispatchers.IO) { disconnectNow() }
+        val old = kadb.getAndSet(null) ?: return
+        scope.launch(Dispatchers.IO) { runCatching { old.close() } }
     }
 
     override fun publicKey(): String {
@@ -195,7 +197,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         disconnectNow()
         val imported = File(context.filesDir, "adbkey-imported")
         if (pem == null) {
-            imported.delete()
+            check(!imported.exists() || imported.delete()) { "Could not remove imported ADB key" }
         } else {
             val bytes = pem.trim().plus("\n").toByteArray(Charsets.UTF_8)
             // Parse before saving so a malformed import never replaces the
@@ -205,6 +207,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         }
         KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
     }
+
+    override fun hasImportedPrivateKey(): Boolean = File(context.filesDir, "adbkey-imported").isFile
 
     private fun keyFile(): File {
         val imported = File(context.filesDir, "adbkey-imported")
@@ -261,17 +265,14 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     /// Only the connection [failed] on: a `reboot` that times out two minutes
     /// later must not close the one the rider has made since.
     private fun dropOnFailure(e: Exception, failed: Kadb) {
-        val k = kadb ?: return
-        if (k !== failed) {
-            runCatching { failed.close() }
-            return
+        if (kadb.get() !== failed) return
+        if (e is InterruptedIOException || e.cause is InterruptedIOException || !failed.connectionCheck()) {
+            if (kadb.compareAndSet(failed, null)) runCatching { failed.close() }
         }
-        if (e is InterruptedIOException || e.cause is InterruptedIOException || !k.connectionCheck()) disconnectNow()
     }
 
     private fun disconnectNow() {
-        val k = kadb
-        kadb = null
+        val k = kadb.getAndSet(null)
         runCatching { k?.close() }
     }
 }

@@ -88,7 +88,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         nav.push(MaterialPageRoute(builder: (_) => const ScooterScreen()));
       } else if (next.outcome == ConnectOutcome.unauthorized &&
           prev?.outcome != ConnectOutcome.unauthorized &&
-          (ModalRoute.of(context)?.isCurrent ?? true)) {
+          // A normal refused connection has a provisioning result, including
+          // Reconnect from the scooter screen. A key trial skips provisioning
+          // and reports the refusal in the form that started it.
+          next.provision != null) {
         nav.popUntil((r) => r.isFirst);
         final host = next.host!;
         nav.push(MaterialPageRoute(

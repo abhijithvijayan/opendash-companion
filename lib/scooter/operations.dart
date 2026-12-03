@@ -14,10 +14,11 @@ import 'pm_errors.dart';
 enum StepState { waiting, running, done, warning, failed, cancelled }
 
 class OpStep {
-  OpStep(this.id, this.label);
+  OpStep(this.id, this.label, {this.endsConnection = false});
 
   final String id;
   final String label;
+  final bool endsConnection;
   StepState state = StepState.waiting;
   String? detail;
 
@@ -35,7 +36,7 @@ class OpStep {
   /// promptly instead of running to completion before the next-step check.
   bool get cancelled => _op?.cancelled ?? false;
 
-  OpStep copy() => OpStep(id, label)
+  OpStep copy() => OpStep(id, label, endsConnection: endsConnection)
     ..state = state
     ..detail = detail
     ..progress = progress
@@ -578,7 +579,7 @@ Operation rebootScooterOps(
           throw const StepError("Couldn't check the scooter is parked. Try again.");
         }
       }),
-      (OpStep('reboot', 'Restart the scooter'), (step, changed) async {
+      (OpStep('reboot', 'Restart the scooter', endsConnection: true), (step, changed) async {
         try {
           final r = await adb.shell('reboot').timeout(answerWithin);
           if (r.exitCode != 0) {
@@ -590,7 +591,7 @@ Operation rebootScooterOps(
           }
         } on TimeoutException {
           throw const StepWarning(
-            'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
+            'The scooter did not answer the restart command. Wait for it to finish starting, then reconnect. Wait for the scooter to finish starting, then reconnect.',
           );
         } on AdbFailure catch (e) {
           // Not connected at all: `reboot` never went out.

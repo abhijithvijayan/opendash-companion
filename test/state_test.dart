@@ -7,6 +7,7 @@ import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/parse.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -369,6 +370,27 @@ operation "Installing OpenDash 0.3.9":
   done    Download 0.3.9 (71.9 s)
   failed  Install OpenDash (61.2 s): Lost the connection to the scooter. [connection_lost: SocketException: Connection reset by <address> <address>]
   waiting Start OpenDash'''.trimLeft());
+  });
+
+  test('a timed-out reboot leaves Reconnect available and never refreshes the old session', () async {
+    final oldReply = Completer<void>();
+    final adb = FakeAdb(answers: _scooter)..beforeShell = (cmd) async {
+      if (cmd == 'reboot') await oldReply.future;
+    };
+    final c = await make(adb: adb);
+    final conn = c.read(connectionProvider.notifier);
+    await conn.connect('10.1.1.5');
+    adb.log.clear();
+    await c.read(operationProvider.notifier).start(rebootScooterOps(
+      adb, riderVouched: true, check: () async => RestartCheck.unknown, answerWithin: const Duration(milliseconds: 10),
+    ));
+    expect(adb.log, ['reboot']);
+    expect(c.read(connectionProvider).connected, isFalse);
+    expect(c.read(connectionProvider).host, '10.1.1.5');
+    await conn.connect('10.1.1.5');
+    oldReply.complete();
+    await pumpEventQueue();
+    expect(c.read(connectionProvider).connected, isTrue);
   });
 
   test('an already-trusted phone never provisions', () async {

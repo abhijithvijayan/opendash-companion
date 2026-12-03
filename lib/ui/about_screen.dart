@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../releases/update_schedule.dart';
 import '../state/providers.dart';
 import 'ack_screen.dart';
+import 'actions.dart' show hostApiProvider;
+import 'manual_key_screen.dart' show publicKeyProvider;
 import 'report_actions.dart';
 import 'widgets.dart';
 
@@ -14,6 +16,8 @@ String versionLabel({String version = kCompanionVersion, int build = kCompanionB
   if (build == 0) return 'Development build';
   return version.isEmpty ? 'Build $build' : 'v$version · build $build';
 }
+
+final _importedKeyProvider = FutureProvider.autoDispose<bool>((ref) => ref.watch(hostApiProvider).hasImportedPrivateKey());
 
 class AboutScreen extends ConsumerWidget {
   const AboutScreen({super.key});
@@ -111,6 +115,28 @@ class AboutScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (ref.watch(_importedKeyProvider).value == true) ...[
+            const SectionLabel('ADB access'),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.key_rounded),
+                title: const Text('Use this phone’s generated key'),
+                subtitle: const Text('Removes the imported ADB key from this phone.'),
+                enabled: !ref.watch(connectionProvider).busy && !ref.watch(connectionProvider).connected,
+                onTap: () async {
+                  try {
+                    await ref.read(hostApiProvider).setPrivateKey(null);
+                    if (!context.mounted) return;
+                    ref.invalidate(_importedKeyProvider);
+                    ref.invalidate(publicKeyProvider);
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Using this phone’s generated key again.')));
+                  } catch (_) {
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not restore this phone’s generated key.')));
+                  }
+                },
+              ),
+            ),
+          ],
           const SectionLabel('Credits'),
           Card(
             clipBehavior: Clip.antiAlias,
