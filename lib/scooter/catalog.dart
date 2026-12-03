@@ -15,7 +15,7 @@ import 'known_apps.dart';
 /// same rules: the copy built in, replaced by a fetched one only when it is
 /// signed with [kCatalogPublicKey] and not older than the copy in use.
 abstract final class CompanionCatalog {
-  static final CatalogDoc _bundled = parseCatalog(kBundledCatalogJson)!;
+  static CatalogDoc _bundled = parseCatalog(kBundledCatalogJson)!;
 
   /// The verified fetched copy in use, null while the bundled one is.
   static CatalogDoc? _held;
@@ -268,6 +268,12 @@ abstract final class CompanionCatalog {
       }
     }
     return Map.unmodifiable(known);
+  }
+
+  @visibleForTesting
+  static void useBundledForTest(String json) {
+    _bundled = parseCatalog(json)!;
+    resetForTest();
   }
 
   @visibleForTesting
