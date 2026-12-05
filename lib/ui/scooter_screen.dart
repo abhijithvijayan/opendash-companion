@@ -597,7 +597,8 @@ class _OtherAppTile extends ConsumerWidget {
               child: Text(
                 'Not checked by OpenDash',
                 key: ValueKey('unchecked-${a.package}'),
-                style: t.textTheme.bodySmall?.copyWith(color: cs.tertiary, fontWeight: FontWeight.w600),
+                // A fact, not a warning: red is kept for the apps OpenDash warns about.
+                style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
           if (a.isHelper)
