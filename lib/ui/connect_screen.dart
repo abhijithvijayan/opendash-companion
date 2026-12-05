@@ -159,25 +159,32 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             Text("Put the phone on the same Wi-Fi as the scooter, or on the scooter's hotspot, or share the phone's hotspot with it.",
                 style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.4)),
             const SizedBox(height: 20),
-            TextField(
-              controller: _address,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              textInputAction: TextInputAction.go,
-              onSubmitted: _connect,
-              decoration: const InputDecoration(hintText: 'Scooter address, e.g. 192.168.1.42', prefixIcon: Icon(Icons.lan_outlined)),
+            // Scanning first: most riders don't know the scooter's address,
+            // and shouldn't have to. Typing one stays, further down.
+            SizedBox(
+              height: 56,
+              child: _scanning
+                  ? FilledButton.tonalIcon(
+                      key: const ValueKey('scan'),
+                      onPressed: _toggleScan,
+                      icon: const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                      label: const Text('Looking for your scooter… Stop'),
+                    )
+                  : FilledButton.icon(
+                      key: const ValueKey('scan'),
+                      onPressed: conn.busy ? null : _toggleScan,
+                      icon: const Icon(Icons.radar_rounded),
+                      label: Text(_found.isEmpty && !_scannedEmpty ? 'Find my scooter' : 'Look again'),
+                    ),
             ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: conn.busy ? null : () => _connect(_address.text, manual: true),
-              child: conn.busy
-                  ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: cs.onSurfaceVariant)),
-                      const SizedBox(width: 12),
-                      Flexible(child: Text(conn.note ?? 'Connecting to ${conn.host}…')),
-                    ])
-                  : const Text('Connect'),
-            ),
+            if (conn.busy) ...[
+              const SizedBox(height: 14),
+              Row(children: [
+                SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: cs.primary)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(conn.note ?? 'Connecting to ${conn.host}…', style: t.textTheme.bodyMedium)),
+              ]),
+            ],
             if (failed) ...[
               const SizedBox(height: 12),
               Notice(
@@ -203,6 +210,40 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ],
               ),
             ],
+            if (devices.isNotEmpty) ...[
+              const SectionLabel('Found'),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  for (final (i, d) in devices.indexed) ...[
+                    if (i > 0) const Divider(indent: 56),
+                    ListTile(
+                      leading: Icon(d.diagnostics ? Icons.electric_scooter_rounded : Icons.devices_other_rounded,
+                          color: d.diagnostics ? cs.primary : cs.onSurfaceVariant),
+                      title: Text(d.diagnostics ? 'Ola scooter' : 'Other device'),
+                      subtitle: Text(d.preferred.host),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: conn.busy ? null : () => _connect(d.preferred.host, mac: d.mac),
+                    ),
+                  ],
+                ]),
+              ),
+            ] else if (_scannedEmpty && !_scanning) ...[
+              const SizedBox(height: 12),
+              Notice(
+                key: const ValueKey('scan-empty'),
+                icon: Icons.search_off_rounded,
+                color: cs.tertiary,
+                title: 'No scooter found',
+                body: "Check that the phone is on the scooter's hotspot or the same Wi-Fi. "
+                    'If Android says this Wi-Fi has no internet, choose to stay connected, or turn off mobile data for a moment, then look again. '
+                    "You can also type the scooter's address below.",
+              ),
+            ] else if (!_scanning) ...[
+              const SizedBox(height: 8),
+              Text('Looks on your Wi-Fi and hotspot for the scooter.',
+                  textAlign: TextAlign.center, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ],
             if (recents.isNotEmpty) ...[
               const SectionLabel('Recent'),
               Card(
@@ -225,58 +266,20 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ]),
               ),
             ],
-            SectionLabel(
-              'Nearby',
-              trailing: TextButton.icon(
-                onPressed: conn.busy ? null : _toggleScan,
-                icon: _scanning
-                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.radar_rounded, size: 20),
-                label: Text(_scanning ? 'Stop' : 'Scan'),
-              ),
+            const SectionLabel('Or type its address'),
+            TextField(
+              controller: _address,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              textInputAction: TextInputAction.go,
+              onSubmitted: _connect,
+              decoration: const InputDecoration(hintText: 'e.g. 192.168.1.42', prefixIcon: Icon(Icons.lan_outlined)),
             ),
-            if (devices.isEmpty && _scannedEmpty && !_scanning)
-              Notice(
-                key: const ValueKey('scan-empty'),
-                icon: Icons.search_off_rounded,
-                color: cs.tertiary,
-                title: 'No scooter found',
-                body: "Check that the phone is on the scooter's hotspot or the same Wi-Fi. "
-                    'If Android says this Wi-Fi has no internet, choose to stay connected, or turn off mobile data for a moment, then scan again. '
-                    "You can also type the scooter's address above.",
-                actions: [
-                  FilledButton(
-                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-                    onPressed: conn.busy ? null : _toggleScan,
-                    child: const Text('Scan again'),
-                  ),
-                ],
-              )
-            else if (devices.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  _scanning ? 'Looking for devices with adb open…' : 'Scan looks for devices on your networks that accept adb.',
-                  style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              )
-            else
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(children: [
-                  for (final (i, d) in devices.indexed) ...[
-                    if (i > 0) const Divider(indent: 56),
-                    ListTile(
-                      leading: Icon(d.diagnostics ? Icons.electric_scooter_rounded : Icons.devices_other_rounded,
-                          color: d.diagnostics ? cs.primary : cs.onSurfaceVariant),
-                      title: Text(d.preferred.host),
-                      subtitle: Text(d.diagnostics ? 'Ola head unit' : 'adb device'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: conn.busy ? null : () => _connect(d.preferred.host, mac: d.mac),
-                    ),
-                  ],
-                ]),
-              ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: conn.busy ? null : () => _connect(_address.text, manual: true),
+              child: const Text('Connect'),
+            ),
             // Before connecting, so the first install already comes from the
             // chosen channel. Optional updates stay below the connection controls.
             const SizedBox(height: 20),

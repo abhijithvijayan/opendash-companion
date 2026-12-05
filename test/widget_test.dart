@@ -176,7 +176,7 @@ void main() {
       'recents': jsonEncode([{'host': '10.1.1.5', 'build': 2041}]),
     }, client: client);
     final connect = find.text('Connect');
-    final scan = find.text('Scan');
+    final scan = find.byKey(const ValueKey('scan'));
     final before = (t.getCenter(connect), t.getCenter(scan));
     await t.enterText(find.byType(TextField), '10.1.1.6');
     pending.complete();
