@@ -608,9 +608,19 @@ Operation rebootScooterOps(
       }),
     ]);
 
+const kAlreadyRemoved = 'It was already removed.';
+
 StepAction _pmUninstall(Adb adb, String pkg) => (step, changed) async {
   final r = await adb.shell('pm uninstall $pkg');
   if (!r.output.contains('Success')) {
+    // pm says DELETE_FAILED_INTERNAL_ERROR for a package that isn't there:
+    // a second tap on a list not yet refreshed. What was asked is done.
+    final there = await adb.shell('pm path $pkg');
+    if (!there.output.contains('package:')) {
+      step.detail = kAlreadyRemoved;
+      changed();
+      return;
+    }
     throw StepError(
       _firstLine(r.output).isEmpty ? 'Uninstall failed.' : _firstLine(r.output),
     );

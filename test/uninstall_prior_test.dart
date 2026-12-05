@@ -16,7 +16,7 @@ Future<Prefs> _prefs() async {
 void main() {
   test('a failed uninstall keeps the prior mode for a retry', () async {
     final prefs = await _prefs();
-    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED]', 'cmd package set-home-activity': 'Success'});
+    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED]', 'cmd package set-home-activity': 'Success', 'pm path': 'package:/data/app/o/base.apk'});
     final op = uninstallOps(adb, host: 'h', priorMode: 'cust');
     await op.run().last;
     await forgetPriorModeIfUninstalled(op, prefs, 'h');

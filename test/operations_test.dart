@@ -312,7 +312,7 @@ void main() {
   });
 
   test('pm uninstall without Success fails', () async {
-    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED_INTERNAL_ERROR]', 'cmd package set-home-activity': 'Success'});
+    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED_INTERNAL_ERROR]', 'cmd package set-home-activity': 'Success', 'pm path': 'package:/data/app/o/base.apk'});
     final steps = await finish(uninstallOps(adb));
     expect(steps.firstWhere((s) => s.id == 'uninstall').state, StepState.failed);
     expect(adb.log.contains('wm density reset'), isFalse);
@@ -332,6 +332,22 @@ void main() {
     expect(op.title, 'Removing Brave');
     await finish(op);
     expect(adb.log, ['pm uninstall com.brave.browser']);
+  });
+
+  test('removing an app that is already gone is done, with a note', () async {
+    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED_INTERNAL_ERROR]', 'pm path': ''});
+    final op = uninstallOtherOps(adb, 'com.brave.browser');
+    final steps = await finish(op);
+    expect(op.failed, isFalse);
+    expect(steps.single.state, StepState.done);
+    expect(steps.single.detail, kAlreadyRemoved);
+  });
+
+  test('a removal that fails while the app is still there stays failed', () async {
+    final adb = FakeAdb(answers: {'pm uninstall': 'Failure [DELETE_FAILED_USER_RESTRICTED]', 'pm path': 'package:/data/app/b/base.apk'});
+    final op = uninstallOtherOps(adb, 'com.brave.browser');
+    await finish(op);
+    expect(op.failed, isTrue);
   });
 
   test('OpenDash installs ask for update alerts afterwards; other work does not', () {
