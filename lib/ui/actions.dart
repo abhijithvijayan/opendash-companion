@@ -443,6 +443,30 @@ Future<void> uninstallOther(
   _run(context, ref, uninstallOtherOps(ref.read(adbProvider), pkg));
 }
 
+/// Removes every app OpenDash warns about, and switches OpenDash Helper
+/// back on, after a confirm that says all of it and what stays.
+Future<void> cleanUpWarned(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> packages, {
+  required String names,
+  required bool helper,
+}) async {
+  final ok = await confirm(
+    context,
+    title: 'Clean up after $names?',
+    body: '$kParkedWarning\n\nThis:\n'
+        '${[for (final p in packages) '• uninstalls $p and its data'].join('\n')}'
+        '${helper ? '\n• switches OpenDash Helper back on, keeping every other accessibility service as it is' : ''}'
+        '\n\nThe scooter stays in service mode if one of these apps switched it on: '
+        'switching it back closes the network connection this app reaches the scooter by.',
+    confirm: 'Clean up',
+    danger: true,
+  );
+  if (!ok || !context.mounted) return;
+  _run(context, ref, cleanUpWarnedOps(ref.read(adbProvider), packages, helper: helper));
+}
+
 Future<void> updateCompanion(
   BuildContext context,
   WidgetRef ref,
