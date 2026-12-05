@@ -27,7 +27,13 @@ void callbackDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     final prefs = Prefs(await SharedPreferences.getInstance());
     await initNotifications();
-    return runUpdateCheck(prefs: prefs, client: http.Client(), notify: showUpdateNotification);
+    if (!prefs.notifyUpdates || !await notificationsAllowed()) return true;
+    final client = http.Client();
+    try {
+      return await runUpdateCheck(prefs: prefs, client: client, notify: showUpdateNotification);
+    } finally {
+      client.close();
+    }
   });
 }
 
@@ -42,24 +48,23 @@ Future<void> main() async {
   unawaited(
     CompanionCatalog.refresh(prefs, http.Client()).then((_) => CompanionCatalog.seedSeen(prefs, beta: beta)),
   );
-  try {
-    await initNotifications();
-    await requestNotificationPermission();
-  } catch (_) {
-    // A denied or unavailable permission must not block launch or scheduling.
-  }
-  try {
-    await Workmanager().initialize(callbackDispatcher);
-    if (prefs.notifyUpdates) await scheduleUpdateCheck();
-  } catch (_) {
-    // Notices are optional: never let them block launch.
-  }
   // The log lives with the app's files: the temp directory is wiped on every update.
   final log = AppLog(File('${await AdbHostApi().filesDir()}/logs/companion.log'));
   runApp(ProviderScope(
     overrides: [prefsProvider.overrideWithValue(prefs), appLogProvider.overrideWithValue(log)],
     child: const CompanionApp(),
   ));
+  unawaited(_startUpdateNotifications(prefs));
+}
+
+Future<void> _startUpdateNotifications(Prefs prefs) async {
+  try {
+    await initNotifications();
+    await Workmanager().initialize(callbackDispatcher);
+    if (await notificationsAllowed() && prefs.notifyUpdates) await scheduleUpdateCheck();
+  } catch (_) {
+    // The app can still check for releases in the foreground.
+  }
 }
 
 class CompanionApp extends ConsumerStatefulWidget {
@@ -70,6 +75,8 @@ class CompanionApp extends ConsumerStatefulWidget {
 }
 
 class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBindingObserver {
+  DateTime? _pausedAt;
+
   @override
   void initState() {
     super.initState();
@@ -84,17 +91,21 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // "Check every time the app opens": coming back to it counts.
-    if (state == AppLifecycleState.resumed) {
-      ref.invalidate(openDashReleaseProvider);
-      ref.invalidate(companionReleaseProvider);
-    }
+    if (state == AppLifecycleState.paused) _pausedAt ??= DateTime.now();
+    if (state != AppLifecycleState.resumed) return;
+    final pausedAt = _pausedAt;
+    _pausedAt = null;
+    // A quick trip to the browser, APK picker or permission dialog should
+    // leave the release the rider is working with in place.
+    if (pausedAt == null || DateTime.now().difference(pausedAt) < const Duration(minutes: 5)) return;
+    ref.invalidate(openDashReleaseProvider);
+    ref.invalidate(companionReleaseProvider);
   }
 
   @override
   Widget build(BuildContext context) {
     final accepted = ref.watch(ackProvider);
-    ref.listen(autoSendProvider, (_, _) {});
+    if (accepted) ref.listen(autoSendProvider, (_, _) {});
     return MaterialApp(
       title: 'OpenDash Companion',
       debugShowCheckedModeBanner: false,

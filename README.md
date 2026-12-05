@@ -97,13 +97,15 @@ Drawn by the app's own code against a demo scooter (see [Making the Screenshots]
 1. **Get the app, once.** It isn't on the Play Store: on an Android phone (Android 10 or later), download `opendash-companion-<version>.apk` from the [latest release](https://github.com/abhijithvijayan/opendash-companion/releases/latest) and open it. Android asks once to allow installs from your browser. From then on the app updates itself.
 2. Put the phone on the same Wi-Fi as the scooter, on the scooter's hotspot, or share the phone's hotspot with the scooter.
 3. Open the app, tap **Scan** (or type the scooter's address) and connect.
-4. With the scooter parked, tap **Install OpenDash**. You never download OpenDash yourself: the app fetches the latest release from GitHub, checks it and installs it.
+4. With the scooter parked, tap **Install OpenDash**. Companion checks the release and installs it. If GitHub’s release lookup fails, Companion automatically tries the published release manifest.
+
+You can also tap **Install from a file** at any time on the connected scooter screen. If the APK is already on your phone, tap **Choose APK**. If you need it, tap **Download from GitHub**, download the OpenDash APK under **Assets**, then return to Companion and choose it from **Downloads**.
 
 Every release is signed with the same key. You can check a download with `apksigner verify --print-certs opendash-companion-<version>.apk`; the certificate's SHA-256 is given in each release's notes.
 
 ## Updating
 
-The app checks for a new OpenDash and a new version of itself each time you open it. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
+Companion checks for OpenDash and Companion releases in the background when you open it. Returning from a short trip to the browser or file picker keeps the current release. You can pull to refresh at any time. To get Android alerts, turn on **About → Notify me about updates**. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
 
 Pick the **Release channel** on the scooter screen: **Stable** for tested releases only, or **Beta** to install test builds of OpenDash, and get those of this app, as soon as they are out. Betas may have bugs. On Beta you still get every stable release that is newer than your beta, and going back to Stable never puts an older build on the scooter: you stay on the beta until a newer stable release comes out. The screen says which channel the scooter is on now. The choice goes to OpenDash with the next install or update, and OpenDash's own updates then follow it too (Settings, Updates, Beta updates on the scooter is the same switch). Until you change it here, the app follows the setting OpenDash already has.
 

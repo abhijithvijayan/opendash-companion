@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../scooter/operations.dart';
 import '../state/providers.dart';
+import 'report_actions.dart' show openUrl;
 
 class ProgressScreen extends ConsumerWidget {
   const ProgressScreen({super.key});
@@ -53,8 +53,21 @@ class ProgressScreen extends ConsumerWidget {
                     OutlinedButton.icon(
                       icon: const Icon(Icons.open_in_new_rounded),
                       label: const Text('Download from GitHub'),
-                      onPressed: () => launchUrl(Uri.parse(op.manual!.url), mode: LaunchMode.externalApplication).catchError((_) => false),
+                      onPressed: () => openUrl(context, ref, op.manual!.url),
                     ),
+                    if (op.manual!.canPickApk) ...[
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.folder_open_rounded),
+                        label: const Text('Choose APK'),
+                        onPressed: ref.watch(actionsEnabledProvider)
+                            ? () {
+                                ref.read(operationProvider.notifier).clear();
+                                Navigator.of(context).pop(true);
+                              }
+                            : null,
+                      ),
+                    ],
                   ],
                 ],
               ),

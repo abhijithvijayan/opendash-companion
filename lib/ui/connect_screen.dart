@@ -136,8 +136,6 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             const SizedBox(height: 6),
             Text("Put the phone on the same Wi-Fi as the scooter, or on the scooter's hotspot, or share the phone's hotspot with it.",
                 style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.4)),
-            if (known != null) OpenDashUpdateNotice(installedBuild: known),
-            const CompanionUpdateNotice(),
             const SizedBox(height: 20),
             TextField(
               controller: _address,
@@ -241,9 +239,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ]),
               ),
             // Before connecting, so the first install already comes from the
-            // chosen channel. Last, so it never pushes Connect off the screen.
+            // chosen channel. Optional updates stay below the connection controls.
             const SizedBox(height: 20),
-            BetaUpdatesTile(status: conn.status, handsOver: false),
+            const BetaUpdatesTile(handsOver: false),
+            if (known != null) OpenDashUpdateNotice(installedBuild: known),
+            const CompanionUpdateNotice(),
           ],
         ),
       ),

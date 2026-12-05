@@ -59,6 +59,18 @@ void main() {
     expect(sent, isEmpty);
   });
 
+  test('no dashboard update alert before a scooter has OpenDash installed', () async {
+    final prefs = await _prefs();
+    for (final recents in [<Recent>[], [const Recent('scooter', build: 0)]]) {
+      await prefs.setRecents(recents);
+      final seen = <String>[];
+      final sent = <String>[];
+      await runUpdateCheck(prefs: prefs, client: _client(seen: seen), notify: (title, _) async => sent.add(title));
+      expect(sent, isEmpty);
+      expect(seen, isNot(contains('https://api.github.com/repos/abhijithvijayan/opendash/releases/latest')));
+    }
+  });
+
   test('not newer than installed does not notify', () async {
     final prefs = await _prefs();
     final sent = <String>[];

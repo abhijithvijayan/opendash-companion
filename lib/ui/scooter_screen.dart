@@ -36,29 +36,29 @@ class BetaUpdatesTile extends ConsumerWidget {
     // An OpenDash that answers this app but names no channel is on stable.
     final now = scooterStatus != null && scooterStatus.openDashInstalled && scooterStatus.accepts != null ? scooterStatus.accepts!.beta ?? false : null;
     final muted = t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
+    final selector = SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<bool>(
+        key: const ValueKey('beta-updates'),
+        segments: const [
+          ButtonSegment(value: false, label: Text('Stable')),
+          ButtonSegment(value: true, label: Text('Beta')),
+        ],
+        selected: {on},
+        showSelectedIcon: false,
+        onSelectionChanged: (v) => ref.read(betaPickProvider.notifier).set(v.first),
+      ),
+    );
     if (scooterStatus == null) {
       return Card(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Release channel', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<bool>(
-                key: const ValueKey('beta-updates'),
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Stable')),
-                  ButtonSegment(value: true, label: Text('Beta')),
-                ],
-                selected: {on},
-                showSelectedIcon: false,
-                onSelectionChanged: (v) => ref.read(betaPickProvider.notifier).set(v.first),
-              ),
-            ),
+        child: ExpansionTile(
+          title: const Text('Release channel'),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          children: [
+            selector,
             const SizedBox(height: 6),
             Text(on ? 'Test builds for this app and the next scooter install.' : 'Tested releases for this app and the next scooter install.', style: muted),
-          ]),
+          ],
         ),
       );
     }
@@ -72,19 +72,7 @@ class BetaUpdatesTile extends ConsumerWidget {
             Text('This scooter is on ${now ? 'Beta' : 'Stable'}.', style: muted),
           ],
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<bool>(
-              key: const ValueKey('beta-updates'),
-              segments: const [
-                ButtonSegment(value: false, label: Text('Stable')),
-                ButtonSegment(value: true, label: Text('Beta')),
-              ],
-              selected: {on},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => ref.read(betaPickProvider.notifier).set(v.first),
-            ),
-          ),
+          selector,
           const SizedBox(height: 10),
           Text(
             [
@@ -218,6 +206,13 @@ class _Body extends ConsumerWidget {
     final handsOver = takesHandoffs(latest?.build) || takesHandoffs(status.openDashBuild);
     final installed = status.openDashInstalled;
 
+    final manualInstall = OutlinedButton.icon(
+      onPressed: enabled ? () => installFromFile(context, ref, release: latest) : null,
+      icon: const Icon(Icons.folder_open_rounded),
+      label: const Text('Install from a file'),
+    );
+    final lookupFailed = check is AsyncData && (check.value is CheckFailed || check.value is ReleaseMissing);
+
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(openDashReleaseProvider);
@@ -234,24 +229,24 @@ class _Body extends ConsumerWidget {
               installedBuild: status.openDashBuild!,
               onUpdate: enabled ? (r) => installFromGitHub(context, ref, r, update: true) : null,
             ),
-          const CompanionUpdateNotice(),
           switch (check) {
             AsyncData(value: CheckFailed(:final why)) => Padding(
                 padding: const EdgeInsets.only(top: 16),
                 child: Notice(
                   icon: Icons.cloud_off_rounded,
                   color: cs.tertiary,
-                  title: "Couldn't check for updates",
-                  body: '$why Everything else still works.',
-                  actions: [TextButton(onPressed: () => ref.invalidate(openDashReleaseProvider), child: const Text('Retry'))],
+                  title: installed ? "Couldn't check for updates" : "Couldn't find an OpenDash download",
+                  body: '$why You can still install from an APK on your phone.',
+                  actions: [manualInstall, TextButton(onPressed: () => ref.invalidate(openDashReleaseProvider), child: const Text('Retry'))],
                 ),
               ),
-            AsyncData(value: ReleaseMissing()) => const Padding(
-                padding: EdgeInsets.only(top: 16),
+            AsyncData(value: ReleaseMissing()) => Padding(
+                padding: const EdgeInsets.only(top: 16),
                 child: Notice(
                     icon: Icons.inventory_2_outlined,
                     title: 'No OpenDash release found',
-                    body: 'GitHub has no published release yet. You can still install from a file.'),
+                    body: 'You can download an APK yourself or choose one already on your phone.',
+                    actions: [manualInstall]),
               ),
             _ => const SizedBox.shrink(),
           },
@@ -355,11 +350,7 @@ class _Body extends ConsumerWidget {
               const SizedBox(height: 10),
             ],
           ],
-          OutlinedButton.icon(
-            onPressed: enabled ? () => installFromFile(context, ref) : null,
-            icon: const Icon(Icons.folder_open_rounded),
-            label: const Text('Install from a file'),
-          ),
+          if (!lookupFailed) manualInstall,
           if (latest != null) ...[
             const SizedBox(height: 4),
             Align(
@@ -399,6 +390,7 @@ class _Body extends ConsumerWidget {
           const SizedBox(height: 12),
           _OtherApps(apps: status.otherApps, enabled: enabled),
           ProblemSection(enabled: enabled),
+          const CompanionUpdateNotice(),
         ],
       ),
     );

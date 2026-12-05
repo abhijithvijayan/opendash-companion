@@ -30,15 +30,19 @@ AccessFallback accessFallbackFor(ProvisionOutcome? provision) =>
 
 typedef Inspect = Future<ApkInfo?> Function(String path);
 
-const ManualRoute _companionByHand = (
-  url: 'https://github.com/$kCompanionRepo/releases/latest',
-  hint: 'You can also download the latest release from GitHub and install it yourself.',
+ManualRoute _companionByHand(Release r) => (
+  url: releasePage(kCompanionRepo, release: r),
+  hint: 'You can also download the Companion APK from GitHub and install it yourself on this phone.',
+  canPickApk: false,
 );
 
-/// Install from a file checks a picked APK against the release key too.
-const ManualRoute _openDashByHand = (
-  url: 'https://github.com/$kOpenDashRepo/releases/latest',
-  hint: 'You can also download the APK from GitHub, then use Install from a file here.',
+const openDashFileHint = 'Already have the OpenDash APK on your phone? Choose it below. '
+    'Otherwise, open the release page, download the .apk under Assets, then return here and choose it from Downloads.';
+
+ManualRoute _openDashByHand(Release r) => (
+  url: releasePage(kOpenDashRepo, release: r),
+  hint: openDashFileHint,
+  canPickApk: true,
 );
 
 /// Empties the downloads directory. Only one operation runs at a time, so
@@ -166,7 +170,7 @@ Operation githubInstallOps(
       await clearDownloads(dir);
     },
     afterwards: usage?.report,
-    manual: _openDashByHand,
+    manual: _openDashByHand(r),
   );
 }
 
@@ -427,7 +431,7 @@ Operation sendToScooterOps(
       ),
     ],
     cleanup: () => clearDownloads(dir),
-    manual: _openDashByHand,
+    manual: _openDashByHand(r),
   );
 }
 
@@ -454,6 +458,6 @@ Operation companionUpdateOps(
       ),
     ],
     cleanup: () => clearDownloads(dir),
-    manual: _companionByHand,
+    manual: _companionByHand(r),
   );
 }

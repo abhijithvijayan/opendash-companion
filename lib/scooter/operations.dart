@@ -60,7 +60,7 @@ class StepWarning implements Exception {
   final String message;
 }
 
-typedef ManualRoute = ({String url, String hint});
+typedef ManualRoute = ({String url, String hint, bool canPickApk});
 
 /// A file left in OpenDash's inbox with an install (`inbox_handoff.dart`:
 /// the theme, the update channel), and whether it goes before OpenDash is

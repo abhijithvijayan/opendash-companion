@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:xml/xml.dart';
 
 const kUserAgent = 'OpenDashCompanion';
 const _notesCap = 8000;
@@ -14,6 +15,7 @@ class Release {
     required this.sha256,
     required this.apkUrl,
     required this.apkName,
+    this.apiAssetUrl,
     this.notes = '',
     this.published = '',
     this.url = '',
@@ -25,6 +27,7 @@ class Release {
   final String sha256;
   final String apkUrl;
   final String apkName;
+  final String? apiAssetUrl;
   final String notes;
 
   /// `YYYY-MM-DD`.
@@ -33,6 +36,13 @@ class Release {
 
   /// Marked a pre-release on GitHub: offered on the beta channel only.
   final bool prerelease;
+}
+
+/// Prefer the release being installed. Without a known release, the list also
+/// includes pre-releases for riders on the beta channel.
+String releasePage(String repo, {Release? release, bool beta = false}) {
+  if (release != null && release.url.isNotEmpty) return release.url;
+  return 'https://github.com/$repo/releases${(release?.prerelease ?? beta) ? '' : '/latest'}';
 }
 
 sealed class ReleaseCheck {
@@ -64,7 +74,7 @@ const kBetaListSize = 5;
 /// highest build among the [kBetaListSize] newest releases, pre-releases
 /// included, so a stable newer than every beta still wins.
 Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, required String jsonAsset, bool beta = false}) async {
-  try {
+  final primary = await _checked(() async {
     final path = beta ? 'releases?per_page=$kBetaListSize' : 'releases/latest';
     final res = await client
         .get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: _headers)
@@ -72,59 +82,123 @@ Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, requ
     if (res.statusCode == 404) return const ReleaseMissing();
     if (res.statusCode != 200) return CheckFailed('GitHub answered ${res.statusCode}.');
     final gh = jsonDecode(res.body);
-    if (!beta) return gh is Map ? await _describe(client, gh, jsonAsset) : const CheckFailed('GitHub sent something unexpected.');
-    if (gh is! List) return const CheckFailed('GitHub sent something unexpected.');
-    final checks = await Future.wait([
-      for (final r in gh)
-        if (r is Map && r['draft'] != true) _describe(client, r, jsonAsset),
-    ]);
-    Release? best;
-    for (final c in checks) {
-      if (c is ReleaseFound && (best == null || c.release.build > best.build)) best = c.release;
+    if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh);
+    if (beta && gh is List) {
+      return _highest([
+        for (final r in gh)
+          if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r),
+      ]);
     }
-    if (best != null) return ReleaseFound(best);
-    return checks.whereType<CheckFailed>().firstOrNull ?? const ReleaseMissing();
-  } on TimeoutException {
-    return const CheckFailed('GitHub did not answer in time.');
-  } on SocketException {
-    return const CheckFailed('No internet connection.');
-  } on http.ClientException {
-    return const CheckFailed('No internet connection.');
-  } on FormatException {
     return const CheckFailed('GitHub sent something unexpected.');
-  }
+  });
+  if (primary is ReleaseFound) return primary;
+
+  // Release assets and the public Atom feed are served outside the REST API.
+  final fallback = beta
+      ? await _checked(() => _fromFeed(client, repo, jsonAsset))
+      : await _describe(client, repo, jsonAsset);
+  if (fallback is ReleaseMissing && primary is CheckFailed) return primary;
+  return fallback;
 }
 
-Future<ReleaseCheck> _describe(http.Client client, Map gh, String jsonAsset) async {
-  try {
-    final assets = {
-      for (final a in (gh['assets'] as List? ?? const []))
-        if (a is Map && a['name'] is String && a['browser_download_url'] is String) a['name'] as String: a['browser_download_url'] as String,
-    };
-    final jsonUrl = assets[jsonAsset];
-    if (jsonUrl == null) return const ReleaseMissing();
-    final jr = await client.get(Uri.parse(jsonUrl), headers: {'User-Agent': kUserAgent}).timeout(const Duration(seconds: 20));
-    if (jr.statusCode != 200) return CheckFailed('The release description could not be downloaded (${jr.statusCode}).');
-    final j = jsonDecode(jr.body);
-    if (j is! Map || j['build'] is! int || j['apk'] is! String || j['sha256'] is! String) return const ReleaseMissing();
-    final apkUrl = assets[j['apk']];
+Future<ReleaseCheck> _highest(List<Future<ReleaseCheck>> candidates) async {
+  final checks = await Future.wait(candidates);
+  Release? best;
+  for (final c in checks) {
+    if (c is ReleaseFound && (best == null || c.release.build > best.build)) best = c.release;
+  }
+  if (best != null) return ReleaseFound(best);
+  return checks.whereType<CheckFailed>().firstOrNull ?? const ReleaseMissing();
+}
+
+Future<ReleaseCheck> _fromFeed(http.Client client, String repo, String jsonAsset) async {
+  final res = await _get(client, 'https://github.com/$repo/releases.atom');
+  if (res.statusCode == 404) return const ReleaseMissing();
+  if (res.statusCode != 200) return CheckFailed('The release list could not be downloaded (${res.statusCode}).');
+  final feed = XmlDocument.parse(res.body).childElements.firstOrNull;
+  if (feed == null || feed.name.local != 'feed') return const CheckFailed('GitHub sent something unexpected.');
+  final tagPrefix = 'https://github.com/$repo/releases/tag/';
+  final tags = <String>{};
+  for (final entry in feed.findElements('entry').take(kBetaListSize)) {
+    final link = entry.findElements('link').where((l) => l.getAttribute('rel') == 'alternate').firstOrNull?.getAttribute('href');
+    if (link != null && link.startsWith(tagPrefix)) {
+      final tag = link.substring(tagPrefix.length);
+      if (tag.startsWith('v') && _version.hasMatch(tag.substring(1))) tags.add(tag);
+    }
+  }
+  return _highest([for (final tag in tags) _describe(client, repo, jsonAsset, tag: tag)]);
+}
+
+Future<http.Response> _get(http.Client client, String url) =>
+    client.get(Uri.parse(url), headers: {'User-Agent': kUserAgent}).timeout(const Duration(seconds: 20));
+
+// Both release workflows publish tag v<version> and a versioned APK.
+final _version = RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$');
+final _apkName = RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk$');
+
+Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset, {Map? gh, String? tag}) => _checked(() async {
+  final base = 'https://github.com/$repo/releases';
+  final assets = <String, ({String url, int? id})>{};
+  if (gh != null) {
+    final list = gh['assets'];
+    if (list is! List) return const ReleaseMissing();
+    for (final a in list) {
+      if (a case {'name': String name, 'browser_download_url': String url}) {
+        assets[name] = (url: url, id: a['id'] is int ? a['id'] as int : null);
+      }
+    }
+  }
+  final jsonUrl = switch ((gh, tag)) {
+    (Map(), _) => assets[jsonAsset]?.url,
+    (_, final String t) => '$base/download/$t/$jsonAsset',
+    _ => '$base/latest/download/$jsonAsset',
+  };
+  if (jsonUrl == null) return const ReleaseMissing();
+  final res = await _get(client, jsonUrl);
+  if (res.statusCode == 404) return const ReleaseMissing();
+  if (res.statusCode != 200) return CheckFailed('The release description could not be downloaded (${res.statusCode}).');
+  final j = jsonDecode(res.body);
+  if (j case {'build': int build, 'apk': String apk, 'sha256': String sha}) {
+    if (!_apkName.hasMatch(apk)) return const ReleaseMissing();
+    final version = j['version'] is String ? j['version'] as String : '$build';
+    final releaseTag = 'v$version';
+    if (gh == null) {
+      if (!_version.hasMatch(version) || !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(sha)) return const ReleaseMissing();
+      if (tag != null && tag != releaseTag) return const ReleaseMissing();
+    }
+    final apkUrl = gh == null ? '$base/download/$releaseTag/$apk' : assets[apk]?.url;
     if (apkUrl == null) return const ReleaseMissing();
-    final body = gh['body'] is String ? (gh['body'] as String).replaceAll('\r\n', '\n') : '';
-    final published = gh['published_at'] is String ? gh['published_at'] as String : '';
+    final body = gh?['body'] is String ? (gh!['body'] as String).replaceAll('\r\n', '\n') : '';
+    final published = gh?['published_at'] is String ? gh!['published_at'] as String : '';
     return ReleaseFound(Release(
-      version: j['version'] is String ? j['version'] as String : '${j['build']}',
-      build: j['build'] as int,
-      sha256: (j['sha256'] as String).toLowerCase(),
+      version: version,
+      build: build,
+      sha256: sha.toLowerCase(),
       apkUrl: apkUrl,
-      apkName: j['apk'] as String,
+      apkName: apk,
+      apiAssetUrl: switch (assets[apk]?.id) {
+        final int id => 'https://api.github.com/repos/$repo/releases/assets/$id',
+        null => null,
+      },
       notes: body.length > _notesCap ? body.substring(0, _notesCap) : body,
       published: published.length >= 10 ? published.substring(0, 10) : published,
-      url: gh['html_url'] is String ? gh['html_url'] as String : '',
-      prerelease: gh['prerelease'] == true,
+      url: switch (gh) {
+        null => '$base/tag/$releaseTag',
+        {'html_url': String url} => url,
+        _ => '',
+      },
+      prerelease: gh == null ? tag != null && version.contains('-') : gh['prerelease'] == true,
     ));
+  }
+  return const ReleaseMissing();
+});
+
+Future<ReleaseCheck> _checked(Future<ReleaseCheck> Function() lookup) async {
+  try {
+    return await lookup();
   } on TimeoutException {
     return const CheckFailed('GitHub did not answer in time.');
-  } on SocketException {
+  } on IOException {
     return const CheckFailed('No internet connection.');
   } on http.ClientException {
     return const CheckFailed('No internet connection.');
@@ -139,21 +213,43 @@ bool offerUpdate(Release r, {required int? installedBuild, int skippedBuild = 0}
   return r.build > installedBuild && r.build != skippedBuild;
 }
 
-/// Throws [TimeoutException] when nothing arrives for [idleTimeout]: a
-/// hotspot whose upstream died keeps the socket open and sends nothing.
 /// Thrown by [download] when the rider cancels mid-transfer.
 class DownloadCancelled implements Exception {
   const DownloadCancelled();
 }
 
+/// Retries a failed transfer once when GitHub supplied an asset ID. Opening the
+/// file again truncates a partial transfer before the usual checksum check.
 Future<String> download(http.Client client, Release r, Directory dir, void Function(int sent, int total) onProgress,
     {Duration idleTimeout = const Duration(seconds: 30), bool Function()? isCancelled}) async {
   await dir.create(recursive: true);
-  final req = http.Request('GET', Uri.parse(r.apkUrl))..headers['User-Agent'] = kUserAgent;
-  final res = await client.send(req).timeout(idleTimeout);
-  if (res.statusCode != 200) throw HttpException('Download failed (${res.statusCode}).');
-  final total = res.contentLength ?? 0;
   final file = File('${dir.path}/${r.apkName.replaceAll('/', '_')}');
+  Future<String> fetch(String url) {
+    if (isCancelled?.call() ?? false) throw const DownloadCancelled();
+    final req = http.Request('GET', Uri.parse(url))
+      ..headers['User-Agent'] = kUserAgent
+      ..headers['Accept'] = 'application/octet-stream';
+    return _downloadToFile(client, req, file, onProgress, idleTimeout, isCancelled);
+  }
+
+  try {
+    return await fetch(r.apkUrl);
+  } catch (e) {
+    final transferFailed = e is HttpException || e is SocketException || e is http.ClientException || e is TimeoutException;
+    if (!transferFailed || r.apiAssetUrl == null) rethrow;
+    onProgress(0, 0);
+    return fetch(r.apiAssetUrl!);
+  }
+}
+
+Future<String> _downloadToFile(http.Client client, http.Request req, File file, void Function(int, int) onProgress,
+    Duration idleTimeout, bool Function()? isCancelled) async {
+  final res = await client.send(req).timeout(idleTimeout);
+  if (res.statusCode != 200) {
+    await res.stream.listen(null).cancel();
+    throw HttpException('Download failed (${res.statusCode}).');
+  }
+  final total = res.contentLength ?? 0;
   final sink = file.openWrite();
   var sent = 0;
   try {

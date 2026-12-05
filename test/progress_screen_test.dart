@@ -34,7 +34,7 @@ Future<void> settle(WidgetTester t) async {
   }
 }
 
-const _manual = (url: 'https://github.com/abhijithvijayan/opendash-companion/releases/latest', hint: 'Get it by hand.');
+const _manual = (url: 'https://github.com/abhijithvijayan/opendash-companion/releases/latest', hint: 'Get it by hand.', canPickApk: false);
 
 void main() {
   testWidgets('a failed update offers the release page to download it by hand', (t) async {

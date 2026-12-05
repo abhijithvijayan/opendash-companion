@@ -7,6 +7,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opendash_companion/releases/release.dart';
 
+const _repo = 'abhijithvijayan/opendash';
+const _base = 'https://github.com/$_repo/releases';
+const _manifest = 'opendash-release.json';
+final _checksum = 'a1' * 32;
 const _latest = 'https://api.github.com/repos/abhijithvijayan/opendash/releases/latest';
 
 Map<String, Object?> _github({bool withJson = true, bool withApk = true}) => {
@@ -16,7 +20,7 @@ Map<String, Object?> _github({bool withJson = true, bool withApk = true}) => {
       'body': 'Faster gauges.\n\n- Fixes the clock.',
       'assets': [
         if (withJson) {'name': 'opendash-release.json', 'browser_download_url': 'https://dl/opendash-release.json'},
-        if (withApk) {'name': 'opendash-0.2.1.apk', 'browser_download_url': 'https://dl/opendash-0.2.1.apk'},
+        if (withApk) {'id': 42, 'name': 'opendash-0.2.1.apk', 'browser_download_url': 'https://dl/opendash-0.2.1.apk'},
       ],
     };
 
@@ -60,6 +64,73 @@ void main() {
     final offline = MockClient((_) async => throw const SocketException('Failed host lookup'));
     expect(await fetchLatest(offline, repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json'), isA<CheckFailed>());
     expect(await fetchLatest(_client(status: 403), repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json'), isA<CheckFailed>());
+  });
+
+  for (final status in [403, 429, 503]) {
+    test('HTTP $status automatically falls back to the stable manifest', () async {
+      final seen = <String>[];
+      final client = MockClient((req) async {
+        seen.add(req.url.toString());
+        if (seen.last == _latest) return http.Response('', status);
+        return http.Response(jsonEncode({..._json, 'sha256': _checksum}), 200);
+      });
+      final result = await fetchLatest(client, repo: _repo, jsonAsset: _manifest);
+      final r = (result as ReleaseFound).release;
+      expect(seen, [_latest, '$_base/latest/download/$_manifest']);
+      expect(r.build, 2041);
+      expect(r.sha256, _checksum);
+      expect(r.apkUrl, '$_base/download/v0.2.1/opendash-0.2.1.apk');
+      expect(r.url, '$_base/tag/v0.2.1');
+    });
+  }
+
+  test('beta fallback takes the highest build from the feed and its tagged manifests', () async {
+    const versions = {'0.4.0-beta.1': 39951, '0.3.0': 30000};
+    final feed = '<feed xmlns="http://www.w3.org/2005/Atom">'
+        '${versions.keys.map((v) => '<entry><link rel="alternate" href="$_base/tag/v$v"/></entry>').join()}'
+        '</feed>';
+    final client = MockClient((req) async {
+      final u = req.url.toString();
+      if (req.url.host == 'api.github.com') return http.Response('', 429);
+      if (u == '$_base.atom') return http.Response(feed, 200);
+      for (final e in versions.entries) {
+        if (u == '$_base/download/v${e.key}/$_manifest') {
+          return http.Response(jsonEncode({'version': e.key, 'apk': 'o.apk', 'build': e.value, 'sha256': _checksum}), 200);
+        }
+      }
+      fail('Unexpected request: $u');
+    });
+    final r = ((await fetchLatest(client, repo: _repo, jsonAsset: _manifest, beta: true)) as ReleaseFound).release;
+    expect(r.build, 39951);
+    expect(r.prerelease, isTrue);
+    expect(r.apkUrl, '$_base/download/v0.4.0-beta.1/o.apk');
+  });
+
+  test('a malformed fallback or a manifest with an unsafe filename never produces an install offer', () async {
+    for (final body in ['{', jsonEncode({..._json, 'apk': '../file.apk', 'sha256': _checksum})]) {
+      final client = MockClient((req) async => req.url.host == 'api.github.com' ? http.Response('', 403) : http.Response(body, 200));
+      expect(await fetchLatest(client, repo: _repo, jsonAsset: _manifest), isA<CheckFailed>());
+    }
+  });
+
+  test('a failed APK transfer retries the same asset from the API', () async {
+    final dir = await Directory.systemTemp.createTemp('asset-retry');
+    addTearDown(() => dir.delete(recursive: true));
+    final gh = _github();
+    final seen = <String>[];
+    final client = MockClient((req) async {
+      final u = req.url.toString();
+      seen.add(u);
+      if (u == _latest) return http.Response(jsonEncode(gh), 200);
+      if (u == 'https://dl/$_manifest') return http.Response(jsonEncode(_json), 200);
+      if (u == 'https://dl/opendash-0.2.1.apk') return http.Response('', 503);
+      expect(req.headers['Accept'], 'application/octet-stream');
+      return http.Response.bytes([2, 3, 4], 200);
+    });
+    final r = ((await fetchLatest(client, repo: _repo, jsonAsset: _manifest)) as ReleaseFound).release;
+    final path = await download(client, r, dir, (_, _) {});
+    expect(seen, [_latest, 'https://dl/$_manifest', r.apkUrl, 'https://api.github.com/repos/$_repo/releases/assets/42']);
+    expect(await File(path).readAsBytes(), [2, 3, 4]);
   });
 
   test('Windows line endings in the notes are normalised', () async {

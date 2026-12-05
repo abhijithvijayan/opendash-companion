@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../releases/notifications.dart';
 import '../releases/update_schedule.dart';
 import '../state/providers.dart';
 import 'ack_screen.dart';
@@ -216,29 +217,68 @@ class AboutScreen extends ConsumerWidget {
   }
 }
 
+final _notificationsAllowed = FutureProvider.autoDispose<bool>((ref) => notificationsAllowed());
+
 class _NotifyToggle extends ConsumerStatefulWidget {
   @override
   ConsumerState<_NotifyToggle> createState() => _NotifyToggleState();
 }
 
 class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
+  bool _saving = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(_notificationsAllowed));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _set(bool enable) async {
+    final prefs = ref.read(prefsProvider);
+    setState(() => _saving = true);
+    try {
+      if (enable && !await notificationsAllowed() && !await requestNotificationPermission()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('To get update alerts, allow notifications in Android settings.')));
+        }
+        return;
+      }
+      if (enable) {
+        await scheduleUpdateCheck();
+        await prefs.setNotifyUpdates(true);
+      } else {
+        await prefs.setNotifyUpdates(false);
+        await cancelUpdateCheck();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change update notifications. Try again.")));
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(_notificationsAllowed);
+        setState(() => _saving = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(prefsProvider);
+    final allowed = ref.watch(_notificationsAllowed);
     return SwitchListTile(
       key: const ValueKey('about-notify-updates'),
       secondary: const Icon(Icons.notifications_outlined),
       title: const Text('Notify me about updates'),
       subtitle: const Text('Checks GitHub a few times a day for new releases'),
-      value: prefs.notifyUpdates,
-      onChanged: (v) async {
-        await prefs.setNotifyUpdates(v);
-        if (!mounted) return;
-        setState(() {});
-        try {
-          await (v ? scheduleUpdateCheck() : cancelUpdateCheck());
-        } catch (_) {}
-      },
+      value: ref.watch(prefsProvider).notifyUpdates && allowed.value == true,
+      onChanged: _saving || allowed.isLoading ? null : _set,
     );
   }
 }

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,26 @@ import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/ui/actions.dart';
 import 'package:opendash_companion/ui/report_actions.dart';
 import 'fake_adb.dart';
+
+class _ApkPicker extends FilePicker {
+  int calls = 0;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle, String? initialDirectory, FileType type = FileType.any,
+    List<String>? allowedExtensions, Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false, int compressionQuality = 0, bool allowMultiple = false,
+    bool withData = false, bool withReadStream = false, bool lockParentWindow = false, bool readSequential = false,
+  }) async {
+    calls++;
+    expect(type, FileType.custom);
+    expect(allowedExtensions, ['apk']);
+    return null;
+  }
+
+  @override
+  Future<bool?> clearTemporaryFiles() async => true;
+}
 
 class _SecondTime extends FakeAdb {
   _SecondTime() : super(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'}) {
@@ -118,6 +140,7 @@ Future<void> pumpApp(WidgetTester t,
     httpProvider.overrideWithValue(client ?? MockClient((_) async => http.Response('', 404))),
     appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
     reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
+    downloadDirProvider.overrideWithValue(Directory('${tmp.path}/downloads')),
     if (hostApi != null) hostApiProvider.overrideWithValue(hostApi),
     if (opener != null) urlOpenerProvider.overrideWithValue(opener),
   ], child: const CompanionApp()));
@@ -125,6 +148,140 @@ Future<void> pumpApp(WidgetTester t,
 }
 
 void main() {
+  testWidgets('an arriving update leaves Connect and Scan in place and the channel choice is optional', (t) async {
+    final pending = Completer<void>();
+    final github = _releases(2050, '0.2.2');
+    var checks = 0;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('/releases/latest')) {
+        checks++;
+        await pending.future;
+      }
+      return github.get(req.url);
+    });
+    await pumpApp(t, prefs: {
+      'ack_version': kAckVersion,
+      'recents': jsonEncode([{'host': '10.1.1.5', 'build': 2041}]),
+    }, client: client);
+    final connect = find.text('Connect');
+    final scan = find.text('Scan');
+    final before = (t.getCenter(connect), t.getCenter(scan));
+    await t.enterText(find.byType(TextField), '10.1.1.6');
+    pending.complete();
+    await t.pumpAndSettle();
+    expect((t.getCenter(connect), t.getCenter(scan)), before);
+    expect(find.text('10.1.1.6'), findsOneWidget);
+    expect(find.text('Beta'), findsNothing);
+    for (final state in [
+      AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+      AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
+    expect(checks, 1);
+
+    final channel = find.text('Release channel');
+    await t.scrollUntilVisible(channel.hitTestable(), 180, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await t.tap(channel);
+    await t.pumpAndSettle();
+    final beta = find.text('Beta');
+    await t.scrollUntilVisible(beta.hitTestable(), 100, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await t.tap(beta);
+    await t.pumpAndSettle();
+    expect(t.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('beta-updates'))).selected, {true});
+  });
+
+  testWidgets('a first install can choose a local APK while the fallback runs or after both routes fail', (t) async {
+    final manifest = Completer<http.Response>();
+    final opened = <Uri>[];
+    final picker = _ApkPicker();
+    FilePicker.platform = picker;
+    final client = MockClient((req) async {
+      if (req.url.toString() == 'https://github.com/$kOpenDashRepo/releases/latest/download/opendash-release.json') return manifest.future;
+      return http.Response('', 403);
+    });
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'}),
+        client: client, opener: (url) async { opened.add(url); return true; });
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+
+    final manual = find.text('Install from a file');
+    await t.scrollUntilVisible(manual, 150);
+    await t.tap(manual);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Choose APK'));
+    await t.pumpAndSettle();
+    expect(picker.calls, 1);
+    expect(opened, isEmpty);
+
+    manifest.complete(http.Response('', 503));
+    await t.pumpAndSettle();
+    await t.ensureVisible(manual);
+    expect(find.text("Couldn't find an OpenDash download"), findsOneWidget);
+    await t.tap(manual);
+    await t.pumpAndSettle();
+    expect(find.textContaining('under Assets'), findsOneWidget);
+    await t.tap(find.text('Download from GitHub'));
+    await t.pumpAndSettle();
+    expect(opened.single.toString(), 'https://github.com/$kOpenDashRepo/releases/latest');
+    await t.tap(find.text('Choose APK'));
+    await t.pumpAndSettle();
+    expect(picker.calls, 2);
+  });
+
+  testWidgets('a first install found by the fallback can recover from a failed APK transfer', (t) async {
+    final picker = _ApkPicker();
+    FilePicker.platform = picker;
+    final opened = <Uri>[];
+    final client = MockClient((req) async {
+      if (req.url.host == 'api.github.com') return http.Response('', 403);
+      if (req.url.path.endsWith('.apk')) return http.Response('', 503);
+      return http.Response(jsonEncode({'version': '0.2.1', 'build': 2041, 'apk': 'opendash.apk', 'sha256': 'af' * 32}), 200);
+    });
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'}),
+        client: client, opener: (url) async { opened.add(url); return true; });
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    final install = find.text('Install OpenDash 0.2.1');
+    expect(install, findsOneWidget);
+    expect(find.text("Couldn't find an OpenDash download"), findsNothing);
+    final manual = find.text('Install from a file');
+    await t.scrollUntilVisible(manual, 150);
+    await t.tap(manual);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Choose APK'));
+    await t.pumpAndSettle();
+    expect(picker.calls, 1);
+    expect(opened, isEmpty);
+
+    await t.scrollUntilVisible(install, -150);
+    await t.tap(install);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Install'));
+    for (var i = 0; i < 100 && find.text('Done').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Done'), findsOneWidget);
+    await t.pumpAndSettle();
+    final download = find.text('Download from GitHub');
+    await t.scrollUntilVisible(download, 200);
+    await t.tap(download);
+    await t.pumpAndSettle();
+    expect(opened.single.toString(), 'https://github.com/$kOpenDashRepo/releases/tag/v0.2.1');
+    final choose = find.text('Choose APK');
+    await t.scrollUntilVisible(choose, 100);
+    await t.tap(choose);
+    await t.pumpAndSettle();
+    expect(picker.calls, 2);
+    expect(find.text('Your scooter'), findsOneWidget);
+  });
+
   testWidgets('first launch shows the acknowledgement; accepting it opens Connect', (t) async {
     await pumpApp(t);
     expect(find.text('Before you start'), findsOneWidget);

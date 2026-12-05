@@ -801,7 +801,8 @@ void main() {
         op.manual?.url,
         'https://github.com/$kOpenDashRepo/releases/latest',
       );
-      expect(op.manual?.hint, contains('Install from a file'));
+      expect(op.manual?.canPickApk, isTrue);
+      expect(op.manual?.hint, contains('Downloads'));
     }
   });
 

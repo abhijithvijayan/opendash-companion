@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +42,31 @@ void main() {
     await tester.scrollUntilVisible(find.text('Kadb'), -200);
     expect(find.text('Kadb'), findsOneWidget);
     expect(find.text('Archivo'), findsOneWidget);
+  });
+
+  testWidgets('notification permission is requested only when turning on alerts', (t) async {
+    AndroidFlutterLocalNotificationsPlugin.registerWith();
+    const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+    final calls = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return false;
+    });
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(ProviderScope(
+      overrides: [prefsProvider.overrideWithValue(Prefs(await SharedPreferences.getInstance()))],
+      child: const MaterialApp(home: AboutScreen()),
+    ));
+    final toggle = find.byKey(const ValueKey('about-notify-updates'));
+    await t.scrollUntilVisible(toggle, 120);
+    await t.pumpAndSettle();
+    expect(t.widget<SwitchListTile>(toggle).value, isFalse);
+    expect(calls, contains('areNotificationsEnabled'));
+    expect(calls, isNot(contains('requestNotificationsPermission')));
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(calls.where((m) => m == 'requestNotificationsPermission'), hasLength(1));
+    expect(t.widget<SwitchListTile>(toggle).value, isFalse);
   });
 
   testWidgets('the licence page lists the Android libraries and the font', (tester) async {

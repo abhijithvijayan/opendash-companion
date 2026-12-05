@@ -19,20 +19,21 @@ Future<bool> runUpdateCheck({
   try {
     if (!prefs.notifyUpdates) return true;
 
-    final builds = [for (final r in prefs.recents) r.build ?? 0];
-    final installedOpenDash = builds.isEmpty ? 0 : builds.reduce((a, b) => a > b ? a : b);
+    final installedOpenDash = CompanionCatalog.openDashBuild(prefs);
 
     final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
-    final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
-    final odNotice = decideNotice(
-      latest: od is ReleaseFound ? od.release : null,
-      installedBuild: installedOpenDash,
-      skippedBuild: prefs.skippedOpenDash,
-      lastNotifiedBuild: prefs.lastNotifiedOpenDash,
-    );
-    if (odNotice != null) {
-      await notify('OpenDash ${odNotice.version} is available', 'Open the companion to update your scooter.');
-      await prefs.setLastNotifiedOpenDash(odNotice.build);
+    if (installedOpenDash > 0) {
+      final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
+      final odNotice = decideNotice(
+        latest: od is ReleaseFound ? od.release : null,
+        installedBuild: installedOpenDash,
+        skippedBuild: prefs.skippedOpenDash,
+        lastNotifiedBuild: prefs.lastNotifiedOpenDash,
+      );
+      if (odNotice != null) {
+        await notify('OpenDash ${odNotice.version} is available', 'Open the companion to update your scooter.');
+        await prefs.setLastNotifiedOpenDash(odNotice.build);
+      }
     }
 
     // A dev build (build 0) never offers itself an update.

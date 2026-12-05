@@ -23,11 +23,15 @@ Future<void> initNotifications() async {
       );
 }
 
-/// Android 13+ POST_NOTIFICATIONS prompt. A denial just means no notices.
-Future<void> requestNotificationPermission() async {
-  await _plugin
+/// Reading Android's current setting never prompts the rider.
+Future<bool> notificationsAllowed() async =>
+    await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.areNotificationsEnabled() ?? false;
+
+/// Asked only when the rider enables update notifications in About.
+Future<bool> requestNotificationPermission() async {
+  return await _plugin
       .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-      ?.requestNotificationsPermission();
+      ?.requestNotificationsPermission() ?? false;
 }
 
 Future<void> showUpdateNotification(String title, String body) {

@@ -17,6 +17,7 @@ import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
 import 'progress_screen.dart';
+import 'report_actions.dart' show openUrl;
 import 'restart_dialog.dart';
 import 'theme_picker.dart';
 import 'widgets.dart';
@@ -69,7 +70,10 @@ HandoffStep? _termsStep(WidgetRef ref, int? build) {
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
   Navigator.of(context)
-      .push(MaterialPageRoute(builder: (_) => const ProgressScreen()));
+      .push<bool>(MaterialPageRoute(builder: (_) => const ProgressScreen()))
+      .then((choose) {
+        if (choose == true && context.mounted) return _pickApk(context, ref);
+      });
   return done;
 }
 
@@ -122,16 +126,42 @@ void sendToScooter(BuildContext context, WidgetRef ref, Release r) => _run(
   ),
 );
 
+Future<void> installFromFile(BuildContext context, WidgetRef ref, {Release? release}) async {
+  final url = releasePage(kOpenDashRepo, release: release, beta: ref.read(betaChannelProvider));
+  final choose = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Install from a file'),
+      content: const SingleChildScrollView(child: Text(openDashFileHint)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        TextButton.icon(
+          onPressed: () => openUrl(c, ref, url),
+          icon: const Icon(Icons.open_in_new_rounded),
+          label: const Text('Download from GitHub'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(c, true),
+          icon: const Icon(Icons.folder_open_rounded),
+          label: const Text('Choose APK'),
+        ),
+      ],
+    ),
+  );
+  if (choose == true && context.mounted) await _pickApk(context, ref);
+}
+
 /// The picker hands over a copy of the rider's file in this app's cache: that
 /// copy is removed when this ends, however it ends. The rider's own file is
 /// never touched.
-Future<void> installFromFile(BuildContext context, WidgetRef ref) async {
+Future<void> _pickApk(BuildContext context, WidgetRef ref) async {
+  if (!ref.read(actionsEnabledProvider)) return;
   final picked = await FilePicker.platform.pickFiles(
     type: FileType.custom,
     allowedExtensions: const ['apk'],
   );
   final path = picked?.files.single.path;
-  if (path == null || !context.mounted) {
+  if (path == null || !context.mounted || !ref.read(actionsEnabledProvider)) {
     await _clearPicked();
     return;
   }
