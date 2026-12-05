@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/channel_handoff.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/inbox_handoff.dart';
 import 'package:opendash_companion/scooter/terms_handoff.dart';
+import 'package:opendash_companion/scooter/theme_handoff.dart';
 import 'package:opendash_companion/state/terms.dart';
 
 import 'fake_adb.dart';
@@ -48,5 +51,52 @@ void main() {
     final step = steps.firstWhere((s) => s.id == 'terms');
     expect(step.state, StepState.warning);
     expect(step.detail, contains('OpenDash will ask you'));
+  });
+
+  group('on a first install, OpenDash is told on its start what follows', () {
+    const accepts = '$kOpenDashInbox/accepts.json';
+
+    Future<List<String>> starts({required bool makeHome, required bool inboxThere, bool withTheme = true}) async {
+      final adb = FakeAdb(answers: {'am start': 'Status: ok'});
+      await installOps(
+        adb,
+        '/c/o.apk',
+        makeHome: makeHome,
+        terms: termsHandoffStep(adb, inboxThere: inboxThere, poll: Duration.zero),
+        channel: channelHandoffStep(adb, true, inboxThere: inboxThere, poll: Duration.zero),
+        theme: withTheme ? themeHandoffStep(adb, 'apex', inboxThere: inboxThere, poll: Duration.zero) : null,
+      ).run().last;
+      return [for (final c in adb.log) if (c.startsWith('am start')) c];
+    }
+
+    test('the files written after the start, through the home screen or directly', () async {
+      expect(await starts(makeHome: true, inboxThere: false), [
+        'am start -a android.intent.action.MAIN -c android.intent.category.HOME --es $kHandoffExtra terms,channel,theme',
+      ]);
+      expect(await starts(makeHome: false, inboxThere: false, withTheme: false), [
+        'am start -S -W -n $kOpenDashActivity --es $kHandoffExtra terms,channel',
+      ]);
+    });
+
+    test('nothing when every file went before the start: OpenDash reads them as it starts', () async {
+      expect(await starts(makeHome: true, inboxThere: true), [
+        'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+      ]);
+    });
+
+    test('the folder is looked for every 250 ms, for as long as before', () async {
+      expect(kInboxPoll, const Duration(milliseconds: 250));
+      expect(kInboxPoll * kInboxTries, const Duration(seconds: 40));
+      var looks = 0;
+      final adb = FakeAdb(
+        answers: {'am start': 'Status: ok'},
+        onShell: (cmd) => cmd == '[ -f $accepts ]' ? ShellReply(output: '', exitCode: ++looks < 4 ? 1 : 0) : null,
+      );
+      final watch = Stopwatch()..start();
+      final steps = await installOps(adb, '/c/o.apk', makeHome: true, terms: termsHandoffStep(adb, inboxThere: false)).run().last;
+      expect(steps.firstWhere((s) => s.id == 'terms').state, StepState.done);
+      expect(looks, 4);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)), reason: 'three misses at 250 ms, not 2 s each');
+    });
   });
 }

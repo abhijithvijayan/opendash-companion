@@ -38,6 +38,19 @@ const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
 /// nothing is written on the scooter.
 const kOpenDashQueryReceiver = '$kOpenDashPackage/.CompanionQueryReceiver';
 const kRestartCheckAction = '$kOpenDashPackage.RESTART_CHECK';
+
+/// Tells OpenDash a send to its inbox has finished, so it looks now rather
+/// than at its next look, up to 30 s later.
+const kLookInboxAction = '$kOpenDashPackage.LOOK_INBOX';
+
+/// Tells OpenDash this app is about to stop it and install over it, so its
+/// own screen says so first.
+const kUpdatingAction = '$kOpenDashPackage.UPDATING';
+
+/// On OpenDash's start: the inbox files this app writes just after it
+/// (`terms,channel,theme`), so OpenDash waits for them instead of showing
+/// the terms and Classic meanwhile.
+const kHandoffExtra = 'opendash.handoff';
 const kStockPackage = 'com.olaelectric.hmiclient';
 const kStockActivity = 'com.olaelectric.hmiclient/.MainActivity';
 

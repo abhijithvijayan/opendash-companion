@@ -428,6 +428,7 @@ Operation sendToScooterOps(
             adb,
             'mv $inbox/opendash-release.json.part $inbox/opendash-release.json',
           )(step, changed);
+          await askOpenDashToLook(adb);
         },
       ),
     ],

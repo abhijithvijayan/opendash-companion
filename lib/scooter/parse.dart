@@ -130,17 +130,24 @@ class RestartCheck {
 String restartRefusal(RestartCheck c) =>
     '${(c.why ?? 'Park the scooter to restart').replaceFirst(RegExp(r'\.$'), '')}.';
 
+/// The JSON object an OpenDash that answered an ordered broadcast left as
+/// its result (`result=1, data="{…}"`); null for anything else.
+Map<String, Object?>? parseBroadcastAnswer(String out) {
+  final m = RegExp(r'^Broadcast completed: result=(-?\d+)(?:, data="(.*)")?\s*$', multiLine: true).firstMatch(out);
+  if (m == null || m.group(1) != '1' || m.group(2) == null) return null;
+  try {
+    final j = jsonDecode(m.group(2)!);
+    return j is Map ? j.cast<String, Object?>() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// `am broadcast`'s report of the ordered broadcast's result: `result=1,
 /// data="{…}"` from an OpenDash that answered, `result=0` otherwise.
 RestartCheck parseRestartCheck(String out) {
-  final m = RegExp(r'^Broadcast completed: result=(-?\d+)(?:, data="(.*)")?\s*$', multiLine: true).firstMatch(out);
-  if (m == null || m.group(1) != '1' || m.group(2) == null) return RestartCheck.unknown;
-  try {
-    final j = jsonDecode(m.group(2)!);
-    if (j is! Map || j['live'] is! bool || j['ok'] is! bool) return RestartCheck.unknown;
-    final why = j['why'];
-    return RestartCheck(answered: true, live: j['live'] as bool, ok: j['ok'] as bool, why: why is String && why.isNotEmpty ? why : null);
-  } catch (_) {
-    return RestartCheck.unknown;
-  }
+  final j = parseBroadcastAnswer(out);
+  if (j == null || j['live'] is! bool || j['ok'] is! bool) return RestartCheck.unknown;
+  final why = j['why'];
+  return RestartCheck(answered: true, live: j['live'] as bool, ok: j['ok'] as bool, why: why is String && why.isNotEmpty ? why : null);
 }

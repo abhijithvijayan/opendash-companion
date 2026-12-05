@@ -90,7 +90,7 @@ void main() {
       final steps = await installOps(adb, withHelper, makeHome: false).run().last;
       expect(adb.helperInstalled, _helperBytes);
       final log = adb.log;
-      expect(log.sublist(log.indexOf('install helper.apk -r'), log.indexOf('am force-stop $kOpenDashPackage')), [
+      expect(log.sublist(log.indexOf('install helper.apk -r'), log.indexOf('am force-stop $kOpenDashPackage')).where((c) => !c.contains('$kOpenDashPackage.UPDATING')), [
         'install helper.apk -r',
         _get,
         "settings put secure enabled_accessibility_services 'com.a/.A:$_service'",

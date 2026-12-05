@@ -235,19 +235,24 @@ Future<void> _wakeIfAwake(Adb adb) async {
 /// which clears the Kanzi white-screen halt; otherwise start the activity directly.
 /// [stop] false: the app was stopped already, and Android may have started
 /// it again as the home app since; that run is brought forward, not killed.
+///
+/// [handoff]: the ids of the inbox files written just after this start,
+/// told to OpenDash on the start intent ([kHandoffExtra]).
 StepAction _launch(
   Adb adb, {
   required String package,
   required String activity,
   required bool viaHome,
   bool stop = true,
+  List<String> handoff = const [],
 }) => (step, changed) async {
   await _wakeIfAwake(adb);
   if (stop) await adb.shell('am force-stop $package');
+  final extra = handoff.isEmpty ? '' : ' --es $kHandoffExtra ${handoff.join(',')}';
   final r = await adb.shell(
     viaHome
-        ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME'
-        : 'am start ${stop ? '-S ' : ''}-W -n $activity',
+        ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME$extra'
+        : 'am start ${stop ? '-S ' : ''}-W -n $activity$extra',
   );
   if (r.output.contains('Error') || r.output.contains('Exception')) {
     throw StepError(_firstLine(r.output));
@@ -351,11 +356,36 @@ StepAction _install(
   }
 };
 
-/// The helper is told first, so OpenDash going away reads as an update, not
-/// a crash. A stop that fails ends the update it was told of.
-StepAction _stopForUpdate(Adb adb) {
+/// Tells a running OpenDash this app is about to stop it and install over
+/// it, so its screen says so. True when it answered that it did; an
+/// OpenDash too old to know, stopped, or not in front says nothing.
+Future<bool> tellOpenDashUpdating(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+  try {
+    final r = await adb
+        .shell('timeout 4 am broadcast -a $kUpdatingAction -n $kOpenDashQueryReceiver')
+        .timeout(timeout);
+    return parseBroadcastAnswer(r.output)?['shown'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Asks OpenDash to look in its inbox now. Nothing depends on it: OpenDash
+/// also looks by itself every 30 s.
+Future<void> askOpenDashToLook(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+  try {
+    await adb.shell('timeout 4 am broadcast -a $kLookInboxAction -n $kOpenDashQueryReceiver').timeout(timeout);
+  } catch (_) {}
+}
+
+/// OpenDash, then the helper, are told first, so OpenDash going away reads
+/// as an update, not a crash: OpenDash's own screen says so for [shown]
+/// before the stop, which on a scooter without the helper is all the rider
+/// sees. A stop that fails ends the update it was told of.
+StepAction _stopForUpdate(Adb adb, {Duration shown = const Duration(seconds: 2)}) {
   final stop = shellStep(adb, 'am force-stop $kOpenDashPackage');
   return (step, changed) async {
+    if (await tellOpenDashUpdating(adb)) await Future<void>.delayed(shown);
     await tellHelper(adb, 'start', expectMs: kHelperExpectMs);
     try {
       await stop(step, changed);
@@ -502,7 +532,14 @@ List<(OpStep, StepAction)> installSteps(
   if (terms != null && terms.beforeLaunch) terms.step,
   if (channel != null && channel.beforeLaunch) channel.step,
   if (theme != null && theme.beforeLaunch) theme.step,
-  launchStep(adb, viaHome: makeHome),
+  launchStep(
+    adb,
+    viaHome: makeHome,
+    handoff: [
+      for (final h in [terms, channel, theme])
+        if (h != null && !h.beforeLaunch) h.step.$1.id,
+    ],
+  ),
   if (terms != null && !terms.beforeLaunch) terms.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
   if (theme != null && !theme.beforeLaunch) theme.step,
@@ -512,6 +549,7 @@ List<(OpStep, StepAction)> installSteps(
   Adb adb, {
   required bool viaHome,
   bool stop = true,
+  List<String> handoff = const [],
 }) => (
   OpStep('launch', 'Start OpenDash'),
   _launch(
@@ -520,6 +558,7 @@ List<(OpStep, StepAction)> installSteps(
     activity: kOpenDashActivity,
     viaHome: viaHome,
     stop: stop,
+    handoff: handoff,
   ),
 );
 
