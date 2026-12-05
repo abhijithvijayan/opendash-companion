@@ -31,9 +31,9 @@
 <hr />
 
 <p align="center">
-  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash 0.4.0 not installed yet, with the dashboard theme to pick" />
-  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash 0.4.0: checking the release and installing it on the scooter" />
-  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.4.0 installed and set as the home screen" />
+  <img src="screenshots/scooter.png" width="260" alt="The scooter screen: OpenDash 0.5.0 not installed yet, with the dashboard theme to pick" />
+  <img src="screenshots/installing.png" width="260" alt="Installing OpenDash 0.5.0: checking the release and installing it on the scooter" />
+  <img src="screenshots/installed.png" width="260" alt="OpenDash 0.5.0 installed and set as the home screen" />
 </p>
 
 > **OpenDash Companion is an independent community project. It is not made, endorsed or supported by Ola Electric.** Read the [disclaimer](#disclaimer) before you use it.
@@ -46,6 +46,7 @@
 - [Before You Start](#before-you-start)
 - [Installing](#installing)
 - [Updating](#updating)
+- [Apps on the Scooter](#apps-on-the-scooter)
 - [Privacy](#privacy)
 - [Building from Source](#building-from-source)
 - [Releasing](#releasing)
@@ -63,11 +64,11 @@
 
 - **Finds the scooter** on your Wi-Fi, on the scooter's hotspot, or on your phone's hotspot. You can also type its address.
 - **Installs or updates OpenDash** from its GitHub releases. Every download is checked against the release's checksum and OpenDash's release signing key before it goes anywhere near the scooter. It installs and switches on OpenDash Helper first, the small app carried inside OpenDash that keeps a way back to the dashboard over other apps and says "Updating the dashboard" while OpenDash is replaced. It then makes OpenDash the home screen (optional) and starts it. It leaves the scooter's display density alone.
-- **Tells you about updates** each time you open it, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
+- **Tells you about updates** each time you open it and with Android notifications, since the scooter can't check by itself, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
 - **Picks the dashboard theme** OpenDash starts with, from Classic, Apex and the themes riders made, each shown as it looks on the scooter. Only themes the OpenDash going on the scooter can draw are offered. See OpenDash's [Themes](https://github.com/abhijithvijayan/opendash#themes) for every theme and palette.
 - **Installs from a file** too, for builds you made yourself. It warns you when an APK isn't signed with the release key.
 - **Uninstalls OpenDash** and OpenDash Helper, giving the home screen back to the stock dashboard.
-- **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, or is on a version OpenDash holds back (OpenDash on the scooter then offers the way back).
+- **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, is on a version OpenDash holds back (OpenDash on the scooter then offers the way back), or is one OpenDash warns about. It also says when the OpenDash installed isn't the official one.
 - **Refuses anything that isn't an Ola head unit**, so it can't change the wrong device.
 - **Updates itself** from this repository's releases, through Android's own installer.
 - **Helps you report problems and manage logs**: **Share logs** lets you choose this app's log, OpenDash's log and CAN bus recordings for a zip to attach to a report. While connected, the zip also holds Android's own record of the scooter's system crashes and restarts from the last day, with network addresses, serial numbers and the VIN masked. **Clear logs from scooter** removes OpenDash and CAN bus log files; raw recordings stay unless you choose to delete them too.
@@ -78,17 +79,19 @@ Drawn by the app's own code against a demo scooter (see [Making the Screenshots]
 
 | | | |
 |:---:|:---:|:---:|
-| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does, the warranty notice, and the terms of use below" /><br />Before you start | <img src="screenshots/terms-accept.png" width="240" alt="The end of the terms of use, with the owner checkbox ticked and I understand" /><br />The terms, accepted once read | <img src="screenshots/connect.png" width="240" alt="Connect: type the scooter's address or scan the network" /><br />Find the scooter |
-| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.4.0 ready to install and its dashboard theme to pick" /><br />Your scooter, and its theme | <img src="screenshots/release-channel.png" width="240" alt="Release channel set to Stable, and Make OpenDash the home screen switched on" /><br />Stable or Beta | <img src="screenshots/done.png" width="240" alt="OpenDash 0.4.0 installation completed, every step checked" /><br />Every install step, checked |
-| <img src="screenshots/installed.png" width="240" alt="OpenDash 0.4.0 installed as the home screen, with Start, Restart, Reinstall and Install from a file" /><br />Installed, ready to update or remove | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: the scooter doesn't accept this phone yet, with this phone's adb key to copy" /><br />Copy this phone’s public key | <img src="screenshots/authorized-adb-key.png" width="240" alt="Set up access with an empty field for an ADB key the scooter already trusts" /><br />Use an already authorized key |
+| <img src="screenshots/before-you-start.png" width="240" alt="Before you start: what the app does, the warranty notice, and the terms of use below" /><br />Before you start | <img src="screenshots/terms-accept.png" width="240" alt="The end of the terms of use, with the owner checkbox ticked and I understand" /><br />The terms, accepted once read | <img src="screenshots/connect.png" width="240" alt="Connect: Find my scooter, with typing the address below it" /><br />Find the scooter |
+| <img src="screenshots/scooter.png" width="240" alt="The scooter screen with OpenDash 0.5.0 ready to install and its dashboard theme to pick" /><br />Your scooter, and its theme | <img src="screenshots/release-channel.png" width="240" alt="Release channel set to Stable, and Make OpenDash the home screen switched on" /><br />Stable or Beta | <img src="screenshots/done.png" width="240" alt="OpenDash 0.5.0 installation completed, every step checked" /><br />Every install step, checked |
+| <img src="screenshots/installed.png" width="240" alt="OpenDash 0.5.0 installed as the home screen, with Start, Restart, Reinstall and Install from a file" /><br />Installed, ready to update or remove | <img src="screenshots/set-up-access.png" width="240" alt="Set up access: the scooter doesn't accept this phone yet, with this phone's adb key to copy" /><br />Copy this phone’s public key | <img src="screenshots/authorized-adb-key.png" width="240" alt="Set up access with an empty field for an ADB key the scooter already trusts" /><br />Use an already authorized key |
 | <img src="screenshots/about-share-logs.png" width="240" alt="About screen with privacy, update notifications, Share logs and report links" /><br />Help, even before connecting | <img src="screenshots/problem-actions.png" width="240" alt="Connected scooter screen with Share logs, Report a problem and Clear logs actions" /><br />Report and manage logs | <img src="screenshots/share-logs.png" width="240" alt="Choose the app, OpenDash, CAN bus logs and the scooter's crash records to share" /><br />Choose logs for a report |
-| <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings | | |
+| <img src="screenshots/clear-logs.png" width="240" alt="Confirm which scooter logs to clear, with raw recordings kept by default" /><br />Clear logs, keep raw recordings | <img src="screenshots/install-update-alerts.png" width="240" alt="Installation done, with a card asking to turn on update notifications" /><br />Asked for update alerts after an install | <img src="screenshots/update-alerts.png" width="240" alt="The scooter screen with a card to turn on update notifications" /><br />Update alerts, still off |
+| <img src="screenshots/flagged-apps.png" width="240" alt="Other apps on the scooter: OpenDash Helper needed by OpenDash, and two flagged apps with a warning" /><br />Apps to remove, and OpenDash Helper | <img src="screenshots/unofficial-opendash.png" width="240" alt="A warning that the OpenDash installed isn't signed with OpenDash's release key, with Remove OpenDash" /><br />An OpenDash that isn't official | <img src="screenshots/required-update.png" width="240" alt="Update OpenDash Companion: this version is too old, with Update and Download from GitHub" /><br />An update this app needs |
 
 ## Before You Start
 
 - **The app sets up access for you, the first time.** If the scooter doesn't yet trust this phone, the app adds the phone's adb key over the scooter's own diagnostics service and sets the scooter to `mfg` mode, which opens its diagnostics ports (the documented mechanism). The keys already on the scooter stay, so your other adb tools keep working. No laptop and no copying keys by hand. It isn't guaranteed on every scooter: on some MoveOS 4 builds the diagnostics service doesn't allow it, and the app says so.
 - **If automatic setup fails**, the setup screen may offer **Try another ADB key**. This is for owners whose scooter already trusts their own ADB key. Companion stores the imported key in its private app storage and keeps using it until you select **Use this phone’s generated key** on the setup screen or under **About → ADB access** after disconnecting. For manual installation, see [Before You Install](https://github.com/abhijithvijayan/opendash#before-you-install) in the OpenDash README.
 - **You accept the terms of use first.** The first screen carries OpenDash's terms in full; read them to the end and accept them. They are the same terms OpenDash shows, so after an install from this app OpenDash does not ask again. If the terms change in an update, both apps ask again.
+- **Allow notifications when asked.** The scooter has no internet of its own, so this phone is how you hear that OpenDash is ready to install or has an update. Android asks once you accept the terms; if you say no, the app asks again after each install, and opens Android's settings once Android stops asking.
 - **Install and uninstall only while the scooter is parked.** The dashboard restarts.
 - **This may affect your warranty.** See the [disclaimer](#disclaimer).
 
@@ -96,7 +99,7 @@ Drawn by the app's own code against a demo scooter (see [Making the Screenshots]
 
 1. **Get the app, once.** It isn't on the Play Store: on an Android phone (Android 10 or later), download `opendash-companion-<version>.apk` from the [latest release](https://github.com/abhijithvijayan/opendash-companion/releases/latest) and open it. Android asks once to allow installs from your browser. From then on the app updates itself.
 2. Put the phone on the same Wi-Fi as the scooter, on the scooter's hotspot, or share the phone's hotspot with the scooter.
-3. Open the app, tap **Scan** (or type the scooter's address) and connect.
+3. Open the app, tap **Find my scooter** and tap your scooter when it shows. If it isn't found, you can type its address instead.
 4. With the scooter parked, tap **Install OpenDash**. Companion checks the release and installs it. If GitHub’s release lookup fails, Companion automatically tries the published release manifest.
 
 You can also tap **Install from a file** at any time on the connected scooter screen. If the APK is already on your phone, tap **Choose APK**. If you need it, tap **Download from GitHub**, download the OpenDash APK under **Assets**, then return to Companion and choose it from **Downloads**.
@@ -105,11 +108,22 @@ Every release is signed with the same key. You can check a download with `apksig
 
 ## Updating
 
-Companion checks for OpenDash and Companion releases in the background when you open it. Returning from a short trip to the browser or file picker keeps the current release. You can pull to refresh at any time. To get Android alerts, turn on **About → Notify me about updates**. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
+Companion checks for OpenDash and Companion releases when you open it, and a few times a day in the background, and notifies you of a new release; with OpenDash not installed yet, it reminds you once per release that it is ready. Returning from a short trip to the browser or file picker keeps the current release. You can pull to refresh at any time. Alerts can be turned off under **About → Notify me about updates**. Updating itself goes through Android's installer, and it only accepts an APK signed with its own release key.
+
+With updates for both, the scooter screen offers OpenDash's first; once it is installed, this app's own update is offered on the same screen. A release can also say that older copies of this app must update before anything else (`min_build` in `companion-release.json`): those show only the update until it is installed.
 
 Pick the **Release channel** on the scooter screen: **Stable** for tested releases only, or **Beta** to install test builds of OpenDash, and get those of this app, as soon as they are out. Betas may have bugs. On Beta you still get every stable release that is newer than your beta, and going back to Stable never puts an older build on the scooter: you stay on the beta until a newer stable release comes out. The screen says which channel the scooter is on now. The choice goes to OpenDash with the next install or update, and OpenDash's own updates then follow it too (Settings, Updates, Beta updates on the scooter is the same switch). Until you change it here, the app follows the setting OpenDash already has.
 
 Updating from 0.2.0, the app shows its first screen again once, because the notice now carries the full terms of use.
+
+## Apps on the Scooter
+
+The scooter screen lists the apps installed on top of the stock software, with a way to remove each.
+
+- **OpenDash Helper** comes with OpenDash and looks after the scooter while OpenDash updates. It is shown as needed by OpenDash and is removed with OpenDash, not on its own.
+- **Apps OpenDash offers** are checked against their developer's signing key; a copy signed by anyone else is flagged.
+- **Apps OpenDash warns about** come from the `flagged` list in OpenDash's signed app list, matched by signing key or package name, with the reason shown beside the app.
+- **OpenDash itself** is checked against its release key. One that doesn't carry it didn't come from OpenDash's releases and can't be updated from here, and the app says so.
 
 ## Privacy
 
@@ -136,7 +150,7 @@ A debug build can't update itself (it isn't signed with the release key) and can
 
 ### Making the Screenshots
 
-The screenshots in this README are drawn by the app against a fake scooter at `192.168.1.42`, in a 1080×2340 phone, with no phone or scooter needed. They show the OpenDash version in `SHOT_OPENDASH` (0.4.0 unless set), and need [OpenDash](https://github.com/abhijithvijayan/opendash) checked out next to this repository for its build number:
+The screenshots in this README are drawn by the app against a fake scooter at `192.168.1.42`, in a 1080×2340 phone, with no phone or scooter needed. They show the OpenDash version in `SHOT_OPENDASH` (0.5.0 unless set), and need [OpenDash](https://github.com/abhijithvijayan/opendash) checked out next to this repository for its build number:
 
 ```bash
 flutter test tool/screenshots/render_test.dart \

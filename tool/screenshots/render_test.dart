@@ -6,7 +6,7 @@
 // PNGs land in build/screenshots at full size; scale them to 554x1200 for
 // screenshots/ (magick build/screenshots/x.png -resize 554x1200 screenshots/x.png).
 // SHOT_OPENDASH (an environment variable) is the OpenDash version shown,
-// 0.4.0 unless set; its build comes from ../opendash/scripts/build-number.sh.
+// 0.5.0 unless set; its build comes from ../opendash/scripts/build-number.sh.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -17,7 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide ConnectionState, StepState;
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/flows.dart';
@@ -31,6 +31,12 @@ import 'package:opendash_companion/state/providers.dart';
 import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:opendash_companion/ui/progress_screen.dart';
 import 'package:opendash_companion/ui/sealed_screen.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/known_apps.dart';
+import 'package:opendash_companion/ui/required_update_screen.dart';
+import 'package:opendash_companion/ui/scooter_screen.dart';
+import 'package:opendash_companion/ui/theme.dart';
+import 'package:opendash_companion/ui/update_alerts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test/fake_adb.dart';
@@ -38,7 +44,7 @@ import '../../test/fake_adb.dart';
 const phone = Size(1080, 2340);
 const dpr = 2.625;
 const out = 'build/screenshots';
-final version = Platform.environment['SHOT_OPENDASH'] ?? '0.4.0';
+final version = Platform.environment['SHOT_OPENDASH'] ?? '0.5.0';
 final build = int.parse(Process.runSync('bash', ['scripts/build-number.sh', version], workingDirectory: '../opendash').stdout.toString().trim());
 
 /// A scooter with the stock dashboard and no OpenDash, until the install.
@@ -101,6 +107,33 @@ Future<void> _loadFonts() async {
   if (icons.existsSync()) await load('MaterialIcons', icons.path);
 }
 
+/// Android's notification switch: off until asked, then what the rider
+/// answers ([grant]).
+AlertsPlatform _alerts({required bool grant, bool on = false}) {
+  var allowed = on;
+  return (
+    allowed: () async => allowed,
+    request: () async => (granted: allowed = grant, prompted: true),
+    openSettings: () async => true,
+    schedule: () async {},
+  );
+}
+
+/// A connected scooter shown as [status], with nothing read from it.
+class _Shown extends ConnectionNotifier {
+  _Shown(this.status);
+  final ScooterStatus status;
+  @override
+  ConnectionState build() => ConnectionState(host: '192.168.1.42', outcome: ConnectOutcome.ok, status: status);
+}
+
+class _Op extends OperationNotifier {
+  _Op(this.op);
+  final OperationState op;
+  @override
+  OperationState? build() => op;
+}
+
 void main() {
   testWidgets('render the README screenshots', timeout: Timeout.none, (t) async {
     // ignore: avoid_print
@@ -129,6 +162,7 @@ void main() {
         httpProvider.overrideWithValue(_github()),
         appLogProvider.overrideWithValue(log),
         reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
+        alertsPlatformProvider.overrideWithValue(_alerts(grant: true)),
       ], child: const CompanionApp()),
     ));
     Directory(out).createSync(recursive: true);
@@ -190,6 +224,8 @@ void main() {
 
     // The dialog's own button would start a real download; this closes it
     // and runs the same steps, each taking a moment instead.
+    // Below the theme picker, which grew with the themes now on stable.
+    await t.scrollUntilVisible(find.text('Install OpenDash $version'), 300, scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('Install OpenDash $version'));
     await settle();
     final nav = t.state<NavigatorState>(find.byType(Navigator).first);
@@ -236,6 +272,8 @@ void main() {
     await shot('done');
     await t.tap(find.text('Done'));
     await settle();
+    await t.drag(find.byType(Scrollable).first, const Offset(0, 4000));
+    await settle();
     await shot('installed');
 
     final clear = find.text('Clear logs from scooter');
@@ -262,5 +300,102 @@ void main() {
     await shot('set-up-access');
     nav.push(MaterialPageRoute<void>(builder: (_) => const SealedScreen(host: '192.168.1.42')));
     await shot('authorized-adb-key');
+  });
+
+  // The warnings and asks, one screen each, against a scooter as it is
+  // shown rather than read: an unofficial OpenDash, flagged apps beside
+  // OpenDash Helper, update alerts still off, and a companion too old.
+  testWidgets('render the alert screenshots', timeout: Timeout.none, (t) async {
+    await _loadFonts();
+    t.view.physicalSize = phone;
+    t.view.devicePixelRatio = dpr;
+    t.view.padding = const FakeViewPadding(top: 24 * dpr, bottom: 16 * dpr);
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+    Directory(out).createSync(recursive: true);
+    final tmp = Directory.systemTemp.createTempSync('shots');
+    final key = GlobalKey();
+
+    final s1mods = CompanionCatalog.flagged.firstWhere((f) => f['id'] == 's1mods');
+    ScooterStatus scooter({required bool official, List<OtherApp> apps = const []}) => ScooterStatus(
+          isOlaHeadUnit: true,
+          openDashVersion: version,
+          openDashBuild: build,
+          openDashIsHome: true,
+          density: 240,
+          otherApps: [
+            OtherApp(kOpenDashPackage, version, isOpenDash: true, signer: official ? SignerCheck.genuine : SignerCheck.mismatch),
+            ...apps,
+          ],
+        );
+
+    Future<void> show(Widget home, {required ScooterStatus status, bool alertsOn = true, OperationState? op}) async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      SharedPreferences.setMockInitialValues({'ack_version': kAckVersion, 'notify_asked': true});
+      final prefs = Prefs(await SharedPreferences.getInstance());
+      await t.pumpWidget(RepaintBoundary(
+        key: key,
+        child: ProviderScope(key: UniqueKey(), overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          adbProvider.overrideWithValue(_Scooter()),
+          httpProvider.overrideWithValue(_github()),
+          appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
+          reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
+          alertsPlatformProvider.overrideWithValue(_alerts(grant: false, on: alertsOn)),
+          connectionProvider.overrideWith(() => _Shown(status)),
+          if (op != null) operationProvider.overrideWith(() => _Op(op)),
+        ], child: MaterialApp(theme: lightTheme, debugShowCheckedModeBanner: false, home: home)),
+      ));
+    }
+
+    Future<void> shot(String name) async {
+      for (var i = 0; i < 3; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await t.pump(const Duration(milliseconds: 500));
+      }
+      final render = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await t.runAsync(() async {
+        final image = await render.toImage(pixelRatio: dpr);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        File('$out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+      });
+      // ignore: avoid_print
+      print('  $out/$name.png');
+    }
+
+    await show(const ScooterScreen(), status: scooter(official: false));
+    await shot('unofficial-opendash');
+
+    await show(const ScooterScreen(), status: scooter(official: true), alertsOn: false);
+    await shot('update-alerts');
+
+    await show(
+      const ScooterScreen(),
+      status: scooter(official: true, apps: [
+        const OtherApp(kHelperPackage, '1.0', isOpenDash: false, isHelper: true, signer: SignerCheck.genuine),
+        OtherApp('com.asjohn720.s1hmi', '1.0.0', isOpenDash: false, flag: s1mods),
+        OtherApp('com.asjohn720.androidauto', '4.0.0-beta2', isOpenDash: false, flag: s1mods),
+      ]),
+    );
+    final apps = find.text('OpenDash Helper');
+    await t.scrollUntilVisible(apps, 300, scrollable: find.byType(Scrollable).first);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -150));
+    await shot('flagged-apps');
+
+    final done = OpStep('launch', 'Start OpenDash')..state = StepState.done;
+    await show(const ProgressScreen(),
+        status: scooter(official: true),
+        alertsOn: false,
+        op: OperationState('Installing OpenDash $version', [done], running: false, remindsOfUpdates: true));
+    await shot('install-update-alerts');
+
+    await show(
+      RequiredUpdateScreen(
+          release: Release(version: '0.4.0', build: 200, minBuild: 150, sha256: '', apkUrl: '', apkName: 'opendash-companion-0.4.0.apk')),
+      status: scooter(official: true),
+    );
+    await shot('required-update');
   });
 }
