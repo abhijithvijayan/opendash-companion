@@ -57,7 +57,7 @@ const kFirstCatalogBuild = 40001;
 const kFirstChannelBuild = 40001;
 
 class CatalogDoc {
-  const CatalogDoc({required this.schema, required this.issued, required this.apps, this.themes = const []});
+  const CatalogDoc({required this.schema, required this.issued, required this.apps, this.themes = const [], this.flagged = const []});
 
   final int schema;
 
@@ -73,7 +73,30 @@ class CatalogDoc {
   /// channel?, withdrawn?, message?, minOpenDash?}`. Empty for a file
   /// without them.
   final List<Map<String, Object?>> themes;
+
+  /// Apps to warn riders about, as written: `{id, name, reason, signers?,
+  /// packages?, packagePrefixes?}`. An installed app matches by a signing
+  /// certificate (SHA-256, lowercase hex) or by its package ([flaggedFor]).
+  /// Empty for a file without them; a build before them ignores them.
+  final List<Map<String, Object?>> flagged;
 }
+
+/// The [flagged] entry that installed app [package] matches, signed by
+/// [signers] (its certificates' SHA-256, null when unread), else null. A
+/// certificate is the sure match, since any APK can take a package name.
+Map<String, Object?>? flaggedFor(List<Map<String, Object?>> flagged, String package, List<String>? signers) {
+  final certs = {for (final c in signers ?? const <String>[]) c.toLowerCase().replaceAll(':', '')};
+  for (final e in flagged) {
+    final keys = e['signers'], names = e['packages'], prefixes = e['packagePrefixes'];
+    if (keys is List && keys.any((k) => k is String && certs.contains(k.toLowerCase()))) return e;
+    if (names is List && names.contains(package)) return e;
+    if (prefixes is List && prefixes.any((p) => p is String && p.isNotEmpty && package.startsWith(p))) return e;
+  }
+  return null;
+}
+
+/// Whether [e] can be shown: an id, and a name and reason to show.
+bool _flagUsable(Object? e) => e is Map<String, Object?> && e['id'] is String && e['name'] is String && e['reason'] is String;
 
 /// The numbers a version starts with, and its pre-release label if it has
 /// one. Any other label is the name of a build, not a version: Organic
@@ -143,13 +166,13 @@ bool visibleOn(Map e, {required bool beta, required int build}) {
 }
 
 /// The catalogue in [json], or null if it is not one this build can read.
-/// Fields it does not know are kept in [CatalogDoc.apps] and
-/// [CatalogDoc.themes] and otherwise ignored.
+/// Fields it does not know are kept in [CatalogDoc.apps],
+/// [CatalogDoc.themes] and [CatalogDoc.flagged] and otherwise ignored.
 CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
   try {
     final doc = jsonDecode(json);
     if (doc is! Map<String, Object?>) return null;
-    final schema = doc['schema'], issued = doc['issued'], apps = doc['apps'], themes = doc['themes'];
+    final schema = doc['schema'], issued = doc['issued'], apps = doc['apps'], themes = doc['themes'], flagged = doc['flagged'];
     if (schema is! int || issued is! int || apps is! List) return null;
     if (themes != null && themes is! List) return null;
     if (schema < 1 || schema > maxSchema || issued < 1) return null;
@@ -166,6 +189,12 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       themes: [
         for (final t in (themes as List?) ?? const [])
           if (t is Map<String, Object?> && t['id'] is String) t,
+      ],
+      // Likewise one at a time, and a list that isn't one is left out.
+      flagged: [
+        if (flagged is List)
+          for (final f in flagged)
+            if (_flagUsable(f)) f as Map<String, Object?>,
       ],
     );
   } on FormatException {

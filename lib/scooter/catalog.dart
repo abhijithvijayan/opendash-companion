@@ -28,6 +28,9 @@ abstract final class CompanionCatalog {
   /// The list in use, the bundled one until a fetched one is taken.
   static CatalogDoc get current => _held ?? _bundled;
 
+  /// The apps riders are warned about, from the list in use ([flaggedFor]).
+  static List<Map<String, Object?>> get flagged => current.flagged;
+
   static List<Map<String, Object?>> _themes = _themesOf(_bundled);
 
   /// The theme entries of the list in use that this build can read, in

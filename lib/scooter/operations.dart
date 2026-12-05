@@ -5,6 +5,7 @@ import '../adb/adb_api.g.dart';
 import '../state/prefs.dart';
 import 'apk_signer.dart';
 import 'catalog.dart';
+import 'catalog_format.dart' show flaggedFor;
 import 'helper.dart';
 import 'ids.dart';
 import 'known_apps.dart';
@@ -679,16 +680,44 @@ Operation uninstallOtherOps(Adb adb, String pkg) {
   ]);
 }
 
+/// Certificates read per installed APK, by its path, which Android makes
+/// new on every install: a status is read after every operation, and an
+/// APK's signers don't change until it is replaced.
+final _signerCache = <String, List<String>>{};
+
+Future<List<String>?> _signersOf(Future<ShellReply> Function(String) sh, String pkg) async {
+  final path = (await sh('pm path $pkg')).output.trim();
+  final cached = _signerCache[path];
+  if (path.isNotEmpty && cached != null) return cached;
+  final certs = await installedSigners(sh, pkg);
+  if (path.isNotEmpty && certs != null) _signerCache[path] = certs;
+  return certs;
+}
+
 class OtherApp {
   const OtherApp(
     this.package,
     this.versionName, {
     required this.isOpenDash,
     this.signer,
+    this.isHelper = false,
+    this.flag,
   });
   final String package;
   final String? versionName;
   final bool isOpenDash;
+
+  /// OpenDash Helper: part of OpenDash, never removed on its own.
+  final bool isHelper;
+
+  /// The catalogue's warning about this app (`flagged`: its name and
+  /// reason), when it matches one.
+  final Map<String, Object?>? flag;
+
+  /// Named under OpenDash's developer's domain ([byOpenDashDeveloper]):
+  /// [signer] then says whether OpenDash's release key signed it, since
+  /// any APK can take a package name.
+  bool get fromOpenDashDeveloper => byOpenDashDeveloper(package);
 
   /// For an app OpenDash offers: whether its developer signed it. Null for
   /// any other app, which there is no key to check against.
@@ -713,6 +742,10 @@ class ScooterStatus {
   final bool openDashIsHome;
   final int? density;
   final List<OtherApp> otherApps;
+
+  /// Whether the OpenDash installed carries OpenDash's release key: null
+  /// when none is installed or its certificate couldn't be read.
+  SignerCheck? get openDashSigner => otherApps.where((a) => a.isOpenDash).firstOrNull?.signer;
 
   /// OpenDash's answer for this app; null when it hasn't published one.
   final OpenDashAccepts? accepts;
@@ -767,29 +800,51 @@ Future<ScooterStatus> readStatus(
     )).output,
   );
   final density = parseDensity((await sh('wm density')).output);
-  final pkgs = parseThirdPartyPackages(
-    (await sh('pm list packages -3')).output,
-  );
+  final listed = (await sh('pm list packages -3')).output;
+  final pkgs = parseThirdPartyPackages(listed);
   final others = <OtherApp>[];
+  Future<SignerCheck?> openDashKey(String pkg) async {
+    final certs = await installedSigners(sh, pkg);
+    if (certs == null) return null;
+    return certs.contains(kOpenDashCertSha256.toLowerCase().replaceAll(':', '')) ? SignerCheck.genuine : SignerCheck.mismatch;
+  }
+
   for (final pkg in pkgs) {
     if (pkg == kOpenDashPackage) {
-      others.add(OtherApp(pkg, od.versionName, isOpenDash: true));
+      // Anyone can build an APK under OpenDash's name: the key says whose it is.
+      others.add(OtherApp(pkg, od.versionName, isOpenDash: true, signer: await openDashKey(pkg)));
     } else {
       final v = parseDumpsysVersion(
         (await sh('dumpsys package $pkg')).output,
       );
       final known = knownApps[pkg];
+      final flagged = CompanionCatalog.flagged;
+      // A package name matches without reading the APK; a certificate,
+      // for any app, needs it read ([_signersOf] keeps it).
+      var flag = flaggedFor(flagged, pkg, null);
+      if (flag == null && flagged.any((f) => f['signers'] is List)) {
+        flag = flaggedFor(flagged, pkg, await _signersOf(sh, pkg));
+      }
       others.add(
         OtherApp(
           pkg,
           v.versionName,
           isOpenDash: false,
-          signer: known == null || known.signer.isEmpty
-              ? null
-              : checkSigner(known, await installedSigners(sh, pkg)),
+          flag: flag,
+          signer: known != null && known.signer.isNotEmpty
+              ? checkSigner(known, await _signersOf(sh, pkg))
+              : byOpenDashDeveloper(pkg)
+                  ? await openDashKey(pkg)
+                  : null,
         ),
       );
     }
+  }
+  // Left out of the list above, which is what can be removed; shown so the
+  // rider knows what it is.
+  if (listed.split('\n').any((l) => l.trim() == 'package:$kHelperPackage')) {
+    final v = parseDumpsysVersion((await sh('dumpsys package $kHelperPackage')).output);
+    others.insert(0, OtherApp(kHelperPackage, v.versionName, isOpenDash: false, isHelper: true, signer: await openDashKey(kHelperPackage)));
   }
   if (prefs != null) await CompanionCatalog.remember(prefs, pkgs);
   OpenDashAccepts? accepts;

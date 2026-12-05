@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/apk_signer.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/parse.dart';
@@ -117,5 +120,90 @@ void main() {
       ('com.example.mod', null),
     ]);
     expect(adb.log.where((c) => c.contains('com.example.mod')), ['dumpsys package com.example.mod']);
+  });
+
+  test("an app under OpenDash's developer's name is checked against OpenDash's key; the helper is listed, apart", () async {
+    final apk = fakeApk(cert);
+    final adb = FakeAdb(
+      answers: {
+        'pm path com.olaelectric.hmiclient': 'package:/system/priv-app/HMIClient/HMIClient.apk',
+        'pm path in.abhijithvijayan.lookalike': 'package:/data/app/l/base.apk',
+        'pm path in.abhijithvijayan.opendash.helper': 'package:/data/app/h/base.apk',
+        'pm list packages -3': 'package:in.abhijithvijayan.lookalike\npackage:in.abhijithvijayan.opendash.helper\npackage:com.example.mod\n',
+        'dumpsys package in.abhijithvijayan.opendash.helper': '    versionName=1.0\n',
+      },
+      onShell: (c) => toybox(c, apk),
+    );
+    final s = await readStatus(adb);
+    expect(s.otherApps.map((a) => (a.package, a.signer, a.isHelper)), [
+      ('in.abhijithvijayan.opendash.helper', SignerCheck.mismatch, true),
+      ('in.abhijithvijayan.lookalike', SignerCheck.mismatch, false),
+      ('com.example.mod', null, false),
+    ]);
+    expect(s.otherApps[1].fromOpenDashDeveloper, isTrue);
+    expect(s.otherApps[2].fromOpenDashDeveloper, isFalse);
+  });
+
+  test("the developer's prefix comes from OpenDash's package; the companion is not counted", () {
+    expect(kOpenDashDeveloperPrefix, 'in.abhijithvijayan.');
+    expect(byOpenDashDeveloper('in.abhijithvijayan.maps'), isTrue);
+    expect(byOpenDashDeveloper('in.abhijithvijayan.opendash.companion'), isFalse);
+    expect(byOpenDashDeveloper('in.abhijithvijayanx.maps'), isFalse);
+  });
+
+  test('an OpenDash not signed with its release key is reported', () async {
+    final adb = FakeAdb(
+      answers: {
+        'pm path com.olaelectric.hmiclient': 'package:/system/priv-app/HMIClient/HMIClient.apk',
+        'pm path in.abhijithvijayan.opendash': 'package:/data/app/o/base.apk',
+        'pm list packages -3': 'package:in.abhijithvijayan.opendash\n',
+        'dumpsys package in.abhijithvijayan.opendash': '    versionCode=50000 minSdk=24\n    versionName=0.5.0\n',
+      },
+      onShell: (c) => toybox(c, fakeApk(cert)),
+    );
+    expect((await readStatus(adb)).openDashSigner, SignerCheck.mismatch);
+  });
+
+  group('flagged apps', () {
+    tearDown(() => CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync()));
+
+    void flag(Map<String, Object?> entry) {
+      final doc = jsonDecode(File('test/fixtures/catalog/bundled.json').readAsStringSync()) as Map<String, Object?>;
+      CompanionCatalog.useBundledForTest(
+        jsonEncode({
+          ...doc,
+          'flagged': [entry],
+        }),
+      );
+    }
+
+    FakeAdb scooter(String listed) => FakeAdb(
+      answers: {'pm path com.olaelectric.hmiclient': 'package:/system/priv-app/HMIClient/HMIClient.apk', 'pm path': 'package:/data/app/x/base.apk', 'pm list packages -3': listed},
+      onShell: (c) => toybox(c, fakeApk(cert)),
+    );
+
+    test('by package prefix, without reading the APK', () async {
+      flag({
+        'id': 'm',
+        'name': 'Mods',
+        'reason': 'Not from OpenDash.',
+        'packagePrefixes': ['com.mods.'],
+      });
+      final adb = scooter('package:com.mods.home\npackage:com.example.ok\n');
+      final s = await readStatus(adb);
+      expect(s.otherApps.map((a) => (a.package, a.flag?['id'])), [('com.mods.home', 'm'), ('com.example.ok', null)]);
+      expect(adb.log.where((c) => c.contains('base64')), isEmpty);
+    });
+
+    test('by signing certificate, whatever the package is called', () async {
+      flag({
+        'id': 'm',
+        'name': 'Mods',
+        'reason': 'Not from OpenDash.',
+        'signers': [certSha],
+      });
+      final s = await readStatus(scooter('package:com.renamed.player\n'));
+      expect(s.otherApps.single.flag?['reason'], 'Not from OpenDash.');
+    });
   });
 }

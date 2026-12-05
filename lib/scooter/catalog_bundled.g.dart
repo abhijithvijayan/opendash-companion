@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 3,
+  "issued": 5,
   "apps": [
     {
       "id": "android-auto",
@@ -203,6 +203,19 @@ const kBundledCatalogJson = r'''{
       "name": "Terrain",
       "blurb": "Ridgelines that roll toward you as you ride",
       "minOpenDash": 49953
+    }
+  ],
+  "flagged": [
+    {
+      "id": "s1mods",
+      "name": "S1 Mods",
+      "reason": "Not from OpenDash. Its developer's apps switch the scooter to service mode and take over the home screen from OpenDash. Remove it unless you rely on it.",
+      "signers": [
+        "8eacef7f8f6d2cca324061da35d5f656e9debd17a3a01cbaed9e7b6c37808ba2",
+        "2170fb5f10872da116b5e9066106c96af010f292d397db472f04df8cf602e7f6"
+      ],
+      "packagePrefixes": ["com.asjohn720."],
+      "note": "Signers read with `apksigner verify --print-certs` from S1Mods v1.5 and v1.6 (github.com/Asjohn720/ola-s1-mods/releases) and the APKs inside them: the first signs S1Mods, S1HMI and SmartBall, the second (a debug key) its renamed copies of Headunit Revived, DiPlay and a music player. Every version read (1.0, 1.3, 1.5, 1.6) runs `setprop persist.ola.security.scootermode serv`; S1HMI is a HOME app."
     }
   ]
 }

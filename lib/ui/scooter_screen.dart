@@ -230,6 +230,25 @@ class _Body extends ConsumerWidget {
           if (lost) ...[_Lost(host: host, error: error), const SizedBox(height: 8)],
           const _BackgroundSend(),
           _StatusCard(status: status, latest: latest),
+          if (status.openDashSigner == SignerCheck.mismatch)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Notice(
+                key: const ValueKey('opendash-unofficial'),
+                icon: Icons.gpp_maybe_rounded,
+                color: cs.error,
+                title: "This OpenDash isn't the official one",
+                body: "It isn't signed with OpenDash's release key, so it didn't come from OpenDash's releases and "
+                    "can't be updated from here. Unless you built it yourself, remove it and install OpenDash again.",
+                actions: [
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: cs.error),
+                    onPressed: enabled ? () => uninstallOpenDash(context, ref) : null,
+                    child: const Text('Remove OpenDash'),
+                  ),
+                ],
+              ),
+            ),
           if (installed) const UpdateAlertsCard(afterOptOut: false),
           if (installed && status.stagedBuild != latest?.build)
             OpenDashUpdateNotice(
@@ -549,7 +568,7 @@ class _OtherAppTile extends ConsumerWidget {
     final held = known != null && !known.revoked && known.badVersion(a.versionName);
     return ListTile(
       key: ValueKey('other-app-${a.package}'),
-      leading: known != null && known.revoked
+      leading: a.flag != null || (known != null && known.revoked)
           ? Icon(Icons.gpp_maybe_rounded, color: cs.error)
           : switch (a.signer) {
               SignerCheck.genuine => Tooltip(
@@ -559,14 +578,25 @@ class _OtherAppTile extends ConsumerWidget {
               SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
               _ => null,
             },
-      title: Text(known?.name ?? a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
+      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text([
+            if (a.isHelper) 'Needed by OpenDash',
+            if (!a.isHelper && known == null && a.fromOpenDashDeveloper && a.signer == SignerCheck.genuine) "From OpenDash's developer",
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
+          if (a.flag != null)
+            Padding(
+              key: ValueKey('flagged-${a.package}'),
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('${a.flag!['reason']}', style: t.textTheme.bodySmall?.copyWith(color: cs.error)),
+            ),
+          if (a.isHelper)
+            Text('Looks after the scooter while OpenDash updates. It is removed with OpenDash.',
+                style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           if (known != null && !known.revoked && !held && (known.hidden || (known.beta && !ref.watch(betaChannelProvider))))
             const Text('Not offered by OpenDash right now'),
           if (known != null && known.revoked)
@@ -589,18 +619,26 @@ class _OtherAppTile extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                "Not signed by ${known?.name ?? a.package}'s developer, so it isn't the app OpenDash installs. "
-                'Remove it unless you put this copy there yourself.',
+                a.isHelper
+                    ? "Not signed by OpenDash's developer. Removing OpenDash here removes it too."
+                    : known == null && a.fromOpenDashDeveloper
+                    ? "Named like OpenDash's apps but not signed by its developer. "
+                        'Remove it unless you put this copy there yourself.'
+                    : "Not signed by ${known?.name ?? a.package}'s developer, so it isn't the app OpenDash installs. "
+                        'Remove it unless you put this copy there yourself.',
                 style: t.textTheme.bodySmall?.copyWith(color: cs.error),
               ),
             ),
         ],
       ),
-      trailing: TextButton(
-        style: TextButton.styleFrom(foregroundColor: cs.error),
-        onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
-        child: const Text('Uninstall'),
-      ),
+      // The helper goes with OpenDash, never alone ([uninstallOtherOps]).
+      trailing: a.isHelper
+          ? null
+          : TextButton(
+              style: TextButton.styleFrom(foregroundColor: cs.error),
+              onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
+              child: const Text('Uninstall'),
+            ),
     );
   }
 }

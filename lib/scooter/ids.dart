@@ -78,3 +78,11 @@ bool isStockPackage(String pkg) =>
     pkg.startsWith('com.olaelectric.') ||
     pkg.startsWith('com.ola.') ||
     pkg.startsWith('com.quectel.');
+
+/// The package prefix of OpenDash's developer (`in.abhijithvijayan.`), from
+/// [kOpenDashPackage] so a fork's is its own.
+final kOpenDashDeveloperPrefix = '${kOpenDashPackage.substring(0, kOpenDashPackage.lastIndexOf('.'))}.';
+
+/// Named under OpenDash's developer's domain. A name alone proves nothing:
+/// only OpenDash's release key on it does.
+bool byOpenDashDeveloper(String pkg) => pkg.startsWith(kOpenDashDeveloperPrefix) && pkg != kCompanionPackage;
