@@ -6,6 +6,13 @@ import 'operations.dart';
 
 const _accepts = '$kOpenDashInbox/accepts.json';
 
+/// How often a first install looks for OpenDash's folder, and for how long
+/// (40 s): OpenDash makes it within a second of starting, and covers its
+/// screen until the files come (`kHandoffExtra`), so every look saved is
+/// time the rider is not kept waiting.
+const kInboxPoll = Duration(milliseconds: 250);
+const kInboxTries = 160;
+
 /// Leaves [payload] in OpenDash's inbox as [file], for OpenDash to read once
 /// and remove. [inboxThere]: OpenDash has run and answered this app
 /// (`accepts.json`), so the step goes before the start and OpenDash reads it
@@ -21,8 +28,8 @@ HandoffStep inboxHandoffStep(
   required String payload,
   required String warning,
   required bool inboxThere,
-  Duration poll = const Duration(seconds: 2),
-  int tries = 20,
+  Duration poll = kInboxPoll,
+  int tries = kInboxTries,
 }) => (
   beforeLaunch: inboxThere,
   step: (

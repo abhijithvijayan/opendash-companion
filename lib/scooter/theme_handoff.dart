@@ -90,8 +90,8 @@ HandoffStep themeHandoffStep(
   Adb adb,
   String theme, {
   required bool inboxThere,
-  Duration poll = const Duration(seconds: 2),
-  int tries = 20,
+  Duration poll = kInboxPoll,
+  int tries = kInboxTries,
 }) => inboxHandoffStep(
   adb,
   id: 'theme',

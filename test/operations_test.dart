@@ -28,6 +28,7 @@ void main() {
     expect(adb.log, [
       'settings get secure screensaver_enabled',
       'settings put secure screensaver_enabled 0',
+      'timeout 4 am broadcast -a in.abhijithvijayan.opendash.UPDATING -n in.abhijithvijayan.opendash/.CompanionQueryReceiver',
       'am broadcast -a in.abhijithvijayan.opendash.helper.UPDATING -n in.abhijithvijayan.opendash.helper/.UpdateReceiver --es phase start --el expect_ms 180000',
       'am force-stop in.abhijithvijayan.opendash',
       'install /c/o.apk -r -g',
@@ -39,6 +40,28 @@ void main() {
       'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
     ]);
     expect(steps.every((s) => s.state == StepState.done), isTrue);
+  });
+
+  group('OpenDash told it is being updated', () {
+    const updating = 'timeout 4 am broadcast -a in.abhijithvijayan.opendash.UPDATING -n in.abhijithvijayan.opendash/.CompanionQueryReceiver';
+
+    test('one that says it showed it is given a moment on screen before the stop', () async {
+      final adb = FakeAdb(answers: {updating: 'Broadcasting: Intent { }\nBroadcast completed: result=1, data="{"v":1,"shown":true}"'});
+      final watch = Stopwatch()..start();
+      await finish(installOps(adb, '/c/o.apk', makeHome: false));
+      expect(watch.elapsed, greaterThanOrEqualTo(const Duration(seconds: 2)));
+      expect(adb.log, containsAllInOrder([updating, contains('helper.UPDATING'), 'am force-stop in.abhijithvijayan.opendash', 'install /c/o.apk -r -g']));
+    });
+
+    test('one that did not show it, too old to know or not answering, costs no wait', () async {
+      for (final answer in ['Broadcast completed: result=1, data="{"v":1,"shown":false}"', 'Broadcast completed: result=0', '']) {
+        final adb = FakeAdb(answers: {updating: answer});
+        final watch = Stopwatch()..start();
+        await finish(installOps(adb, '/c/o.apk', makeHome: false));
+        expect(watch.elapsed, lessThan(const Duration(seconds: 1)), reason: answer);
+      }
+      expect(await tellOpenDashUpdating(FakeAdb(onShell: (_) => throw const AdbFailure('gone'))), isFalse);
+    });
   });
 
   test('install without home skips set-home-activity', () async {

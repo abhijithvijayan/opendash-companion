@@ -223,7 +223,10 @@ void main() {
         expect(op.failed, isFalse, reason: 'inbox $inbox');
         expect(steps.firstWhere((s) => s.id == 'theme').state, StepState.warning);
         expect(steps.firstWhere((s) => s.id == 'launch').state, StepState.done);
-        expect(adb.log, contains('am start -a android.intent.action.MAIN -c android.intent.category.HOME'));
+        expect(
+          adb.log,
+          contains('am start -a android.intent.action.MAIN -c android.intent.category.HOME${inbox ? '' : ' --es $kHandoffExtra theme'}'),
+        );
       }
     });
 

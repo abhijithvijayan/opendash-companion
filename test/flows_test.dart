@@ -623,6 +623,8 @@ void main() {
       'mv $inbox/o.apk.part $inbox/o.apk',
       'push ${dir.path}/opendash-release.json $inbox/opendash-release.json.part',
       'mv $inbox/opendash-release.json.part $inbox/opendash-release.json',
+      // Last: OpenDash looks now, the release file being there.
+      'timeout 4 am broadcast -a in.abhijithvijayan.opendash.LOOK_INBOX -n in.abhijithvijayan.opendash/.CompanionQueryReceiver',
     ]);
     final json = String.fromCharCodes(
       adb.pushedBytes['$inbox/opendash-release.json.part']!,
