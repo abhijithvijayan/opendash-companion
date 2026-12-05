@@ -57,23 +57,30 @@ class ThemePicker extends ConsumerWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Dashboard theme', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          // Two to a row, as many rows as there are themes.
-          for (var r = 0; r < themes.length; r += 2) ...[
-            if (r > 0) const SizedBox(height: 12),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final (i, th) in themes.skip(r).take(2).indexed) ...[
-                if (i > 0) const SizedBox(width: 12),
-                Expanded(
-                  child: _Tile(
-                    theme: th,
-                    selected: th.id == shown,
-                    onTap: () => ref.read(themePickProvider.notifier).set(th.id),
+          // One row that scrolls sideways, the next theme peeking in at the
+          // edge: the whole catalogue stacked in rows pushed Install off the
+          // first screen of a new rider.
+          LayoutBuilder(builder: (context, box) {
+            final width = (box.maxWidth - 12) / 2.3;
+            return SingleChildScrollView(
+              key: const ValueKey('theme-row'),
+              scrollDirection: Axis.horizontal,
+              // Kept inside the card: the next tile is cut at its edge.
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (i, th) in themes.indexed) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  SizedBox(
+                    width: width,
+                    child: _Tile(
+                      theme: th,
+                      selected: th.id == shown,
+                      onTap: () => ref.read(themePickProvider.notifier).set(th.id),
+                    ),
                   ),
-                ),
-              ],
-              if (themes.length - r == 1) ...[const SizedBox(width: 12), const Spacer()],
-            ]),
-          ],
+                ],
+              ]),
+            );
+          }),
           const SizedBox(height: 10),
           Text(
             !installed

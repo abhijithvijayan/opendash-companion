@@ -283,6 +283,16 @@ class _Body extends ConsumerWidget {
           // Before a first install the choice comes first; once installed,
           // what the rider came for (update, start) stays on top.
           if (!installed && handsOver) ...[ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 16)],
+          // Before a first install, Install is what the rider came for: the
+          // stock dashboard is running anyway.
+          if (!installed && latest != null) ...[
+            FilledButton.icon(
+              onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
+              icon: const Icon(Icons.download_rounded),
+              label: Text('Install OpenDash ${latest.version}'),
+            ),
+            const SizedBox(height: 10),
+          ],
           // Keep a direct stock-dashboard recovery path available even when
           // OpenDash is the selected home app.
           OutlinedButton.icon(
@@ -293,14 +303,6 @@ class _Body extends ConsumerWidget {
             label: const Text('Launch stock dashboard'),
           ),
           const SizedBox(height: 10),
-          if (!installed && latest != null) ...[
-            FilledButton.icon(
-              onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
-              icon: const Icon(Icons.download_rounded),
-              label: Text('Install OpenDash ${latest.version}'),
-            ),
-            const SizedBox(height: 10),
-          ],
           if (installed && latest != null && latest.build > status.openDashBuild!) ...[
             if (status.stagedBuild == latest.build) ...[
               Notice(

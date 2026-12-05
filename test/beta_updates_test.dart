@@ -87,7 +87,7 @@ void main() {
     final seen = <String>[];
     final p = await _open(t, FakeAdb(answers: _scooter()), seen);
     expect(find.text('Update to 0.4.1'), findsOneWidget);
-    await t.scrollUntilVisible(_switch, 200);
+    await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
     expect(_on(t), isFalse);
     expect(find.text('Release channel'), findsOneWidget);
     expect(find.text('This scooter is on Stable.'), findsOneWidget);
@@ -107,14 +107,14 @@ void main() {
     expect(find.textContaining('The scooter switches'), findsNothing);
     await t.tap(_segment('Beta'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('Update to 0.5.0-beta.1'), -200);
+    await t.scrollUntilVisible(find.text('Update to 0.5.0-beta.1'), -200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Update to 0.5.0-beta.1'), findsOneWidget);
   });
 
   testWidgets('a scooter already on the beta channel shows it, with nothing to hand over', (t) async {
     final seen = <String>[];
     await _open(t, FakeAdb(answers: _scooter(beta: true)), seen);
-    await t.scrollUntilVisible(_switch, 200);
+    await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
     expect(_on(t), isTrue);
     expect(find.text('This scooter is on Beta.'), findsOneWidget);
     expect(seen, contains(_list));
@@ -124,7 +124,7 @@ void main() {
   testWidgets('a pick made earlier is remembered', (t) async {
     final seen = <String>[];
     await _open(t, FakeAdb(answers: _scooter(beta: false)), seen, pick: true);
-    await t.scrollUntilVisible(_switch, 200);
+    await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
     expect(_on(t), isTrue);
     expect(find.textContaining('The scooter switches to Beta'), findsOneWidget);
   });
@@ -134,7 +134,7 @@ void main() {
     await _open(t, FakeAdb(answers: _scooter(beta: false, build: 40150)), seen);
     expect(find.textContaining('Update to'), findsNothing);
     expect(find.text('Start OpenDash'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Install from a file'), 200);
+    await t.scrollUntilVisible(find.text('Install from a file'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Reinstall'), findsNothing, reason: 'Android refuses an older build');
   });
 
@@ -149,7 +149,7 @@ void main() {
       return http.Response('', 404);
     });
     await _open(t, FakeAdb(answers: _scooter(build: 30900)), seen, pick: true, github: old);
-    await t.scrollUntilVisible(_switch, 200);
+    await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
     expect(_on(t), isTrue);
     expect(find.textContaining('The scooter switches'), findsNothing);
   });
