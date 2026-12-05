@@ -42,12 +42,15 @@ class InfoRow extends StatelessWidget {
 
 /// A tinted card for one message: an update, a warning, an error.
 class Notice extends StatelessWidget {
-  const Notice({super.key, required this.icon, required this.title, this.body, this.color, this.actions = const []});
+  const Notice({super.key, required this.icon, required this.title, this.body, this.color, this.actions = const [], this.extra});
   final IconData icon;
   final String title;
   final String? body;
   final Color? color;
   final List<Widget> actions;
+
+  /// Shown under [body], before the actions: a progress bar, a note.
+  final Widget? extra;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +74,7 @@ class Notice extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(body!, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
               ],
+              if (extra != null) ...[const SizedBox(height: 10), extra!],
             ]),
           ),
         ]),

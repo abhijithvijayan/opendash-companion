@@ -462,7 +462,7 @@ void main() {
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
     expect(find.text('OpenDash 0.2.2 is out'), findsNothing);
-    await t.scrollUntilVisible(find.text('Update to 0.2.2'), 200);
+    await t.scrollUntilVisible(find.text('Update to 0.2.2'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Update to 0.2.2'), findsOneWidget);
   });
 
@@ -556,7 +556,7 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.5');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('Send to scooter'), 200);
+    await t.scrollUntilVisible(find.text('Send to scooter'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Send to scooter'), findsOneWidget);
   });
 

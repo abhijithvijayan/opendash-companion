@@ -86,7 +86,7 @@ void main() {
   testWidgets('off by default: the newest full release is offered; on, the newest of all, and it is remembered', (t) async {
     final seen = <String>[];
     final p = await _open(t, FakeAdb(answers: _scooter()), seen);
-    expect(find.text('Update to 0.4.1'), findsOneWidget);
+    expect(find.text('OpenDash 0.4.1 is out'), findsOneWidget);
     await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
     expect(_on(t), isFalse);
     expect(find.text('Release channel'), findsOneWidget);
@@ -107,8 +107,8 @@ void main() {
     expect(find.textContaining('The scooter switches'), findsNothing);
     await t.tap(_segment('Beta'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('Update to 0.5.0-beta.1'), -200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Update to 0.5.0-beta.1'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('OpenDash 0.5.0-beta.1 is out'), -200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('OpenDash 0.5.0-beta.1 is out'), findsOneWidget);
   });
 
   testWidgets('a scooter already on the beta channel shows it, with nothing to hand over', (t) async {
@@ -133,6 +133,7 @@ void main() {
     final seen = <String>[];
     await _open(t, FakeAdb(answers: _scooter(beta: false, build: 40150)), seen);
     expect(find.textContaining('Update to'), findsNothing);
+    expect(find.byKey(const ValueKey('opendash-update')), findsNothing);
     expect(find.text('Start OpenDash'), findsOneWidget);
     await t.scrollUntilVisible(find.text('Install from a file'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Reinstall'), findsNothing, reason: 'Android refuses an older build');

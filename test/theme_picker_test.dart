@@ -178,7 +178,7 @@ void main() {
 
   testWidgets('an older OpenDash installed: the theme can be picked for the update, not used now', (t) async {
     await _open(t, FakeAdb(answers: {..._withOpenDash('classic', build: 30900), 'cat $kOpenDashInbox/accepts.json': jsonEncode({'v': 1, 'auto': false, 'installed': 30900, 'skipped': 0})}));
-    expect(find.text('Update to 0.4.0'), findsOneWidget);
+    expect(find.text('OpenDash 0.4.0 is out'), findsOneWidget);
     await _reveal(t, find.byKey(const ValueKey('theme-apex')), 200);
     await _tap(t, find.byKey(const ValueKey('theme-apex')));
     expect(find.textContaining('OpenDash switches to Apex with the next install or update.'), findsOneWidget);

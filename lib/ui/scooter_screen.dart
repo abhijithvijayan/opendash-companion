@@ -215,8 +215,10 @@ class _Body extends ConsumerWidget {
     final skipped = ref.watch(skippedOpenDashProvider);
     final openDashOffered = installed &&
         latest != null &&
-        status.stagedBuild != latest.build &&
-        offerUpdate(latest, installedBuild: status.openDashBuild, skippedBuild: skipped);
+        (status.stagedBuild == latest.build && latest.build > status.openDashBuild! ||
+            offerUpdate(latest, installedBuild: status.openDashBuild, skippedBuild: skipped));
+    final op = ref.watch(operationProvider);
+    final sendingByItself = op != null && op.background && op.running;
     final lookupFailed = check is AsyncData && (check.value is CheckFailed || check.value is ReleaseMissing);
 
     return RefreshIndicator(
@@ -250,10 +252,14 @@ class _Body extends ConsumerWidget {
               ),
             ),
           if (installed) const UpdateAlertsCard(afterOptOut: false),
-          if (installed && status.stagedBuild != latest?.build)
+          if (installed)
             OpenDashUpdateNotice(
               installedBuild: status.openDashBuild!,
-              onUpdate: enabled ? (r) => installFromGitHub(context, ref, r, update: true) : null,
+              // Also while a send runs by itself: Install now stops it.
+              onUpdate: enabled || sendingByItself ? (r) => installNow(context, ref, r) : null,
+              onSend: status.accepts != null && enabled ? (r) => sendNowFromCard(context, ref, r) : null,
+              staged: latest != null && status.stagedBuild == latest.build && latest.build > status.openDashBuild!,
+              autoOn: status.accepts?.auto ?? false,
             ),
           // With OpenDash up to date, this app's update is the next thing to
           // do; with one for OpenDash, it is offered once that is done.
@@ -303,33 +309,14 @@ class _Body extends ConsumerWidget {
             label: const Text('Launch stock dashboard'),
           ),
           const SizedBox(height: 10),
-          if (installed && latest != null && latest.build > status.openDashBuild!) ...[
-            if (status.stagedBuild == latest.build) ...[
-              Notice(
-                icon: Icons.mark_email_read_outlined,
-                title: 'OpenDash ${latest.version} is waiting on the dashboard',
-                body: 'It was sent to the scooter. Install it there, from Settings, Updates, or update now from here.',
-              ),
-              const SizedBox(height: 10),
-            ],
-            FilledButton.icon(
-              onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: true) : null,
+          // A version skipped has no card: it can still be installed here.
+          if (installed && latest != null && latest.build > status.openDashBuild! && !openDashOffered) ...[
+            OutlinedButton.icon(
+              onPressed: enabled ? () => installNow(context, ref, latest) : null,
               icon: const Icon(Icons.system_update_rounded),
               label: Text('Update to ${latest.version}'),
             ),
             const SizedBox(height: 10),
-            if (status.accepts != null && status.stagedBuild != latest.build) ...[
-              OutlinedButton.icon(
-                onPressed: enabled ? () => sendToScooter(context, ref, latest) : null,
-                icon: const Icon(Icons.send_to_mobile_outlined),
-                label: const Text('Send to scooter'),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
-                child: Text('Leaves it on the scooter to install from the dashboard later.',
-                    style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              ),
-            ],
           ],
           if (installed) ...[
             FilledButton.icon(
@@ -430,55 +417,27 @@ class _Body extends ConsumerWidget {
 
 /// A send the app started by itself, shown in place instead of taking the
 /// screen.
+/// A send the app made by itself that failed. One under way shows in the
+/// update card, with Install now instead and Stop sending.
 class _BackgroundSend extends ConsumerWidget {
   const _BackgroundSend();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final op = ref.watch(operationProvider);
-    if (op == null || !op.background) return const SizedBox.shrink();
-    final cs = Theme.of(context).colorScheme;
-    final current = op.steps.where((s) => s.state == StepState.running).firstOrNull;
+    if (op == null || !op.background || op.running) return const SizedBox.shrink();
     final failed = op.steps.where((s) => s.state == StepState.failed).firstOrNull;
-    final Widget notice;
-    if (op.running) {
-      notice = Notice(
-        icon: Icons.send_to_mobile_outlined,
-        title: op.title,
-        // Make clear this only stages the update (OpenDash installs it from the
-        // dashboard) — not an install in progress — and show the byte percentage.
-        body: [
-          "You'll install it from the scooter's dashboard.",
-          if (current != null)
-            current.progress == null ? current.label : '${current.label} · ${(current.progress! * 100).round()}%',
-        ].join('\n'),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: LinearProgressIndicator(value: current?.progress, minHeight: 6, borderRadius: BorderRadius.circular(4)),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => ref.read(operationProvider.notifier).cancel(),
-              icon: const Icon(Icons.stop_circle_outlined, size: 18),
-              label: const Text('Stop'),
-            ),
-          ),
-        ],
-      );
-    } else if (failed != null) {
-      notice = Notice(
+    if (failed == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Notice(
         icon: Icons.error_outline_rounded,
-        color: cs.error,
+        color: Theme.of(context).colorScheme.error,
         title: "Couldn't send the update to the scooter",
-        body: failed.detail,
+        body: '${failed.detail ?? 'The send stopped.'} You can still install it now from here.',
         actions: [TextButton(onPressed: () => ref.read(operationProvider.notifier).clear(), child: const Text('Dismiss'))],
-      );
-    } else {
-      return const SizedBox.shrink();
-    }
-    return Padding(padding: const EdgeInsets.only(bottom: 16), child: notice);
+      ),
+    );
   }
 }
 

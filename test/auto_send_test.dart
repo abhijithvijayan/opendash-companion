@@ -47,7 +47,7 @@ MockClient _github() => MockClient((req) async {
       return http.Response.bytes(_apk, 200);
     });
 
-Future<(ProviderContainer, FakeAdb)> _make({required String accepts}) async {
+Future<(ProviderContainer, FakeAdb)> _make({required String accepts, Duration delay = Duration.zero}) async {
   SharedPreferences.setMockInitialValues({'ack_version': kAckVersion});
   final adb = FakeAdb(answers: {
     'pm path com.olaelectric.hmiclient': 'package:/x.apk',
@@ -62,6 +62,7 @@ Future<(ProviderContainer, FakeAdb)> _make({required String accepts}) async {
     inspectProvider.overrideWithValue((_) async =>
         ApkInfo(packageName: kOpenDashPackage, versionName: '0.2.2', versionCode: 2050, certSha256: [kOpenDashCertSha256])),
     downloadDirProvider.overrideWithValue(dir),
+    autoSendDelayProvider.overrideWithValue(delay),
   ]);
   addTearDown(c.dispose);
   c.listen(autoSendProvider, (_, _) {});
@@ -105,5 +106,54 @@ void main() {
     await _settle();
     expect(adb.log.where((l) => l.startsWith('push ')), isEmpty);
     expect(c.read(operationProvider), isNull);
+  });
+
+  group('the countdown before a send by itself', () {
+    const auto = '{"v":1,"auto":true,"installed":2041,"skipped":0}';
+    int pushes(FakeAdb adb) => adb.log.where((l) => l.startsWith('push ')).length;
+
+    test('counts down first, then sends', () async {
+      final (c, adb) = await _make(accepts: auto, delay: const Duration(milliseconds: 600));
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      await _settle();
+      final pending = c.read(autoSendProvider);
+      expect(pending?.release.build, 2050);
+      expect(pending?.host, '10.1.1.5');
+      expect(pushes(adb), 0, reason: 'nothing sent before the countdown ends');
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(pushes(adb), 2);
+      expect(c.read(autoSendProvider), isNull);
+    });
+
+    test("Don't send (or Install now) holds it for the session", () async {
+      final (c, adb) = await _make(accepts: auto, delay: const Duration(milliseconds: 300));
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      c.read(autoSendProvider.notifier).hold();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await c.read(connectionProvider.notifier).refresh();
+      await _settle();
+      expect(pushes(adb), 0);
+      expect(c.read(autoSendProvider), isNull);
+    });
+
+    test('Send now skips the wait', () async {
+      final (c, adb) = await _make(accepts: auto, delay: const Duration(seconds: 30));
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      c.read(autoSendProvider.notifier).sendNow();
+      await _settle();
+      expect(pushes(adb), 2);
+    });
+
+    test('a scooter that disconnects ends the countdown', () async {
+      final (c, adb) = await _make(accepts: auto, delay: const Duration(milliseconds: 300));
+      await c.read(connectionProvider.notifier).connect('10.1.1.5');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await c.read(connectionProvider.notifier).disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(pushes(adb), 0);
+      expect(c.read(autoSendProvider), isNull);
+    });
   });
 }

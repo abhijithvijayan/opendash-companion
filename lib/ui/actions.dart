@@ -15,6 +15,7 @@ import '../scooter/operations.dart';
 import '../scooter/terms_handoff.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
+import '../state/auto_send.dart';
 import '../state/providers.dart';
 import 'progress_screen.dart';
 import 'report_actions.dart' show openUrl;
@@ -116,6 +117,34 @@ Future<void> installFromGitHub(
       comeBack: ref.read(connectionProvider.notifier).comeBack,
     ),
   );
+}
+
+/// Install now, from the update card: whatever the app was about to send by
+/// itself, or is sending, gives way. A send under way is stopped and waited
+/// out first; the install downloads the release again.
+Future<void> installNow(BuildContext context, WidgetRef ref, Release r) async {
+  ref.read(autoSendProvider.notifier).hold();
+  final ops = ref.read(operationProvider.notifier);
+  if (ref.read(operationProvider)?.background ?? false) {
+    await ops.cancel();
+    for (var i = 0; i < 100 && ops.running; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+  if (ops.running || !context.mounted) return;
+  await installFromGitHub(context, ref, r, update: true);
+}
+
+/// Send to scooter, from the update card: now, instead of after the
+/// countdown.
+void sendNowFromCard(BuildContext context, WidgetRef ref, Release r) {
+  final auto = ref.read(autoSendProvider.notifier);
+  if (ref.read(autoSendProvider)?.release.build == r.build) {
+    auto.sendNow();
+  } else {
+    auto.hold();
+    sendToScooter(context, ref, r);
+  }
 }
 
 /// Leaves the update on the scooter for OpenDash to offer. Nothing restarts,

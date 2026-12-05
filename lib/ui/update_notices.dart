@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide StepState;
+
+import '../scooter/operations.dart';
+import '../state/auto_send.dart';
 
 import '../releases/release.dart';
 import '../state/providers.dart';
@@ -7,34 +12,134 @@ import 'actions.dart';
 import 'release_notes_sheet.dart';
 import 'widgets.dart';
 
-/// An OpenDash release newer than [installedBuild]. With [onUpdate] null the
-/// notice only tells (not connected yet).
-class OpenDashUpdateNotice extends ConsumerWidget {
-  const OpenDashUpdateNotice({super.key, required this.installedBuild, this.onUpdate});
+/// An OpenDash release newer than [installedBuild], and what to do with it.
+/// With [onUpdate] null the notice only tells (not connected yet).
+///
+/// Connected, it is the one place for the update: Install now ([onUpdate]),
+/// or Send to scooter ([onSend], null when the scooter can't take a send),
+/// to install from the dashboard later. When OpenDash wants updates sent by
+/// itself ([autoOn]), the send counts down first ([autoSendProvider]) and the
+/// card says where that is turned off. A send under way shows here too, and
+/// [staged] says it is on the scooter already.
+class OpenDashUpdateNotice extends ConsumerStatefulWidget {
+  const OpenDashUpdateNotice({
+    super.key,
+    required this.installedBuild,
+    this.onUpdate,
+    this.onSend,
+    this.staged = false,
+    this.autoOn = false,
+  });
   final int installedBuild;
   final void Function(Release r)? onUpdate;
+  final void Function(Release r)? onSend;
+  final bool staged;
+  final bool autoOn;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OpenDashUpdateNotice> createState() => _OpenDashUpdateNoticeState();
+}
+
+class _OpenDashUpdateNoticeState extends ConsumerState<OpenDashUpdateNotice> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
     final check = ref.watch(openDashReleaseProvider).value;
     final skipped = ref.watch(skippedOpenDashProvider);
     if (check is! ReleaseFound) return const SizedBox.shrink();
     final r = check.release;
-    if (!offerUpdate(r, installedBuild: installedBuild, skippedBuild: skipped)) return const SizedBox.shrink();
+    if (!widget.staged && !offerUpdate(r, installedBuild: widget.installedBuild, skippedBuild: skipped)) return const SizedBox.shrink();
+    final connected = widget.onUpdate != null;
+    final op = ref.watch(operationProvider);
+    final sending = connected && op != null && op.background && op.running;
+    final pending = connected ? ref.watch(autoSendProvider) : null;
+    final counting = pending != null && pending.release.build == r.build && !sending;
+    // A second's tick while counting down, nothing otherwise.
+    if (counting && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    } else if (!counting && _tick != null) {
+      _tick!.cancel();
+      _tick = null;
+    }
+    final left = counting ? pending.at.difference(DateTime.now()).inSeconds.clamp(0, 999) + 1 : 0;
+    final muted = t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final step = sending ? op.steps.where((s) => s.state == StepState.running).firstOrNull : null;
+    final released = r.published.isEmpty ? '' : ' Released ${r.published}.';
+    final small = FilledButton.styleFrom(minimumSize: const Size(0, 40));
+
+    final String body;
+    if (!connected) {
+      body = 'Connect to your scooter to update.$released';
+    } else if (sending) {
+      body = "Sending it to the scooter. Then you can install it from the dashboard's Settings, Updates, whenever it suits you.";
+    } else if (widget.staged) {
+      body = "It's on the scooter: install it from the dashboard's Settings, Updates, or now from here.";
+    } else if (counting) {
+      body = 'Sending it to the scooter in $left s, to install from the dashboard when it suits you. Or install it now, with the scooter parked.';
+    } else {
+      body = widget.onSend == null
+          ? 'Install it now, with the scooter parked. The dashboard restarts.$released'
+          : 'Install it now, with the scooter parked, or send it to the scooter and install it from the dashboard later.$released';
+    }
+
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Notice(
-        icon: Icons.system_update_rounded,
-        title: 'OpenDash ${r.version} is out',
-        body: onUpdate == null
-            ? 'Connect to your scooter to update.${r.published.isEmpty ? '' : ' Released ${r.published}.'}'
-            : r.published.isEmpty
-                ? null
-                : 'Released ${r.published}.',
+        key: const ValueKey('opendash-update'),
+        icon: sending ? Icons.send_to_mobile_outlined : Icons.system_update_rounded,
+        title: widget.staged ? 'OpenDash ${r.version} is waiting on the dashboard' : 'OpenDash ${r.version} is out',
+        body: body,
+        extra: sending || (connected && widget.autoOn && !widget.staged)
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (sending) ...[
+                  LinearProgressIndicator(value: step?.progress, minHeight: 6, borderRadius: BorderRadius.circular(4)),
+                  if (step != null) ...[
+                    const SizedBox(height: 4),
+                    Text(step.progress == null ? step.label : '${step.label} · ${(step.progress! * 100).round()}%', style: muted),
+                  ],
+                ] else
+                  Text(
+                    "OpenDash's automatic updates are on, so this phone sends new versions to the scooter when it connects. "
+                    'Turn them off on the scooter, in Settings, Updates.',
+                    style: muted,
+                  ),
+              ])
+            : null,
         actions: [
-          TextButton(onPressed: () => ref.read(skippedOpenDashProvider.notifier).skip(r.build), child: const Text('Skip this version')),
+          if (connected)
+            FilledButton(
+              key: const ValueKey('install-now'),
+              style: small,
+              onPressed: () => widget.onUpdate!(r),
+              child: Text(sending ? 'Install now instead' : 'Install now'),
+            ),
+          if (connected && !widget.staged && widget.onSend != null && !sending)
+            OutlinedButton(
+              key: const ValueKey('send-now'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: () => widget.onSend!(r),
+              child: Text(counting ? 'Send now' : 'Send to scooter'),
+            ),
+          if (counting)
+            TextButton(
+              key: const ValueKey('dont-send'),
+              onPressed: () => ref.read(autoSendProvider.notifier).hold(),
+              child: const Text("Don't send"),
+            ),
+          if (sending)
+            TextButton(onPressed: () => ref.read(operationProvider.notifier).cancel(), child: const Text('Stop sending')),
           TextButton(onPressed: () => showReleaseNotes(context, r), child: const Text("What's new")),
-          if (onUpdate != null) FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => onUpdate!(r), child: const Text('Update')),
+          if (!widget.staged && !sending)
+            TextButton(onPressed: () => ref.read(skippedOpenDashProvider.notifier).skip(r.build), child: const Text('Skip this version')),
         ],
       ),
     );
