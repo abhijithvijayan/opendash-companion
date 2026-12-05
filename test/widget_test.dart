@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/main.dart';
 import 'package:opendash_companion/state/prefs.dart';
+import 'package:opendash_companion/ui/update_alerts.dart';
 import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:opendash_companion/state/providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,7 +129,9 @@ Future<void> pumpApp(WidgetTester t,
     http.Client? client,
     AdbHostApi? hostApi,
     Directory? dir,
-    Future<bool> Function(Uri)? opener}) async {
+    Future<bool> Function(Uri)? opener,
+    List<String>? alertCalls,
+    bool alertsAllowed = true}) async {
   final tmp = dir ?? Directory.systemTemp.createTempSync('companion-test');
   SharedPreferences.setMockInitialValues(prefs);
   final p = Prefs(await SharedPreferences.getInstance());
@@ -143,6 +146,15 @@ Future<void> pumpApp(WidgetTester t,
     downloadDirProvider.overrideWithValue(Directory('${tmp.path}/downloads')),
     if (hostApi != null) hostApiProvider.overrideWithValue(hostApi),
     if (opener != null) urlOpenerProvider.overrideWithValue(opener),
+    alertsPlatformProvider.overrideWithValue((
+      allowed: () async => alertsAllowed,
+      request: () async {
+        alertCalls?.add('request');
+        return (granted: true, prompted: true);
+      },
+      openSettings: () async => true,
+      schedule: () async => alertCalls?.add('schedule'),
+    )),
   ], child: const CompanionApp()));
   await t.pumpAndSettle();
 }
@@ -283,7 +295,8 @@ void main() {
   });
 
   testWidgets('first launch shows the acknowledgement; accepting it opens Connect', (t) async {
-    await pumpApp(t);
+    final alerts = <String>[];
+    await pumpApp(t, alertCalls: alerts, alertsAllowed: false);
     expect(find.text('Before you start'), findsOneWidget);
     expect(find.text('Connect to your scooter'), findsNothing);
     final button = find.text('I understand');
@@ -294,10 +307,12 @@ void main() {
     await t.scrollUntilVisible(find.byType(CheckboxListTile), -200);
     await t.tap(find.byType(CheckboxListTile));
     await t.pumpAndSettle();
+    expect(find.textContaining('Next, Android asks to allow notifications'), findsOneWidget);
     await t.scrollUntilVisible(button, 200);
     await t.tap(button);
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
+    expect(alerts, ['request', 'schedule'], reason: 'asked on accepting, so a rider who leaves before installing hears when OpenDash is ready');
   });
 
   testWidgets('an update with a changed notice asks again, and says it changed', (t) async {

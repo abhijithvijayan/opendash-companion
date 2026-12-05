@@ -364,8 +364,11 @@ final skippedCompanionProvider = NotifierProvider<SkipNotifier, int>(() => SkipN
 
 class OperationState {
   const OperationState(this.title, this.steps,
-      {required this.running, this.background = false, this.manual, this.cancelled = false});
+      {required this.running, this.background = false, this.manual, this.cancelled = false, this.remindsOfUpdates = false});
   final String title;
+
+  /// [Operation.remindsOfUpdates].
+  final bool remindsOfUpdates;
 
   /// The rider stopped it.
   final bool cancelled;
@@ -394,12 +397,12 @@ class OperationNotifier extends Notifier<OperationState?> {
     if (running) return;
     final connection = ref.read(connectionProvider);
     _current = op;
-    state = OperationState(op.title, op.steps, running: true, background: background, manual: op.manual);
+    state = OperationState(op.title, op.steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates);
     await for (final steps in op.run()) {
-      state = OperationState(op.title, steps, running: true, background: background, manual: op.manual);
+      state = OperationState(op.title, steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates);
     }
     state = OperationState(op.title, state!.steps,
-        running: false, background: background, manual: op.manual, cancelled: op.cancelled);
+        running: false, background: background, manual: op.manual, cancelled: op.cancelled, remindsOfUpdates: op.remindsOfUpdates);
     _current = null;
     final log = ref.read(appLogProvider);
     log.add(describeOperation(op.title, state!.steps, background: background));

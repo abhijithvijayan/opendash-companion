@@ -57,6 +57,12 @@ Future<void> main() async {
   unawaited(_startUpdateNotifications(prefs));
 }
 
+Future<void> _scheduleIfAllowed(Prefs prefs) async {
+  try {
+    if (prefs.notifyUpdates && await notificationsAllowed()) await scheduleUpdateCheck();
+  } catch (_) {}
+}
+
 Future<void> _startUpdateNotifications(Prefs prefs) async {
   try {
     await initNotifications();
@@ -93,6 +99,10 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) _pausedAt ??= DateTime.now();
     if (state != AppLifecycleState.resumed) return;
+    // Notifications turned on in Android's settings: the background check
+    // starts now, not at the next launch. Scheduling again keeps the one
+    // there.
+    unawaited(_scheduleIfAllowed(ref.read(prefsProvider)));
     final pausedAt = _pausedAt;
     _pausedAt = null;
     // A quick trip to the browser, APK picker or permission dialog should

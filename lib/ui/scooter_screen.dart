@@ -12,6 +12,7 @@ import 'actions.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
 import 'report_actions.dart';
+import 'update_alerts.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
 
@@ -211,6 +212,11 @@ class _Body extends ConsumerWidget {
       icon: const Icon(Icons.folder_open_rounded),
       label: const Text('Install from a file'),
     );
+    final skipped = ref.watch(skippedOpenDashProvider);
+    final openDashOffered = installed &&
+        latest != null &&
+        status.stagedBuild != latest.build &&
+        offerUpdate(latest, installedBuild: status.openDashBuild, skippedBuild: skipped);
     final lookupFailed = check is AsyncData && (check.value is CheckFailed || check.value is ReleaseMissing);
 
     return RefreshIndicator(
@@ -224,11 +230,15 @@ class _Body extends ConsumerWidget {
           if (lost) ...[_Lost(host: host, error: error), const SizedBox(height: 8)],
           const _BackgroundSend(),
           _StatusCard(status: status, latest: latest),
+          if (installed) const UpdateAlertsCard(afterOptOut: false),
           if (installed && status.stagedBuild != latest?.build)
             OpenDashUpdateNotice(
               installedBuild: status.openDashBuild!,
               onUpdate: enabled ? (r) => installFromGitHub(context, ref, r, update: true) : null,
             ),
+          // With OpenDash up to date, this app's update is the next thing to
+          // do; with one for OpenDash, it is offered once that is done.
+          if (installed && !openDashOffered) const CompanionUpdateNotice(),
           switch (check) {
             AsyncData(value: CheckFailed(:final why)) => Padding(
                 padding: const EdgeInsets.only(top: 16),
@@ -390,7 +400,7 @@ class _Body extends ConsumerWidget {
           const SizedBox(height: 12),
           _OtherApps(apps: status.otherApps, enabled: enabled),
           ProblemSection(enabled: enabled),
-          const CompanionUpdateNotice(),
+          if (!installed) const CompanionUpdateNotice(),
         ],
       ),
     );

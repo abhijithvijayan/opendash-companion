@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../releases/notifications.dart';
 import '../releases/update_schedule.dart';
 import '../state/providers.dart';
 import 'ack_screen.dart';
+import 'update_alerts.dart';
 import 'actions.dart' show hostApiProvider;
 import 'manual_key_screen.dart' show publicKeyProvider;
 import 'report_actions.dart';
@@ -217,8 +217,6 @@ class AboutScreen extends ConsumerWidget {
   }
 }
 
-final _notificationsAllowed = FutureProvider.autoDispose<bool>((ref) => notificationsAllowed());
-
 class _NotifyToggle extends ConsumerStatefulWidget {
   @override
   ConsumerState<_NotifyToggle> createState() => _NotifyToggleState();
@@ -231,7 +229,7 @@ class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(_notificationsAllowed));
+    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(updateAlertsOnProvider));
   }
 
   @override
@@ -244,15 +242,10 @@ class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
     final prefs = ref.read(prefsProvider);
     setState(() => _saving = true);
     try {
-      if (enable && !await notificationsAllowed() && !await requestNotificationPermission()) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('To get update alerts, allow notifications in Android settings.')));
-        }
-        return;
-      }
       if (enable) {
-        await scheduleUpdateCheck();
-        await prefs.setNotifyUpdates(true);
+        if (!await enableUpdateAlerts(ref) && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Turn on notifications for this app, then come back.')));
+        }
       } else {
         await prefs.setNotifyUpdates(false);
         await cancelUpdateCheck();
@@ -263,7 +256,7 @@ class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
       }
     } finally {
       if (mounted) {
-        ref.invalidate(_notificationsAllowed);
+        ref.invalidate(updateAlertsOnProvider);
         setState(() => _saving = false);
       }
     }
@@ -271,14 +264,14 @@ class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
 
   @override
   Widget build(BuildContext context) {
-    final allowed = ref.watch(_notificationsAllowed);
+    final on = ref.watch(updateAlertsOnProvider);
     return SwitchListTile(
       key: const ValueKey('about-notify-updates'),
       secondary: const Icon(Icons.notifications_outlined),
       title: const Text('Notify me about updates'),
-      subtitle: const Text('Checks GitHub a few times a day for new releases'),
-      value: ref.watch(prefsProvider).notifyUpdates && allowed.value == true,
-      onChanged: _saving || allowed.isLoading ? null : _set,
+      subtitle: const Text("Your scooter can't check by itself, so this phone tells you"),
+      value: on.value == true,
+      onChanged: _saving || on.isLoading ? null : _set,
     );
   }
 }

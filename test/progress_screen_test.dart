@@ -8,7 +8,9 @@ import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
+import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/ui/progress_screen.dart';
+import 'package:opendash_companion/ui/update_alerts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
@@ -113,5 +115,98 @@ void main() {
     expect(op.cancelled, isTrue);
     expect(op.steps.single.state, StepState.cancelled);
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  group('update alerts after an OpenDash install', () {
+    late Prefs prefs;
+    late List<String> calls;
+    var allowed = false;
+    var grant = false;
+    var prompted = false;
+
+    Future<void> showAlerts(WidgetTester t, OperationState op) async {
+      await t.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          operationProvider.overrideWith(() => _Fixed(op)),
+          prefsProvider.overrideWithValue(prefs),
+          companionReleaseProvider.overrideWith((ref) async => const ReleaseMissing()),
+          alertsPlatformProvider.overrideWithValue((
+            allowed: () async => allowed,
+            request: () async {
+              calls.add('request');
+              if (grant) allowed = true;
+              return (granted: grant, prompted: grant || prompted);
+            },
+            openSettings: () async {
+              calls.add('settings');
+              return true;
+            },
+            schedule: () async => calls.add('schedule'),
+          )),
+        ],
+        child: const MaterialApp(home: ProgressScreen()),
+      ));
+      await t.pump();
+    }
+
+    OperationState installed({bool failed = false}) => OperationState(
+        'Installing OpenDash', [_step(failed ? StepState.failed : StepState.done)],
+        running: false, remindsOfUpdates: true);
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      prefs = Prefs(await SharedPreferences.getInstance());
+      calls = [];
+      allowed = false;
+      grant = false;
+      prompted = false;
+    });
+
+    testWidgets('notifications off: the card asks, and Android grants', (t) async {
+      grant = true;
+      await showAlerts(t, installed());
+      expect(find.byKey(const ValueKey('update-alerts')), findsOneWidget);
+      await t.tap(find.text('Turn on'));
+      await t.pump();
+      await t.pump();
+      expect(calls, ['request', 'schedule']);
+      expect(prefs.notifyUpdates, isTrue);
+      expect(find.byKey(const ValueKey('update-alerts')), findsNothing);
+    });
+
+    testWidgets('a rider who says no to the prompt is not sent to settings', (t) async {
+      prompted = true;
+      await showAlerts(t, installed());
+      await t.tap(find.text('Turn on'));
+      await t.pump();
+      expect(calls, ['request']);
+      expect(find.byKey(const ValueKey('update-alerts')), findsOneWidget, reason: 'asked again after the next install');
+    });
+
+    testWidgets('once Android stops prompting, the card opens its settings', (t) async {
+      await showAlerts(t, installed());
+      await t.tap(find.text('Turn on'));
+      await t.pump();
+      expect(calls, ['request', 'settings']);
+    });
+
+    testWidgets('a rider who turned alerts off in About is still asked after an install', (t) async {
+      allowed = true;
+      await prefs.setNotifyUpdates(false);
+      await showAlerts(t, installed());
+      expect(find.byKey(const ValueKey('update-alerts')), findsOneWidget);
+    });
+
+    testWidgets('not when alerts are on, nor after a failed install or other work', (t) async {
+      allowed = true;
+      await showAlerts(t, installed());
+      expect(find.byKey(const ValueKey('update-alerts')), findsNothing);
+      allowed = false;
+      await showAlerts(t, installed(failed: true));
+      expect(find.byKey(const ValueKey('update-alerts')), findsNothing);
+      await showAlerts(t, OperationState('Removing Brave', [_step(StepState.done)], running: false));
+      expect(find.byKey(const ValueKey('update-alerts')), findsNothing);
+    });
   });
 }

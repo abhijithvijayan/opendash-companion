@@ -59,15 +59,24 @@ void main() {
     expect(sent, isEmpty);
   });
 
-  test('no dashboard update alert before a scooter has OpenDash installed', () async {
-    final prefs = await _prefs();
+  test('before OpenDash is installed, one reminder per release to finish setting up', () async {
     for (final recents in [<Recent>[], [const Recent('scooter', build: 0)]]) {
+      final prefs = await _prefs();
       await prefs.setRecents(recents);
-      final seen = <String>[];
       final sent = <String>[];
-      await runUpdateCheck(prefs: prefs, client: _client(seen: seen), notify: (title, _) async => sent.add(title));
-      expect(sent, isEmpty);
-      expect(seen, isNot(contains('https://api.github.com/repos/abhijithvijayan/opendash/releases/latest')));
+      final bodies = <String>[];
+      Future<void> note(String title, String body) async {
+        sent.add(title);
+        bodies.add(body);
+      }
+
+      await runUpdateCheck(prefs: prefs, client: _client(), notify: note);
+      expect(sent, ['OpenDash 0.2.1 is ready for your scooter']);
+      expect(bodies.single, 'Open the companion to finish setting it up.');
+      await runUpdateCheck(prefs: prefs, client: _client(), notify: note);
+      expect(sent, hasLength(1), reason: 'not again for the same release');
+      await runUpdateCheck(prefs: prefs, client: _client(build: 2050), notify: note);
+      expect(sent, hasLength(2), reason: 'a new release reminds once more');
     }
   });
 

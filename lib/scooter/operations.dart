@@ -74,6 +74,7 @@ class Operation {
     this.cleanup,
     this.manual,
     this.afterwards,
+    this.remindsOfUpdates = false,
   }) : steps = [for (final p in plan) p.$1],
        _actions = [for (final p in plan) p.$2] {
     for (final s in steps) {
@@ -89,6 +90,10 @@ class Operation {
   /// Where to get the same release by hand when this fails, and what to do
   /// with it there, if there is such a way.
   final ManualRoute? manual;
+
+  /// Puts OpenDash on the scooter: once it has, the rider is asked to let
+  /// this phone tell them of updates, since the scooter can't look itself.
+  final bool remindsOfUpdates;
 
   /// Work that follows an operation whose steps all went through, without
   /// holding the rider: started before [cleanup], never shown, and never
@@ -458,7 +463,7 @@ Operation installOps(
     build: build,
     settle: settle,
   ),
-], cleanup: cleanup, afterwards: afterwards);
+], cleanup: cleanup, afterwards: afterwards, remindsOfUpdates: true);
 
 /// The install steps, reading the APK's path only when the install starts
 /// (a download step before them supplies it).

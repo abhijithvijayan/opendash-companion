@@ -334,6 +334,11 @@ void main() {
     expect(adb.log, ['pm uninstall com.brave.browser']);
   });
 
+  test('OpenDash installs ask for update alerts afterwards; other work does not', () {
+    expect(installOps(FakeAdb(), '/c/o.apk', makeHome: false).remindsOfUpdates, isTrue);
+    expect(uninstallOtherOps(FakeAdb(), 'com.brave.browser').remindsOfUpdates, isFalse);
+  });
+
   test('uninstalling the stock dashboard or Ola packages is refused', () {
     final adb = FakeAdb();
     expect(() => uninstallOtherOps(adb, 'com.olaelectric.hmiclient'), throwsArgumentError);

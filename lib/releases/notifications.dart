@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 const _channelId = 'updates';
@@ -27,7 +28,7 @@ Future<void> initNotifications() async {
 Future<bool> notificationsAllowed() async =>
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.areNotificationsEnabled() ?? false;
 
-/// Asked only when the rider enables update notifications in About.
+/// Android's prompt: shown at most twice, then this answers false at once.
 Future<bool> requestNotificationPermission() async {
   return await _plugin
       .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -43,4 +44,15 @@ Future<void> showUpdateNotification(String title, String body) {
       android: AndroidNotificationDetails(_channelId, _channelName, importance: Importance.defaultImportance),
     ),
   );
+}
+
+const _settings = MethodChannel('opendash/settings');
+
+/// This app's notification settings in Android, for once the prompt is spent.
+Future<bool> openNotificationSettings() async {
+  try {
+    return await _settings.invokeMethod<bool>('openNotificationSettings') ?? false;
+  } catch (_) {
+    return false;
+  }
 }

@@ -171,6 +171,7 @@ Operation githubInstallOps(
     },
     afterwards: usage?.report,
     manual: _openDashByHand(r),
+    remindsOfUpdates: true,
   );
 }
 
@@ -432,6 +433,7 @@ Operation sendToScooterOps(
     ],
     cleanup: () => clearDownloads(dir),
     manual: _openDashByHand(r),
+    remindsOfUpdates: true,
   );
 }
 

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/providers.dart';
 import '../state/terms.dart';
+import 'update_alerts.dart';
 
 const _points = [
   (Icons.build_circle_outlined, 'This installs software on a scooter you own, over adb. It may affect your warranty.'),
@@ -27,6 +28,18 @@ class AckScreen extends ConsumerStatefulWidget {
 
 class _AckScreenState extends ConsumerState<AckScreen> {
   bool _owner = false;
+  bool _accepting = false;
+
+  /// Android's notification prompt comes first, while this screen is up: a
+  /// rider who leaves before installing can then be told OpenDash is ready.
+  Future<void> _accept() async {
+    setState(() => _accepting = true);
+    try {
+      await askForUpdateAlertsOnce(ref);
+    } finally {
+      if (mounted) await ref.read(ackProvider.notifier).accept();
+    }
+  }
   bool _read = false;
 
   bool _check(ScrollMetrics m) {
@@ -105,9 +118,18 @@ class _AckScreenState extends ConsumerState<AckScreen> {
                   ),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: _read && _owner ? () => ref.read(ackProvider.notifier).accept() : null,
+                    onPressed: _read && _owner && !_accepting ? _accept : null,
                     child: const Text('I understand'),
                   ),
+                  if (!ref.read(prefsProvider).notifyAsked && ref.watch(updateAlertsOnProvider).value == false) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Next, Android asks to allow notifications: your scooter has no internet of its own, '
+                      'so this phone tells you when OpenDash is ready or has an update.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ],
               ],
             ),

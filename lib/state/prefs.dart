@@ -90,6 +90,10 @@ class Prefs {
 
   bool get notifyUpdates => _p.getBool('notify_updates') ?? true;
   Future<void> setNotifyUpdates(bool v) => _p.setBool('notify_updates', v);
+
+  /// Android's notification prompt was shown once, after the first install.
+  bool get notifyAsked => _p.getBool('notify_asked') ?? false;
+  Future<void> setNotifyAsked() => _p.setBool('notify_asked', true);
   int get lastNotifiedOpenDash => _p.getInt('last_notified_opendash') ?? 0;
   Future<void> setLastNotifiedOpenDash(int b) => _p.setInt('last_notified_opendash', b);
   int get lastNotifiedCompanion => _p.getInt('last_notified_companion') ?? 0;

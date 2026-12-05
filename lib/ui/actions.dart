@@ -67,11 +67,18 @@ HandoffStep? _termsStep(WidgetRef ref, int? build) {
   return termsHandoffStep(ref.read(adbProvider), inboxThere: status.accepts != null);
 }
 
+/// Whether a progress screen is up. One started from it (the companion's
+/// update offered once OpenDash's is done) runs in it, not in a second one.
+bool _progressShown = false;
+
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
+  if (_progressShown) return done;
+  _progressShown = true;
   Navigator.of(context)
       .push<bool>(MaterialPageRoute(builder: (_) => const ProgressScreen()))
       .then((choose) {
+        _progressShown = false;
         if (choose == true && context.mounted) return _pickApk(context, ref);
       });
   return done;

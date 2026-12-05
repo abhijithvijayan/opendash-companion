@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'report_actions.dart' show openUrl;
+import 'update_alerts.dart';
+import 'update_notices.dart';
 
 class ProgressScreen extends ConsumerWidget {
   const ProgressScreen({super.key});
@@ -11,6 +13,11 @@ class ProgressScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final op = ref.watch(operationProvider);
+    // OpenDash is on the scooter: the moment to ask, once, for update
+    // alerts; the card below asks again after each install until they're on.
+    ref.listen(operationProvider, (prev, next) {
+      if ((prev?.running ?? false) && next != null && _installed(next)) askForUpdateAlertsOnce(ref);
+    });
     final t = Theme.of(context);
     if (op == null) return const Scaffold();
     final running = op.running;
@@ -44,6 +51,11 @@ class ProgressScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
                     Text('Keep the phone and the scooter on the same network until this finishes.',
                         style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
+                  ],
+                  if (_installed(op)) ...[
+                    const UpdateAlertsCard(),
+                    // Next, and in this screen: no second card on the way back.
+                    const CompanionUpdateNotice(),
                   ],
                   if (!running && op.failed && op.manual != null) ...[
                     const SizedBox(height: 16),
@@ -94,6 +106,8 @@ class ProgressScreen extends ConsumerWidget {
     );
   }
 }
+
+bool _installed(OperationState op) => op.remindsOfUpdates && !op.running && !op.failed && !op.cancelled && !op.background;
 
 /// Back while it runs: asked, so a slip of the thumb does not stop an install.
 Future<bool> _confirmStop(BuildContext context, String title) async =>
