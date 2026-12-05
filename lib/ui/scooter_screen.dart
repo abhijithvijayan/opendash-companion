@@ -505,7 +505,9 @@ class _OtherApps extends ConsumerWidget {
         ),
       );
     }
-    final names = {for (final a in warned) '${a.flag!['name']}'};
+    // The reason once, in the card: the same paragraph under every app of a
+    // mod buried the list (S1 Mods installs four).
+    final reasons = {for (final a in warned) '${a.flag!['reason']}'};
     return Column(children: [
       if (warned.isNotEmpty) ...[
         Notice(
@@ -513,7 +515,8 @@ class _OtherApps extends ConsumerWidget {
           icon: Icons.gpp_maybe_rounded,
           color: cs.error,
           title: warned.length == 1 ? 'OpenDash warns about one app here' : 'OpenDash warns about ${warned.length} apps here',
-          body: 'Clean up removes ${warned.length == 1 ? 'it' : 'them'}'
+          body: '${reasons.join(' ')}\n\n'
+              'Clean up removes ${warned.length == 1 ? 'it' : 'them'}'
               '${apps.any((a) => a.isHelper) ? ' and switches OpenDash Helper back on' : ''}. '
               'You confirm first.',
           actions: [
@@ -521,10 +524,9 @@ class _OtherApps extends ConsumerWidget {
               key: const ValueKey('clean-up-action'),
               style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
               onPressed: enabled
-                  ? () => cleanUpWarned(context, ref, [for (final a in warned) a.package],
-                      names: names.join(', '), helper: apps.any((a) => a.isHelper))
+                  ? () => cleanUpWarned(context, ref, [for (final a in warned) a.package], helper: apps.any((a) => a.isHelper))
                   : null,
-              child: Text(names.length == 1 ? 'Clean up after ${names.single}' : 'Clean up'),
+              child: const Text('Clean up'),
             ),
           ],
         ),
@@ -568,7 +570,8 @@ class _OtherAppTile extends ConsumerWidget {
               SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
               _ => null,
             },
-      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? a.package, style: const TextStyle(fontWeight: FontWeight.w600)),
+      // A package name may break only after a dot, never mid-word.
+      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? a.package.replaceAll('.', '.\u200B'), style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -582,15 +585,10 @@ class _OtherAppTile extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                'OpenDash warns about this app · Part of ${a.flag!['name']}',
+                'OpenDash warns about this app',
                 key: ValueKey('warned-${a.package}'),
                 style: t.textTheme.bodyMedium?.copyWith(color: cs.error, fontWeight: FontWeight.w700),
               ),
-            ),
-            Padding(
-              key: ValueKey('flagged-${a.package}'),
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('${a.flag!['reason']}', style: t.textTheme.bodySmall?.copyWith(color: cs.error)),
             ),
           ],
           if (a.standing == AppStanding.unchecked)

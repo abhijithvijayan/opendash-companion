@@ -108,16 +108,18 @@ void main() {
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('other-app-org.example.notes')), 200);
-    expect(find.text('OpenDash warns about this app · Part of Mods'), findsOneWidget);
+    expect(find.text('OpenDash warns about this app'), findsOneWidget);
+    expect(find.textContaining('Mods'), findsNothing, reason: 'the flagged list names no mod to riders');
+    expect(find.textContaining('Switches the scooter to service mode.'), findsOneWidget, reason: 'the reason once, in the card');
     expect(find.byKey(const ValueKey('unchecked-org.example.notes')), findsOneWidget);
     expect(find.text('Not checked by OpenDash'), findsOneWidget, reason: 'Brave is one OpenDash offers');
     final warned = t.getTopLeft(find.byKey(const ValueKey('other-app-com.mods.home'))).dy;
     expect(warned, lessThan(t.getTopLeft(find.byKey(const ValueKey('other-app-com.brave.browser'))).dy));
     expect(warned, lessThan(t.getTopLeft(find.byKey(const ValueKey('other-app-org.example.notes'))).dy));
     expect(find.descendant(of: find.byKey(const ValueKey('other-app-com.mods.home')), matching: find.byType(FilledButton)), findsOneWidget);
-    expect(find.text('Clean up after Mods'), findsOneWidget);
+    expect(find.text('Clean up'), findsOneWidget);
 
-    await t.tap(find.text('Clean up after Mods'));
+    await t.tap(find.text('Clean up'));
     await t.pumpAndSettle();
     expect(find.textContaining('uninstalls com.mods.home'), findsOneWidget);
     expect(find.textContaining('stays in service mode'), findsOneWidget);
