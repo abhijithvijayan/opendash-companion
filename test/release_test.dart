@@ -49,6 +49,28 @@ void main() {
     expect(seen.first.url.query, isEmpty);
   });
 
+  test('min_build is read from the json, 0 when absent', () async {
+    final client = MockClient((req) async {
+      if (req.url.toString() == _latest) return http.Response(jsonEncode(_github()), 200);
+      return http.Response(jsonEncode({..._json, 'min_build': 2030}), 200);
+    });
+    final r = ((await fetchLatest(client, repo: _repo, jsonAsset: _manifest)) as ReleaseFound).release;
+    expect(r.minBuild, 2030);
+    final plain = ((await fetchLatest(_client(), repo: _repo, jsonAsset: _manifest)) as ReleaseFound).release;
+    expect(plain.minBuild, 0);
+  });
+
+  group('updateRequired', () {
+    final r = Release(version: '0.4.0', build: 200, sha256: '', apkUrl: '', apkName: '', minBuild: 150);
+    test('older than min_build → required', () => expect(updateRequired(r, installedBuild: 140), isTrue));
+    test('at min_build → not required', () => expect(updateRequired(r, installedBuild: 150), isFalse));
+    test('a dev build (0) never is', () => expect(updateRequired(r, installedBuild: 0), isFalse));
+    test('no min_build → never', () {
+      final open = Release(version: '0.4.0', build: 200, sha256: '', apkUrl: '', apkName: '');
+      expect(updateRequired(open, installedBuild: 1), isFalse);
+    });
+  });
+
   test('missing assets → ReleaseMissing', () async {
     expect(await fetchLatest(_client(github: _github(withJson: false)), repo: 'abhijithvijayan/opendash', jsonAsset: 'opendash-release.json'),
         isA<ReleaseMissing>());

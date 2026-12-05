@@ -16,6 +16,7 @@ class Release {
     required this.apkUrl,
     required this.apkName,
     this.apiAssetUrl,
+    this.minBuild = 0,
     this.notes = '',
     this.published = '',
     this.url = '',
@@ -28,6 +29,10 @@ class Release {
   final String apkUrl;
   final String apkName;
   final String? apiAssetUrl;
+
+  /// The oldest build this release still lets go on working (`min_build` in
+  /// its json): an app older than that must update before anything else.
+  final int minBuild;
   final String notes;
 
   /// `YYYY-MM-DD`.
@@ -176,6 +181,7 @@ Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset
       sha256: sha.toLowerCase(),
       apkUrl: apkUrl,
       apkName: apk,
+      minBuild: j['min_build'] is int ? j['min_build'] as int : 0,
       apiAssetUrl: switch (assets[apk]?.id) {
         final int id => 'https://api.github.com/repos/$repo/releases/assets/$id',
         null => null,
@@ -208,6 +214,11 @@ Future<ReleaseCheck> _checked(Future<ReleaseCheck> Function() lookup) async {
 }
 
 /// [min_build] is ignored: it bounds OpenDash's own updater, not an adb install.
+/// Whether an app at [installedBuild] is too old for [r] to let it go on:
+/// never a dev build (0).
+bool updateRequired(Release r, {required int installedBuild}) =>
+    installedBuild > 0 && installedBuild < r.minBuild && r.build > installedBuild;
+
 bool offerUpdate(Release r, {required int? installedBuild, int skippedBuild = 0}) {
   if (installedBuild == null) return true;
   return r.build > installedBuild && r.build != skippedBuild;

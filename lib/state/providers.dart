@@ -345,6 +345,16 @@ final openDashReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLates
 final companionReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLatest(ref.watch(httpProvider),
     repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: ref.watch(betaChannelProvider)));
 
+/// A companion release that says this build is too old to go on with:
+/// the app shows only its update until it is installed. Never while an
+/// operation runs, nor when the check failed.
+final companionUpdateRequiredProvider = Provider<Release?>((ref) {
+  if (kCompanionCertSha256.isEmpty) return null;
+  final check = ref.watch(companionReleaseProvider).value;
+  if (check is! ReleaseFound || !updateRequired(check.release, installedBuild: kCompanionBuild)) return null;
+  return check.release;
+});
+
 class SkipNotifier extends Notifier<int> {
   SkipNotifier(this.companion);
   final bool companion;

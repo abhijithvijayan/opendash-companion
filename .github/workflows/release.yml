@@ -155,6 +155,9 @@ jobs:
           OPENDASH_REPO: ${{ vars.OPENDASH_REPO }}
           OPENDASH_CERT_SHA256: ${{ vars.OPENDASH_CERT_SHA256 }}
           USAGE_PING_URL: ${{ vars.USAGE_PING_URL || secrets.USAGE_PING_URL }}
+          # Raise to make companions older than this build update before
+          # anything else (they show only the update). Unset: none are.
+          COMPANION_MIN_BUILD: ${{ vars.COMPANION_MIN_BUILD }}
         run: scripts/release.sh "$VERSION"
 
       # The fingerprint the release notes advertise is read back from the

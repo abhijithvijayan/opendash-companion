@@ -47,14 +47,17 @@ Future<bool> runUpdateCheck({
     }
 
     final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
+    // A required update is announced even when the rider skipped it.
+    final required = co is ReleaseFound && updateRequired(co.release, installedBuild: kCompanionBuild);
     final coNotice = decideNotice(
       latest: co is ReleaseFound ? co.release : null,
       installedBuild: kCompanionBuild,
-      skippedBuild: prefs.skippedCompanion,
+      skippedBuild: required ? 0 : prefs.skippedCompanion,
       lastNotifiedBuild: prefs.lastNotifiedCompanion,
     );
     if (coNotice != null) {
-      await notify('OpenDash Companion ${coNotice.version} is available', 'Open the companion to update it.');
+      await notify('OpenDash Companion ${coNotice.version} is available',
+          required ? 'This update is needed to keep using the companion.' : 'Open the companion to update it.');
       await prefs.setLastNotifiedCompanion(coNotice.build);
     }
     await _announceNewApps(prefs, client, notify, catalogKey);

@@ -10,6 +10,7 @@ import 'package:workmanager/workmanager.dart';
 import 'adb/adb_api.g.dart';
 import 'licenses.dart';
 import 'releases/notifications.dart';
+import 'releases/release.dart';
 import 'releases/update_schedule.dart';
 import 'releases/update_worker.dart';
 import 'report/app_log.dart';
@@ -19,6 +20,7 @@ import 'state/prefs.dart';
 import 'state/providers.dart';
 import 'ui/ack_screen.dart';
 import 'ui/connect_screen.dart';
+import 'ui/required_update_screen.dart';
 import 'ui/theme.dart';
 
 @pragma('vm:entry-point')
@@ -82,6 +84,8 @@ class CompanionApp extends ConsumerStatefulWidget {
 
 class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBindingObserver {
   DateTime? _pausedAt;
+  final _navigator = GlobalKey<NavigatorState>();
+  Release? _gate;
 
   @override
   void initState() {
@@ -116,12 +120,27 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
   Widget build(BuildContext context) {
     final accepted = ref.watch(ackProvider);
     if (accepted) ref.listen(autoSendProvider, (_, _) {});
+    // Held while an operation runs, so an install is never cut off; once
+    // shown it stays, its own update running included. The screens over
+    // Connect go when it is shown.
+    final required = ref.watch(companionUpdateRequiredProvider);
+    final running = ref.watch(operationProvider.select((o) => o?.running ?? false));
+    final shownBefore = _gate != null;
+    _gate = required == null || (running && !shownBefore) ? null : required;
+    if (_gate != null && !shownBefore) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _navigator.currentState?.popUntil((r) => r.isFirst));
+    }
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'OpenDash Companion',
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: darkTheme,
-      home: accepted ? const ConnectScreen() : const AckScreen(),
+      home: !accepted
+          ? const AckScreen()
+          : _gate != null
+              ? RequiredUpdateScreen(release: _gate!)
+              : const ConnectScreen(),
     );
   }
 }

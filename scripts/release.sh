@@ -19,7 +19,11 @@
 #
 # Output, in dist/:
 #   opendash-companion-<version>.apk
-#   companion-release.json   {version, build, apk, sha256, git_sha}
+#   companion-release.json   {version, build, apk, sha256, git_sha, min_build}
+#
+# COMPANION_MIN_BUILD (optional, default 0): the oldest companion build
+# this release lets go on working. A companion older than it shows only
+# its update until the rider installs it (lib/releases/release.dart).
 set -euo pipefail
 
 VERSION="${1:-}"
@@ -92,9 +96,11 @@ if [[ "$CERT" != "$PIN" ]]; then
 fi
 
 SHA256="$(shasum -a 256 "dist/$APK" | cut -d' ' -f1)"
+MIN_BUILD="${COMPANION_MIN_BUILD:-0}"
+[[ "$MIN_BUILD" =~ ^[0-9]+$ && "$MIN_BUILD" -le "$BUILD" ]] || { echo "Refusing: COMPANION_MIN_BUILD must be a build number no higher than this one ($BUILD)."; rm -f "dist/$APK"; exit 1; }
 cat > dist/companion-release.json <<JSON
 { "version": "$VERSION", "build": $BUILD, "apk": "$APK",
-  "sha256": "$SHA256", "git_sha": "$GIT_SHA" }
+  "sha256": "$SHA256", "git_sha": "$GIT_SHA", "min_build": $MIN_BUILD }
 JSON
 
 echo
