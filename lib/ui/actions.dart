@@ -449,12 +449,11 @@ Future<void> cleanUpWarned(
   BuildContext context,
   WidgetRef ref,
   List<String> packages, {
-  required String names,
   required bool helper,
 }) async {
   final ok = await confirm(
     context,
-    title: 'Clean up after $names?',
+    title: packages.length == 1 ? 'Remove this app?' : 'Remove these apps?',
     body: '$kParkedWarning\n\nThis:\n'
         '${[for (final p in packages) '• uninstalls $p and its data'].join('\n')}'
         '${helper ? '\n• switches OpenDash Helper back on, keeping every other accessibility service as it is' : ''}'
