@@ -761,7 +761,72 @@ class OtherApp {
   /// For an app OpenDash offers: whether its developer signed it. Null for
   /// any other app, which there is no key to check against.
   final SignerCheck? signer;
+
+  /// What OpenDash says of it, for the list and its order.
+  AppStanding get standing => isOpenDash || isHelper
+      ? AppStanding.openDash
+      : flag != null
+          ? AppStanding.warned
+          : knownApps.containsKey(package)
+              ? AppStanding.listed
+              : fromOpenDashDeveloper && signer == SignerCheck.genuine
+                  ? AppStanding.openDash
+                  : AppStanding.unchecked;
 }
+
+/// Where an app on the scooter stands, in the order the list shows them.
+enum AppStanding {
+  /// On OpenDash's list of apps it warns about (`flagged`).
+  warned,
+
+  /// OpenDash itself, its helper, or another app its release key signed.
+  openDash,
+
+  /// One OpenDash offers on its Apps screen.
+  listed,
+
+  /// Anything else: OpenDash knows nothing of it.
+  unchecked,
+}
+
+/// Removes every app in [warned] (packages OpenDash warns about), then, if
+/// OpenDash Helper is installed, adds it back to Android's accessibility
+/// list after whatever else is on it: S1 Mods replaces that list and so
+/// switches the helper off. The scooter's service mode is left as it is:
+/// setting it back closes the network adb this app reaches the scooter by.
+Operation cleanUpWarnedOps(Adb adb, List<String> warned, {required bool helper}) {
+  for (final pkg in warned) {
+    if (isStockPackage(pkg) || pkg == kHelperPackage || pkg == kOpenDashPackage) {
+      throw ArgumentError.value(pkg, 'warned', 'never removed here');
+    }
+  }
+  return Operation('Cleaning up', [
+    for (final pkg in warned) (OpStep('uninstall-$pkg', 'Uninstall $pkg'), _pmUninstall(adb, pkg)),
+    if (helper) (OpStep('helper-on', 'Switch OpenDash Helper back on'), _helperBackOn(adb)),
+  ]);
+}
+
+StepAction _helperBackOn(Adb adb) => (step, changed) async {
+  try {
+    final current = await adb.shell('settings get secure enabled_accessibility_services');
+    if (current.exitCode != 0) throw const StepWarning(kHelperNotOn);
+    final next = withHelperService(current.output);
+    if (next == null) {
+      step.detail = 'It was on already.';
+      changed();
+      return;
+    }
+    await adb.shell("settings put secure enabled_accessibility_services '$next'");
+    await adb.shell('settings put secure accessibility_enabled 1');
+    final after = await adb.shell('settings get secure enabled_accessibility_services');
+    if (withHelperService(after.output) != null) throw const StepWarning(kHelperNotOn);
+  } on StepWarning {
+    rethrow;
+  } catch (e) {
+    step.cause = e is AdbFailure ? e.cause : '$e';
+    throw const StepWarning(kHelperNotOn);
+  }
+};
 
 class ScooterStatus {
   const ScooterStatus({

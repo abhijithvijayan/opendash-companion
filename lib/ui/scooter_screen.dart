@@ -493,7 +493,10 @@ class _OtherApps extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
-    final others = apps.where((a) => !a.isOpenDash).toList();
+    // The ones OpenDash warns about first, then OpenDash's own, the ones it
+    // offers, and the ones it knows nothing of; in list order within each.
+    final others = apps.where((a) => !a.isOpenDash).toList()..sort((a, b) => a.standing.index.compareTo(b.standing.index));
+    final warned = others.where((a) => a.standing == AppStanding.warned).toList();
     if (others.isEmpty) {
       return Card(
         child: ListTile(
@@ -502,15 +505,41 @@ class _OtherApps extends ConsumerWidget {
         ),
       );
     }
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: [
-        for (final (i, a) in others.indexed) ...[
-          if (i > 0) const Divider(indent: 16),
-          _OtherAppTile(app: a, enabled: enabled),
-        ],
-      ]),
-    );
+    final names = {for (final a in warned) '${a.flag!['name']}'};
+    return Column(children: [
+      if (warned.isNotEmpty) ...[
+        Notice(
+          key: const ValueKey('clean-up'),
+          icon: Icons.gpp_maybe_rounded,
+          color: cs.error,
+          title: warned.length == 1 ? 'OpenDash warns about one app here' : 'OpenDash warns about ${warned.length} apps here',
+          body: 'Clean up removes ${warned.length == 1 ? 'it' : 'them'}'
+              '${apps.any((a) => a.isHelper) ? ' and switches OpenDash Helper back on' : ''}. '
+              'You confirm first.',
+          actions: [
+            FilledButton(
+              key: const ValueKey('clean-up-action'),
+              style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
+              onPressed: enabled
+                  ? () => cleanUpWarned(context, ref, [for (final a in warned) a.package],
+                      names: names.join(', '), helper: apps.any((a) => a.isHelper))
+                  : null,
+              child: Text(names.length == 1 ? 'Clean up after ${names.single}' : 'Clean up'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+      ],
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          for (final (i, a) in others.indexed) ...[
+            if (i > 0) const Divider(indent: 16),
+            _OtherAppTile(app: a, enabled: enabled),
+          ],
+        ]),
+      ),
+    ]);
   }
 }
 
@@ -549,11 +578,29 @@ class _OtherAppTile extends ConsumerWidget {
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
             version,
           ].join(' · ')),
-          if (a.flag != null)
+          if (a.flag != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'OpenDash warns about this app · Part of ${a.flag!['name']}',
+                key: ValueKey('warned-${a.package}'),
+                style: t.textTheme.bodyMedium?.copyWith(color: cs.error, fontWeight: FontWeight.w700),
+              ),
+            ),
             Padding(
               key: ValueKey('flagged-${a.package}'),
               padding: const EdgeInsets.only(top: 4),
               child: Text('${a.flag!['reason']}', style: t.textTheme.bodySmall?.copyWith(color: cs.error)),
+            ),
+          ],
+          if (a.standing == AppStanding.unchecked)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Not checked by OpenDash',
+                key: ValueKey('unchecked-${a.package}'),
+                style: t.textTheme.bodySmall?.copyWith(color: cs.tertiary, fontWeight: FontWeight.w600),
+              ),
             ),
           if (a.isHelper)
             Text('Looks after the scooter while OpenDash updates. It is removed with OpenDash.',
@@ -595,6 +642,12 @@ class _OtherAppTile extends ConsumerWidget {
       // The helper goes with OpenDash, never alone ([uninstallOtherOps]).
       trailing: a.isHelper
           ? null
+          : a.flag != null
+          ? FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
+              onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
+              child: const Text('Uninstall'),
+            )
           : TextButton(
               style: TextButton.styleFrom(foregroundColor: cs.error),
               onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
