@@ -32,6 +32,22 @@ void main() {
     });
   });
 
+  group('withFirst', () {
+    test('the recent addresses go first, once, and the sweep keeps its order', () {
+      expect(withFirst(['192.168.1.42', '', '192.168.1.42'], ['192.168.1.1', '192.168.1.42', '192.168.1.2']),
+          ['192.168.1.42', '192.168.1.1', '192.168.1.2']);
+    });
+
+    test('a recent address off the current networks is still tried', () {
+      expect(withFirst(['10.0.0.9'], ['192.168.1.1']), ['10.0.0.9', '192.168.1.1']);
+    });
+  });
+
+  test('a scan report carries counts and interface names, never an address', () {
+    final r = ScanReport(interfaces: ['wlan0', 'ap0'], hosts: 506, found: 0, passes: 2, elapsed: const Duration(milliseconds: 15300));
+    expect('$r', 'sweep: wlan0, ap0; 506 hosts, 0 with adb, 2 passes, 15.3 s');
+  });
+
   test('parsePing6Neighbours', () {
     const out = '''
 PING ff02::1%wlan0(ff02::1) 56 data bytes

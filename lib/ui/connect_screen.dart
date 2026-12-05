@@ -29,6 +29,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   StreamSubscription<DiscoveredDevice>? _mdns;
   final _found = <DiscoveredDevice>[];
   bool _scanning = false;
+
+  /// The last scan ended with nothing found: say what to check.
+  bool _scannedEmpty = false;
   int _activeScans = 0;
 
   @override
@@ -59,16 +62,35 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     setState(() {
       _found.clear();
       _scanning = true;
+      _scannedEmpty = false;
       _activeScans = 2;
     });
+    final log = ref.read(appLogProvider);
+    var mdnsFound = 0;
     void onDone() {
-      if (--_activeScans <= 0 && mounted) setState(() => _scanning = false);
+      if (--_activeScans <= 0 && mounted) {
+        setState(() {
+          _scanning = false;
+          _scannedEmpty = _found.isEmpty;
+        });
+      }
     }
 
     // mDNS is the reliable primary; the ping6/subnet sweep is the fallback.
     // Results merge by device identity in [groupDevices].
-    _mdns = mdnsScan().listen((d) => setState(() => _found.add(d)), onDone: onDone);
-    _scan = scan().map(deviceFromHost).listen((d) => setState(() => _found.add(d)), onDone: onDone);
+    _mdns = mdnsScan().listen((d) {
+      mdnsFound++;
+      setState(() => _found.add(d));
+    }, onDone: () {
+      log.add('scan mdns: $mdnsFound found');
+      onDone();
+    });
+    final recent = [
+      for (final r in ref.read(recentsProvider)) ...[r.host, ...r.addresses],
+    ];
+    _scan = scan(first: recent, onReport: (r) => log.add('scan $r'))
+        .map(deviceFromHost)
+        .listen((d) => setState(() => _found.add(d)), onDone: onDone);
   }
 
   @override
@@ -213,7 +235,24 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 label: Text(_scanning ? 'Stop' : 'Scan'),
               ),
             ),
-            if (devices.isEmpty)
+            if (devices.isEmpty && _scannedEmpty && !_scanning)
+              Notice(
+                key: const ValueKey('scan-empty'),
+                icon: Icons.search_off_rounded,
+                color: cs.tertiary,
+                title: 'No scooter found',
+                body: "Check that the phone is on the scooter's hotspot or the same Wi-Fi. "
+                    'If Android says this Wi-Fi has no internet, choose to stay connected, or turn off mobile data for a moment, then scan again. '
+                    "You can also type the scooter's address above.",
+                actions: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                    onPressed: conn.busy ? null : _toggleScan,
+                    child: const Text('Scan again'),
+                  ),
+                ],
+              )
+            else if (devices.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(

@@ -85,12 +85,44 @@ Future<List<String>> _ipv6Neighbours(List<NetworkInterface> ifaces) async {
   return out;
 }
 
+/// What one [scan] did, for the app's log: no addresses, only counts.
+class ScanReport {
+  ScanReport({required this.interfaces, required this.hosts, required this.found, required this.passes, required this.elapsed});
+  final List<String> interfaces;
+  final int hosts;
+  final int found;
+  final int passes;
+  final Duration elapsed;
+
+  @override
+  String toString() =>
+      'sweep: ${interfaces.isEmpty ? 'no networks' : interfaces.join(', ')}; $hosts hosts, $found with adb, '
+      '$passes ${passes == 1 ? 'pass' : 'passes'}, ${(elapsed.inMilliseconds / 1000).toStringAsFixed(1)} s';
+}
+
+/// [first] goes ahead of the sweep, waited on longer: the addresses a
+/// scooter was last reached at, which a busy hotspot can be slow to answer.
+List<String> withFirst(List<String> first, List<String> queue) {
+  final lead = {for (final h in first) if (h.isNotEmpty) h};
+  return [...lead, ...queue.where((h) => !lead.contains(h))];
+}
+
 /// Hosts with adb (5555) open on the phone's networks: Wi-Fi, its own
-/// hotspot, and IPv6 link-local neighbours.
-Stream<FoundHost> scan({Duration probeTimeout = const Duration(milliseconds: 1200), int concurrency = 48}) {
+/// hotspot, and IPv6 link-local neighbours. [first] (the recent scooters'
+/// addresses) is probed first and with [firstTimeout]. A sweep that finds
+/// nothing goes round once more, slower: a head unit waking its Wi-Fi, or
+/// a link dropping probes sent all at once, misses the first.
+Stream<FoundHost> scan({
+  Duration probeTimeout = const Duration(milliseconds: 1200),
+  Duration firstTimeout = const Duration(seconds: 3),
+  int concurrency = 48,
+  List<String> first = const [],
+  void Function(ScanReport report)? onReport,
+}) {
   var stopped = false;
   final out = StreamController<FoundHost>(onCancel: () => stopped = true);
   () async {
+    final clock = Stopwatch()..start();
     final ifaces = (await NetworkInterface.list(includeLinkLocal: true, type: InternetAddressType.any))
         .where((i) => i.name != 'lo' && !i.name.startsWith('rmnet') && !i.name.startsWith('dummy'))
         .toList();
@@ -99,19 +131,41 @@ Stream<FoundHost> scan({Duration probeTimeout = const Duration(milliseconds: 120
         for (final a in i.addresses)
           if (a.type == InternetAddressType.IPv4) (address: a.address, iface: i.name),
     ];
-    final queue = [...subnetHosts(v4), ...await _ipv6Neighbours(ifaces)];
-    var next = 0;
-    Future<void> worker() async {
-      while (next < queue.length && !stopped) {
-        final host = queue[next++];
-        if (await _open(host, kAdbPort, probeTimeout)) {
-          final diag = await _open(host, kDiagnosticsPort, probeTimeout);
-          if (!stopped) out.add(FoundHost(host, diagnostics: diag));
+    final lead = {for (final h in first) if (h.isNotEmpty) h};
+    final queue = withFirst(lead.toList(), [...subnetHosts(v4), ...await _ipv6Neighbours(ifaces)]);
+    final hits = <String>{};
+
+    Future<void> sweep(Duration timeout, int workers) async {
+      var next = 0;
+      Future<void> worker() async {
+        while (next < queue.length && !stopped) {
+          final host = queue[next++];
+          if (hits.contains(host)) continue;
+          if (await _open(host, kAdbPort, lead.contains(host) ? firstTimeout : timeout)) {
+            final diag = await _open(host, kDiagnosticsPort, timeout);
+            if (!stopped && hits.add(host)) out.add(FoundHost(host, diagnostics: diag));
+          }
         }
       }
+
+      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
     }
 
-    await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
+    var passes = 1;
+    await sweep(probeTimeout, concurrency);
+    if (hits.isEmpty && !stopped && queue.isNotEmpty) {
+      passes = 2;
+      await sweep(probeTimeout * 2, (concurrency / 2).ceil());
+    }
+    if (!stopped) {
+      onReport?.call(ScanReport(
+        interfaces: [for (final i in ifaces) if (i.addresses.isNotEmpty) i.name],
+        hosts: queue.length,
+        found: hits.length,
+        passes: passes,
+        elapsed: clock.elapsed,
+      ));
+    }
     await out.close();
   }();
   return out.stream;
