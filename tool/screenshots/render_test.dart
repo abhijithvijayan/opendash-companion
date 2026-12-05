@@ -37,6 +37,8 @@ import 'package:opendash_companion/ui/required_update_screen.dart';
 import 'package:opendash_companion/ui/scooter_screen.dart';
 import 'package:opendash_companion/ui/theme.dart';
 import 'package:opendash_companion/ui/update_alerts.dart';
+import 'package:opendash_companion/scooter/parse.dart';
+import 'package:opendash_companion/state/auto_send.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test/fake_adb.dart';
@@ -345,6 +347,7 @@ void main() {
           alertsPlatformProvider.overrideWithValue(_alerts(grant: false, on: alertsOn)),
           connectionProvider.overrideWith(() => _Shown(status)),
           if (op != null) operationProvider.overrideWith(() => _Op(op)),
+          autoSendDelayProvider.overrideWithValue(const Duration(seconds: 10)),
         ], child: MaterialApp(theme: lightTheme, debugShowCheckedModeBanner: false, home: home)),
       ));
     }
@@ -383,6 +386,33 @@ void main() {
     await t.scrollUntilVisible(apps, 300, scrollable: find.byType(Scrollable).first);
     await t.drag(find.byType(Scrollable).first, const Offset(0, -150));
     await shot('flagged-apps');
+
+    // The update card: an older OpenDash on the scooter, the release out.
+    ScooterStatus older({bool auto = false, int? staged}) => ScooterStatus(
+          isOlaHeadUnit: true,
+          openDashVersion: '0.4.0',
+          openDashBuild: 40000,
+          openDashIsHome: true,
+          density: 240,
+          otherApps: [const OtherApp(kOpenDashPackage, '0.4.0', isOpenDash: true, signer: SignerCheck.genuine)],
+          accepts: OpenDashAccepts(auto: auto, installed: 40000, skipped: 0, beta: false),
+          stagedBuild: staged,
+        );
+    await show(const ScooterScreen(), status: older());
+    await shot('update-offered');
+    await show(const ScooterScreen(), status: older(auto: true));
+    await t.pump(const Duration(seconds: 2));
+    await shot('update-countdown');
+    final download = OpStep('download', 'Download $version')
+      ..state = StepState.running
+      ..progress = 0.42;
+    await show(const ScooterScreen(),
+        status: older(auto: true),
+        op: OperationState('Sending OpenDash $version to the scooter', [download, OpStep('send', 'Send it to the scooter')],
+            running: true, background: true));
+    await shot('update-sending');
+    await show(const ScooterScreen(), status: older(auto: true, staged: build));
+    await shot('update-staged');
 
     final done = OpStep('launch', 'Start OpenDash')..state = StepState.done;
     await show(const ProgressScreen(),
