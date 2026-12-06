@@ -12,6 +12,8 @@ import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -33,6 +35,34 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     @Volatile private var cancelRequested = false
 
     private class TransferCancelled : Exception()
+
+    /// Watches one transfer while its bytes are still going out: when none
+    /// has moved for [STALL_MS], the scooter has stopped taking them, and the
+    /// connection is closed so the call fails now instead of after the
+    /// two-minute read timeout (a transfer frozen at 95 %, 2026-12-06). Once
+    /// every byte is out, the scooter checks and unpacks the APK in silence,
+    /// and only the read timeout applies.
+    private inner class StallWatch(private val k: Kadb) : AutoCloseable {
+        @Volatile var lastMoved = System.nanoTime()
+        @Volatile var allSent = false
+        @Volatile var stalled = false
+        private val job = scope.launch(Dispatchers.IO) {
+            while (isActive && !allSent) {
+                delay(1000)
+                if (!allSent && System.nanoTime() - lastMoved > STALL_MS * 1_000_000) {
+                    stalled = true
+                    if (kadb.compareAndSet(k, null)) runCatching { k.close() }
+                    return@launch
+                }
+            }
+        }
+
+        override fun close() {
+            job.cancel()
+        }
+    }
+
+    private fun stalledError() = AdbApiError("stalled", "no data moved for ${STALL_MS / 1000} s", null)
 
     init {
         KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
@@ -113,7 +143,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     /// The file as a source that reports how much of it has been read: as
     /// the [before] bytes already sent of [total], for one of several files.
-    private fun counting(file: File, before: Long = 0, total: Long = file.length()): ForwardingSource {
+    private fun counting(file: File, before: Long = 0, total: Long = file.length(), watch: StallWatch? = null): ForwardingSource {
         var sent = before
         var lastPosted = before
         return object : ForwardingSource(file.source()) {
@@ -122,6 +152,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
                 val n = super.read(sink, byteCount)
                 if (n > 0) {
                     sent += n
+                    watch?.lastMoved = System.nanoTime()
+                    if (sent >= total) watch?.allSent = true
                     if (sent - lastPosted >= 256 * 1024 || sent == total) {
                         lastPosted = sent
                         val s = sent
@@ -137,13 +169,17 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         val file = File(localPath)
         cancelRequested = false
+        val watch = StallWatch(k)
         try {
-            counting(file).use { k.push(it, remotePath, mode = 420, lastModifiedMs = file.lastModified()) }
+            counting(file, watch = watch).use { k.push(it, remotePath, mode = 420, lastModifiedMs = file.lastModified()) }
         } catch (e: Exception) {
             // A rider-requested stop isn't a failure: leave the connection up.
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
+            if (watch.stalled) throw stalledError()
             dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
+        } finally {
+            watch.close()
         }
     }
 
@@ -162,8 +198,9 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         val file = File(apkPath)
         val total = file.length()
-        val counting = counting(file)
         cancelRequested = false
+        val watch = StallWatch(k)
+        val counting = counting(file, watch = watch)
         try {
             counting.use { k.install(it, total, *options.toTypedArray()) }
             "Success"
@@ -171,11 +208,15 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             throw AdbApiError("cancelled", "Cancelled", null)
         } catch (e: IllegalStateException) {
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
+            if (watch.stalled) throw stalledError()
             throw AdbApiError("install_failed", e.message ?: "Install failed", null)
         } catch (e: Exception) {
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
+            if (watch.stalled) throw stalledError()
             dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
+        } finally {
+            watch.close()
         }
     }
 
@@ -188,6 +229,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         val files = apkPaths.map(::File)
         val total = files.sumOf { it.length() }
         cancelRequested = false
+        val watch = StallWatch(k)
         var session: String? = null
         fun pm(vararg args: String): String = k.execCmd("package", *args).use { it.source.readUtf8() }
         try {
@@ -197,7 +239,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             var before = 0L
             files.forEachIndexed { i, f ->
                 val said = k.execCmd("package", "install-write", "-S", f.length().toString(), id, "$i.apk", "-").use { stream ->
-                    counting(f, before, total).use { stream.sink.writeAll(it) }
+                    counting(f, before, total, watch).use { stream.sink.writeAll(it) }
                     stream.sink.flush()
                     stream.source.readUtf8()
                 }
@@ -209,15 +251,18 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             if (!committed.trim().startsWith("Success")) throw IllegalStateException(committed.trim())
             "Success"
         } catch (e: Exception) {
-            session?.let { s -> runCatching { pm("install-abandon", s) } }
+            if (!watch.stalled) session?.let { s -> runCatching { pm("install-abandon", s) } }
             when {
                 e is TransferCancelled || cancelRequested -> throw AdbApiError("cancelled", "Cancelled", null)
+                watch.stalled -> throw stalledError()
                 e is IllegalStateException -> throw AdbApiError("install_failed", e.message ?: "Install failed", null)
                 else -> {
                     dropOnFailure(e, k)
                     throw AdbApiError("connection_lost", describe(e), null)
                 }
             }
+        } finally {
+            watch.close()
         }
     }
 
@@ -316,5 +361,11 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     private fun disconnectNow() {
         val k = kadb.getAndSet(null)
         runCatching { k?.close() }
+    }
+
+    private companion object {
+        /// Long enough for one adb packet on a weak hotspot, short of the
+        /// two minutes a rider would otherwise watch a frozen bar for.
+        const val STALL_MS = 30_000L
     }
 }

@@ -67,4 +67,16 @@ void main() {
     api.shellError = PlatformException(code: 'not_connected', message: 'Not connected');
     await expectLater(adb.shell('x'), throwsA(isA<AdbFailure>().having((e) => e.linkWasUp, 'linkWasUp', isFalse)));
   });
+
+  test('a stalled transfer reaches the install step as a lost link whose cause starts with "stalled"', () async {
+    final api = _StubApi(ProvisionReply(outcome: 'ok'));
+    final adb = PigeonAdb(api: api);
+    api.shellError = PlatformException(code: 'stalled', message: 'no data moved for 30 s');
+    await expectLater(
+      adb.shell('x'),
+      throwsA(isA<AdbFailure>()
+          .having((e) => e.cause, 'cause', 'stalled: no data moved for 30 s')
+          .having((e) => e.linkWasUp, 'linkWasUp', isTrue)),
+    );
+  });
 }
