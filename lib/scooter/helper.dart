@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 
 import '../adb/adb.dart';
+import 'apk_signer.dart';
 import 'ids.dart';
 import 'operations.dart';
 
@@ -96,6 +97,16 @@ Future<void> tellHelper(Adb adb, String phase, {int? expectMs}) async {
         return;
       }
       try {
+        // A helper signed by someone else can't be updated over: Android
+        // refuses the key change. It goes first, so the one that comes with
+        // this OpenDash (and links to it by OpenDash's key) takes its place.
+        final want = fileSigners(helper);
+        final have = await installedSigners(adb.shell, kHelperPackage);
+        if (want != null && have != null && have.isNotEmpty && !have.any(want.contains)) {
+          await adb.shell('pm uninstall $kHelperPackage');
+          step.detail = 'Replaced a helper that was signed by someone else';
+          changed();
+        }
         await adb.install(helper, const ['-r']);
       } catch (e) {
         step.cause = e is AdbFailure ? e.cause : '$e';

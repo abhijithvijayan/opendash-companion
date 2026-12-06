@@ -573,6 +573,13 @@ class _OtherAppTile extends ConsumerWidget {
     final installedName = a.flag == null ? ref.read(prefsProvider).installedLabels[a.package] : null;
     final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
     final held = known != null && !known.revoked && known.badVersion(a.versionName);
+    // A helper signed by someone else beside an official OpenDash: putting
+    // OpenDash back from its release swaps the helper for the one inside it
+    // (helperInstallStep). Beside an unofficial OpenDash, removing that
+    // OpenDash (the card above) takes both.
+    final officialOpenDash = ref.watch(connectionProvider).status?.openDashSigner == SignerCheck.genuine;
+    final release = switch (ref.watch(openDashReleaseProvider).value) { ReleaseFound(:final release) => release, _ => null };
+    final replaceHelper = a.isHelper && a.signer == SignerCheck.mismatch && officialOpenDash;
     return ListTile(
       key: ValueKey('other-app-${a.package}'),
       leading: a.flag != null || (known != null && known.revoked)
@@ -643,7 +650,9 @@ class _OtherAppTile extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 a.isHelper
-                    ? "Not signed by OpenDash's developer. Removing OpenDash here removes it too."
+                    ? replaceHelper
+                        ? "Not signed by OpenDash's developer. Replace puts back the one that comes with OpenDash."
+                        : "Not signed by OpenDash's developer. Removing OpenDash here removes it too."
                     : known == null && a.fromOpenDashDeveloper
                     ? "Named like OpenDash's apps but not signed by its developer. "
                         'Remove it unless you put this copy there yourself.'
@@ -656,7 +665,14 @@ class _OtherAppTile extends ConsumerWidget {
       ),
       // The helper goes with OpenDash, never alone ([uninstallOtherOps]).
       trailing: a.isHelper
-          ? null
+          ? replaceHelper
+              ? TextButton(
+                  key: const ValueKey('replace-helper'),
+                  style: TextButton.styleFrom(foregroundColor: cs.error),
+                  onPressed: enabled && release != null ? () => installNow(context, ref, release) : null,
+                  child: const Text('Replace'),
+                )
+              : null
           : a.flag != null
           ? FilledButton(
               style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),

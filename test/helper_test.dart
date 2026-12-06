@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
+import 'package:opendash_companion/scooter/apk_signer.dart';
 import 'package:opendash_companion/scooter/helper.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
@@ -48,6 +50,19 @@ ShellReply? Function(String) _settings(String initial, {bool keep = true}) {
     if (cmd.startsWith('pm uninstall')) return ShellReply(output: 'Success', exitCode: 0);
     return null;
   };
+}
+
+/// The scooter's shell reading an installed APK the way [installedSigners]
+/// does (`tail -c` / `head -c`, base64), from a file on this machine.
+ShellReply? _installedApk(String cmd, List<int> bytes) {
+  if (!cmd.contains('/data/app/h/base.apk') || !cmd.endsWith('| base64')) return null;
+  List<int> out = bytes;
+  final tail = RegExp(r'tail -c (\+?)(\d+)').firstMatch(cmd)!;
+  final n = int.parse(tail.group(2)!);
+  out = tail.group(1) == '+' ? out.sublist(n - 1) : out.sublist(out.length - n < 0 ? 0 : out.length - n);
+  final head = RegExp(r'head -c (\d+)').firstMatch(cmd);
+  if (head != null) out = out.sublist(0, int.parse(head.group(1)!).clamp(0, out.length));
+  return ShellReply(output: base64.encode(out), exitCode: 0);
 }
 
 void main() {
@@ -101,6 +116,43 @@ void main() {
       expect(log.indexOf('$_broadcast done'), log.indexWhere((c) => c.startsWith('install ${dir.path}')) + 1);
       expect(log.where((c) => c.startsWith(_broadcast)), hasLength(2));
       expect(steps.every((s) => s.state == StepState.done), isTrue);
+    });
+
+    group('a helper signed by someone else', () {
+      final ours = File('test/fixtures/apps/base.apk').readAsBytesSync();
+      final theirs = File('test/fixtures/apps/xxhdpi_b.apk').readAsBytesSync();
+
+      String opendashCarrying(List<int> helper) {
+        final path = '${dir.path}/carrying.apk';
+        File(path).writeAsBytesSync(ZipEncoder().encodeBytes(Archive()
+          ..addFile(ArchiveFile.string('AndroidManifest.xml', 'm'))
+          ..addFile(ArchiveFile.bytes(kHelperAsset, helper))));
+        return path;
+      }
+
+      test('the fixtures are signed by different keys', () {
+        final a = fileSigners('test/fixtures/apps/base.apk'), b = fileSigners('test/fixtures/apps/xxhdpi_b.apk');
+        expect(a, isNotNull);
+        expect(b, isNotNull);
+        expect(a!.any(b!.contains), isFalse);
+      });
+
+      test('is uninstalled first, so the one inside this OpenDash can take its place', () async {
+        final settings = _settings('com.a/.A');
+        final adb = _Adb(onShell: (cmd) => _installedApk(cmd, theirs) ?? settings(cmd));
+        await installOps(adb, opendashCarrying(ours), makeHome: false).run().last;
+        final log = adb.log;
+        expect(log.indexOf('pm uninstall $kHelperPackage'), greaterThanOrEqualTo(0));
+        expect(log.indexOf('pm uninstall $kHelperPackage'), lessThan(log.indexOf('install helper.apk -r')));
+      });
+
+      test('one signed by the same key is updated in place', () async {
+        final settings = _settings('com.a/.A');
+        final adb = _Adb(onShell: (cmd) => _installedApk(cmd, ours) ?? settings(cmd));
+        await installOps(adb, opendashCarrying(ours), makeHome: false).run().last;
+        expect(adb.log, isNot(contains('pm uninstall $kHelperPackage')));
+        expect(adb.log, contains('install helper.apk -r'));
+      });
     });
 
     test('a helper already on the list is not added again', () async {
