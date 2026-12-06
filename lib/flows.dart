@@ -470,5 +470,6 @@ Operation companionUpdateOps(
     ],
     cleanup: () => clearDownloads(dir),
     manual: _companionByHand(r),
+    onScooter: false,
   );
 }

@@ -138,6 +138,7 @@ class Operation {
     this.remindsOfUpdates = false,
     this.doneNote,
     this.replace,
+    this.onScooter = true,
   }) : steps = [for (final p in plan) p.$1],
        _actions = [for (final p in plan) p.$2] {
     for (final s in steps) {
@@ -146,6 +147,10 @@ class Operation {
   }
 
   final String title;
+
+  /// False for work done on the phone alone (this app's own update): the
+  /// progress screen then names no scooter.
+  final bool onScooter;
 
   /// Run once the steps are over, whether they finished or failed.
   final Future<void> Function()? cleanup;
