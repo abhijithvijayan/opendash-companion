@@ -13,7 +13,8 @@ import 'providers.dart';
 /// channel.
 bool shouldAutoSend(Release r, ScooterStatus s, {required int companionSkipped}) {
   final accepts = s.accepts;
-  final installed = s.openDashBuild;
+  // A copy signed by another key can claim any build: nothing is sent to it.
+  final installed = s.trustedBuild;
   if (accepts == null || !accepts.auto || installed == null) return false;
   if (r.build <= installed) return false;
   if (r.prerelease && accepts.beta != true) return false;

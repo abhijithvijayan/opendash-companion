@@ -4,7 +4,7 @@ import 'package:opendash_companion/scooter/pm_errors.dart';
 void main() {
   test('different signing key', () {
     expect(explainInstallFailure('Install failed: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package in.abhijithvijayan.opendash signatures do not match]'),
-        'A build signed by a different key is installed. Uninstall it first.');
+        kInstallKeyDiffers);
   });
   test('downgrade', () {
     expect(explainInstallFailure('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'), 'The scooter already has a newer build.');

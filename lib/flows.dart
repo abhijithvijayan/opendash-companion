@@ -121,6 +121,8 @@ Future<void> clearDownloads(Directory dir) async {
 );
 
 /// Download an OpenDash release, check it, then install it on the scooter.
+/// [replace]: the OpenDash there is signed by another key, and is removed
+/// once the download has passed its checks.
 Operation githubInstallOps(
   Adb adb,
   http.Client client,
@@ -137,6 +139,8 @@ Operation githubInstallOps(
   Duration idleTimeout = const Duration(seconds: 30),
   String usagePingUrl = kUsagePingUrl,
   Duration usagePoll = const Duration(seconds: 2),
+  bool replace = false,
+  ReplaceRetry? replaceRetry,
 }) {
   late String path;
   final usage = companionUsageSteps(
@@ -156,6 +160,7 @@ Operation githubInstallOps(
         adb,
         () => path,
         makeHome: makeHome,
+        replace: replace,
         beforeLaunch: usage?.prepare,
         theme: theme,
         channel: channel,
@@ -172,6 +177,7 @@ Operation githubInstallOps(
     afterwards: usage?.report,
     manual: _openDashByHand(r),
     remindsOfUpdates: true,
+    replace: replaceRetry,
   );
 }
 

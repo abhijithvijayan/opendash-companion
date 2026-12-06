@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:opendash_companion/adb/adb.dart';
@@ -96,4 +97,18 @@ class FakeAdb implements Adb {
 
   @override
   Future<void> disconnect() async {}
+}
+
+/// The scooter's shell reading an installed APK the way `installedSigners`
+/// does (`tail -c` / `head -c`, base64), from [bytes] on this machine, for
+/// the APK at [remotePath]; null for any other line.
+ShellReply? installedApkReply(String cmd, String remotePath, List<int> bytes) {
+  if (!cmd.contains(remotePath) || !cmd.endsWith('| base64')) return null;
+  List<int> out = bytes;
+  final tail = RegExp(r'tail -c (\+?)(\d+)').firstMatch(cmd)!;
+  final n = int.parse(tail.group(2)!);
+  out = tail.group(1) == '+' ? out.sublist(n - 1) : out.sublist(out.length - n < 0 ? 0 : out.length - n);
+  final head = RegExp(r'head -c (\d+)').firstMatch(cmd);
+  if (head != null) out = out.sublist(0, int.parse(head.group(1)!).clamp(0, out.length));
+  return ShellReply(output: base64.encode(out), exitCode: 0);
 }

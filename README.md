@@ -128,7 +128,7 @@ The scooter screen lists the apps installed on top of the stock software, with a
 - **OpenDash Helper** comes with OpenDash and looks after the scooter while OpenDash updates. It is shown as needed by OpenDash and is removed with OpenDash, not on its own.
 - **Apps OpenDash offers** are checked against their developer's signing key; a copy signed by anyone else is flagged.
 - **Apps OpenDash warns about** come from the `flagged` list in OpenDash's signed app list, matched by signing key or package name, with the reason shown beside the app.
-- **OpenDash itself** is checked against its release key. One that doesn't carry it didn't come from OpenDash's releases and can't be updated from here, and the app says so.
+- **OpenDash itself** is checked against its release key. One that doesn't carry it didn't come from OpenDash's releases and can't be updated from here, and the app says so. Its version is then not trusted for updates, and **Install official OpenDash** replaces it after you confirm: it is removed first, with its settings, and the official build installed. Installing over a copy signed by a different key, from GitHub or from a file, asks the same way.
 
 **Install an app**, under the list, puts an app file from your phone on the scooter: an APK, or a split app bundle (`.apks`, `.apkm`, `.xapk`; game data in an `.xapk` is left out). OpenDash doesn't offer or check these apps. Before installing, one sheet shows the app's name, package, version and who signed it. It refuses, with the reason:
 

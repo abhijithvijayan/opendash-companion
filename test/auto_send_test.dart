@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/scooter/ids.dart';
+import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/parse.dart';
 import 'package:opendash_companion/state/auto_send.dart';
@@ -80,6 +81,17 @@ void main() {
     test('skipped in this app → no', () => expect(shouldAutoSend(_rel, _status(), companionSkipped: 2050), isFalse));
     test('already sent → no', () => expect(shouldAutoSend(_rel, _status(staged: 2050), companionSkipped: 0), isFalse));
     test('not newer → no', () => expect(shouldAutoSend(_rel, _status(installed: 2050), companionSkipped: 0), isFalse));
+    test('an OpenDash signed by another key → no, whatever it says', () {
+      final s = _status();
+      final fake = ScooterStatus(
+        isOlaHeadUnit: true,
+        openDashBuild: s.openDashBuild,
+        accepts: s.accepts,
+        otherApps: const [OtherApp(kOpenDashPackage, '0.2.1', isOpenDash: true, signer: SignerCheck.mismatch)],
+      );
+      expect(fake.trustedBuild, isNull);
+      expect(shouldAutoSend(_rel, fake, companionSkipped: 0), isFalse);
+    });
     test('a pre-release only to a dashboard on the beta channel', () {
       const pre = Release(version: '0.3.0-beta.1', build: 2050, sha256: 'ab', apkUrl: 'u', apkName: 'o.apk', prerelease: true);
       expect(shouldAutoSend(pre, _status(), companionSkipped: 0), isFalse);

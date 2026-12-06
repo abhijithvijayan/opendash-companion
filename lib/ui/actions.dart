@@ -8,6 +8,7 @@ import '../adb/adb_api.g.dart';
 import '../flows.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart';
+import '../scooter/apk_signer.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
@@ -29,22 +30,29 @@ const _uninstallNote =
     'OpenDash turned off the stock dashboard\'s update auto-download. Use OpenDash\'s '
     '"Restore stock update settings" first, or turn it on later in the stock dashboard.';
 
+/// The scooter as an install sees it. A replace removes the OpenDash there
+/// with its settings and inbox, so the install is a first one.
+ScooterStatus? _statusFor(WidgetRef ref, bool replace) {
+  final status = ref.read(connectionProvider).status;
+  return status == null || !replace ? status : ScooterStatus(isOlaHeadUnit: status.isOlaHeadUnit);
+}
+
 /// The theme picked on the scooter screen that an install hands OpenDash;
 /// null when there is nothing to hand it. Judged by the channel shown here:
 /// the install hands that over too ([_channelStep]), ahead of the theme.
 /// [build]: the OpenDash being installed; one that can't read a theme gets
 /// none. What is on offer goes by the newer of it and the one installed.
-String? _themeSent(WidgetRef ref, int? build) {
-  final status = ref.read(connectionProvider).status;
+String? _themeSent(WidgetRef ref, int? build, {bool replace = false}) {
+  final status = _statusFor(ref, replace);
   if (status == null || !takesHandoffs(build)) return null;
   return themeToSend(status, ref.read(themePickProvider),
       beta: ref.read(betaChannelProvider), build: max(build!, status.openDashBuild ?? 0));
 }
 
 /// [_themeSent] as an install step.
-HandoffStep? _themeStep(WidgetRef ref, int? build) {
-  final status = ref.read(connectionProvider).status;
-  final theme = _themeSent(ref, build);
+HandoffStep? _themeStep(WidgetRef ref, int? build, {bool replace = false}) {
+  final status = _statusFor(ref, replace);
+  final theme = _themeSent(ref, build, replace: replace);
   if (status == null || theme == null) return null;
   return themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null);
 }
@@ -52,8 +60,8 @@ HandoffStep? _themeStep(WidgetRef ref, int? build) {
 /// The update channel shown on the scooter screen, as an install step; null
 /// when OpenDash is already on it or [build], the OpenDash being installed,
 /// can't read it.
-HandoffStep? _channelStep(WidgetRef ref, int? build) {
-  final status = ref.read(connectionProvider).status;
+HandoffStep? _channelStep(WidgetRef ref, int? build, {bool replace = false}) {
+  final status = _statusFor(ref, replace);
   final beta = status == null || !takesHandoffs(build) ? null : channelToSend(status, ref.read(betaPickProvider));
   if (status == null || beta == null) return null;
   return channelHandoffStep(ref.read(adbProvider), beta, inboxThere: status.accepts != null);
@@ -62,8 +70,8 @@ HandoffStep? _channelStep(WidgetRef ref, int? build) {
 /// The rider's acceptance of the terms, for an OpenDash [build] that takes
 /// handoffs. Sent with every install: a newer text accepted here is passed
 /// on with the next one.
-HandoffStep? _termsStep(WidgetRef ref, int? build) {
-  final status = ref.read(connectionProvider).status;
+HandoffStep? _termsStep(WidgetRef ref, int? build, {bool replace = false}) {
+  final status = _statusFor(ref, replace);
   if (status == null || !takesHandoffs(build)) return null;
   return termsHandoffStep(ref.read(adbProvider), inboxThere: status.accepts != null);
 }
@@ -72,14 +80,21 @@ HandoffStep? _termsStep(WidgetRef ref, int? build) {
 /// update offered once OpenDash's is done) runs in it, not in a second one.
 bool _progressShown = false;
 
+/// A picked APK kept past its install for the failure screen's Replace.
+bool _keepPicked = false;
+
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
   if (_progressShown) return done;
   _progressShown = true;
   Navigator.of(context)
       .push<bool>(MaterialPageRoute(builder: (_) => const ProgressScreen()))
-      .then((choose) {
+      .then((choose) async {
         _progressShown = false;
+        if (_keepPicked) {
+          _keepPicked = false;
+          await _clearPicked();
+        }
         if (choose == true && context.mounted) return _pickApk(context, ref);
       });
   return done;
@@ -88,38 +103,83 @@ Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
 /// Runs [op] on the progress screen, as every action here does.
 Future<void> runOperation(BuildContext context, WidgetRef ref, Operation op) => _run(context, ref, op);
 
+/// Asks before an install removes the OpenDash on the scooter, which is
+/// signed by another key. In place of the install's own question, so the
+/// rider is asked once.
+Future<bool> confirmReplace(BuildContext context, ReplaceKind kind) => confirm(
+  context,
+  title: kReplaceTitle,
+  body: '${replaceBody(kind)}\n\n$kParkedWarning',
+  confirm: 'Replace',
+  danger: true,
+);
+
+const kReplaceTitle = 'Replace the OpenDash on the scooter?';
+
+String replaceBody(ReplaceKind kind) => switch (kind) {
+  ReplaceKind.official => "The OpenDash on the scooter isn't signed with OpenDash's release key, so it can't be updated. "
+      'It will be removed first, with its settings, and the official OpenDash installed.',
+  ReplaceKind.yoursOverOfficial => 'This removes the official OpenDash first, with its settings, and installs your build.',
+  ReplaceKind.yours => 'This removes the OpenDash on the scooter first, with its settings, and installs your build.',
+};
+
+void _logReplace(WidgetRef ref, String outcome) => ref.read(appLogProvider).add('replace OpenDash: $outcome');
+
+/// The failure screen's Replace: the install that Android refused for its
+/// key, again with the OpenDash there removed first, after the same
+/// question. It runs on the screen already up.
+Future<void> replaceAfterFailure(BuildContext context, WidgetRef ref) async {
+  final retry = ref.read(operationProvider)?.replace;
+  if (retry == null) return;
+  final ok = await confirmReplace(context, retry.kind);
+  if (!context.mounted) return;
+  if (!ok) {
+    _logReplace(ref, 'declined');
+    return;
+  }
+  _run(context, ref, retry.op());
+}
+
 Future<void> installFromGitHub(
   BuildContext context,
   WidgetRef ref,
   Release r, {
   required bool update,
 }) async {
-  final ok = await confirm(
-    context,
-    title: update
-        ? 'Update to OpenDash ${r.version}?'
-        : 'Install OpenDash ${r.version}?',
-    body: kParkedWarning,
-    confirm: update ? 'Update' : 'Install',
-  );
+  final status = ref.read(connectionProvider).status;
+  final decision = replaceDecisionForRelease(present: status?.openDashInstalled ?? false, signer: status?.openDashSigner);
+  final replace = decision == ReplaceDecision.ask;
+  final bool ok;
+  if (replace) {
+    ok = await confirmReplace(context, ReplaceKind.official);
+    if (!ok && context.mounted) _logReplace(ref, 'declined');
+  } else {
+    ok = await confirm(
+      context,
+      title: update
+          ? 'Update to OpenDash ${r.version}?'
+          : 'Install OpenDash ${r.version}?',
+      body: kParkedWarning,
+      confirm: update ? 'Update' : 'Install',
+    );
+  }
   if (!ok || !context.mounted) return;
-  _run(
-    context,
-    ref,
-    githubInstallOps(
-      ref.read(adbProvider),
-      ref.read(httpProvider),
-      r,
-      ref.read(downloadDirProvider),
-      inspect: ref.read(inspectProvider),
-      makeHome: ref.read(prefsProvider).makeHome,
-      theme: _themeStep(ref, r.build),
-      themeSent: _themeSent(ref, r.build),
-      channel: _channelStep(ref, r.build),
-      terms: _termsStep(ref, r.build),
-      comeBack: ref.read(connectionProvider.notifier).comeBack,
-    ),
+  Operation op({required bool replace}) => githubInstallOps(
+    ref.read(adbProvider),
+    ref.read(httpProvider),
+    r,
+    ref.read(downloadDirProvider),
+    inspect: ref.read(inspectProvider),
+    makeHome: ref.read(prefsProvider).makeHome,
+    theme: _themeStep(ref, r.build, replace: replace),
+    themeSent: _themeSent(ref, r.build, replace: replace),
+    channel: _channelStep(ref, r.build, replace: replace),
+    terms: _termsStep(ref, r.build, replace: replace),
+    comeBack: ref.read(connectionProvider.notifier).comeBack,
+    replace: replace,
+    replaceRetry: replace ? null : (op: () => op(replace: true), kind: ReplaceKind.official),
   );
+  _run(context, ref, op(replace: replace));
 }
 
 /// Install now, from the update card: whatever the app was about to send by
@@ -234,6 +294,7 @@ Future<bool> _installPicked(
     expectedPackage: kOpenDashPackage,
   );
   if (!context.mounted) return false;
+  final official = verdict is Official;
   switch (verdict) {
     case Rejected(:final why):
       await showDialog<void>(
@@ -263,40 +324,71 @@ Future<bool> _installPicked(
       break;
   }
   if (!context.mounted) return false;
-  final ok = await confirm(
-    context,
-    title: 'Install this OpenDash build?',
-    body: kParkedWarning,
-    confirm: 'Install',
-  );
+  final status = ref.read(connectionProvider).status;
+  final apkKeys = fileSigners(path);
+  List<String>? installedKeys;
+  if (status?.openDashInstalled ?? false) {
+    try {
+      installedKeys = await installedSigners(ref.read(adbProvider).shell, kOpenDashPackage);
+    } catch (_) {}
+  }
+  if (!context.mounted) return false;
+  final decision = replaceDecision(present: status?.openDashInstalled ?? false, apk: apkKeys, installed: installedKeys);
+  final replace = decision == ReplaceDecision.ask;
+  final kind = official
+      ? ReplaceKind.official
+      : installedKeys != null && installedKeys.contains(openDashCertDigest)
+          ? ReplaceKind.yoursOverOfficial
+          : ReplaceKind.yours;
+  final bool ok;
+  if (replace) {
+    ok = await confirmReplace(context, kind);
+    if (!ok && context.mounted) _logReplace(ref, 'declined');
+  } else {
+    ok = await confirm(
+      context,
+      title: 'Install this OpenDash build?',
+      body: kParkedWarning,
+      confirm: 'Install',
+    );
+  }
   if (!ok || !context.mounted) return false;
-  final themeSent = _themeSent(ref, info?.versionCode);
-  final usage = companionUsageSteps(
-    ref.read(adbProvider),
-    ref.read(httpProvider),
-    build: info?.versionCode,
-    theme: themeSent,
-  );
-  _run(
-    context,
-    ref,
-    installOps(
+  Operation op({required bool replace}) {
+    final usage = companionUsageSteps(
+      ref.read(adbProvider),
+      ref.read(httpProvider),
+      build: info?.versionCode,
+      theme: _themeSent(ref, info?.versionCode, replace: replace),
+    );
+    // The rider's copy stays while Replace is on offer, until the screen
+    // closes ([_run]) or the replace that uses it ends.
+    late final Operation built;
+    built = installOps(
       ref.read(adbProvider),
       path,
       makeHome: ref.read(prefsProvider).makeHome,
       cleanup: () async {
         await usage?.abandon();
-        await _clearPicked();
+        if (built.replace != null && failedOnKey(built.steps)) {
+          _keepPicked = true;
+        } else {
+          await _clearPicked();
+        }
       },
       beforeLaunch: usage?.prepare,
       afterwards: usage?.report,
-      theme: _themeStep(ref, info?.versionCode),
-      channel: _channelStep(ref, info?.versionCode),
-      terms: _termsStep(ref, info?.versionCode),
+      theme: _themeStep(ref, info?.versionCode, replace: replace),
+      channel: _channelStep(ref, info?.versionCode, replace: replace),
+      terms: _termsStep(ref, info?.versionCode, replace: replace),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
-    ),
-  );
+      replace: replace,
+      replaceRetry: replace ? null : (op: () => op(replace: true), kind: kind),
+    );
+    return built;
+  }
+
+  _run(context, ref, op(replace: replace));
   return true;
 }
 
