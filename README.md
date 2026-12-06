@@ -135,9 +135,10 @@ The scooter screen lists the apps installed on top of the stock software, with a
 - an app on OpenDash's `flagged` list, by signing key or package name, using the newest signed app list the companion has;
 - the scooter's own software, and anything the scooter has as a system app;
 - OpenDash, OpenDash Helper and this app, which have their own install and update buttons;
+- a copy of an app the scooter already has from someone else (a different signing key);
 - a bundle without its main APK, or whose pieces name different apps or signers, and any file that isn't an app.
 
-Installing over a newer version on the scooter asks a second time. The app's log keeps the package, version code, number of pieces and the outcome, never the file's name or the app's name.
+When the scooter already has the app, the sheet shows its version there, and says so when the file is older; the button then reads **Install older version**. Apps installed this way are listed under their name afterwards. The app's log keeps the package, version code, number of pieces and the outcome, never the file's name or the app's name.
 
 ## Privacy
 

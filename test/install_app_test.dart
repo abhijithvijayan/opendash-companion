@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/state/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:opendash_companion/ui/install_app.dart';
 
 import 'app_file_test.dart' show kSignerA;
@@ -61,6 +62,7 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Install'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Cancel'), findsOneWidget);
       expect(find.textContaining('game data'), findsNothing);
+      expect(find.byKey(const ValueKey('on-scooter')), findsNothing);
       expect(find.byType(Text), findsNWidgets(7), reason: 'nothing else');
     });
 
@@ -71,6 +73,24 @@ void main() {
       expect(find.text('Version 7'), findsOneWidget);
       expect(find.text('com.example.app'), findsOneWidget, reason: 'the package stands in for a missing name');
       expect(find.text('The game data in this file is left out.'), findsOneWidget);
+    });
+
+    testWidgets('an app the scooter has: its version there, one line', (t) async {
+      await _sheet(t, AppInstallSheet(info: _info, onScooter: '0.9'));
+      expect(find.text('On the scooter: 0.9'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Install'), findsOneWidget);
+    });
+
+    testWidgets('an older version: said up front, and the button says so', (t) async {
+      await _sheet(t, AppInstallSheet(info: _info, onScooter: '2.0', older: true));
+      expect(find.text('This is older than the version on the scooter (2.0).'), findsOneWidget);
+      expect(find.text('On the scooter: 2.0'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Install older version'), findsOneWidget);
+    });
+
+    testWidgets("a file that isn't an app: titled as the file", (t) async {
+      await _sheet(t, const AppRefusedSheet(title: "Can't install this file", message: 'Not an app.'));
+      expect(find.text("Can't install this file"), findsOneWidget);
     });
 
     testWidgets('a refusal: the reason and OK, no Install', (t) async {
@@ -132,13 +152,38 @@ void main() {
         }
       });
       await t.pumpAndSettle();
-      expect(adb.log.where((c) => c.startsWith('install ')), ['install $apk -r']);
+      expect(adb.log.where((c) => c.startsWith('install ')).single, matches(RegExp(r'^install \S+/picked -r$')),
+          reason: "Android reads a neutral name, not the rider's file");
+      expect(File(apk).existsSync(), isFalse, reason: 'moved, not copied');
       expect(find.text("Installed Example Notes. It's in Apps on the scooter."), findsOneWidget);
       expect(picker.cleared, greaterThan(0));
       final log = File('${dir.path}/companion.log').readAsStringSync();
       expect(log, contains('install an app: com.example.app versionCode 7 1 piece installed'));
       expect(log, isNot(contains('Example Notes')));
-      expect(log, isNot(contains('picked')));
+      expect(log, isNot(contains('picked.apk')));
+      final listed = find.byKey(const ValueKey('other-app-com.example.app'));
+      expect(t.any(listed), isFalse, reason: 'the fake scooter lists nothing; the name is kept for when it does');
+      final prefs = Prefs(await SharedPreferences.getInstance());
+      expect(prefs.installedLabels, {'com.example.app': 'Example Notes'});
+    });
+
+    testWidgets('an app this phone installed is listed by its name, with its package', (t) async {
+      await pumpApp(t,
+          prefs: {'ack_version': kAckVersion, 'installed_labels': jsonEncode({'com.example.app': 'Example Notes'})},
+          adb: FakeAdb(answers: {
+            'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+            'pm list packages -3': 'package:com.example.app\npackage:org.example.other\n',
+            'dumpsys package': '    versionName=1.0\n',
+          }),
+          dir: dir);
+      await t.enterText(find.byType(TextField), '10.1.1.5');
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+      final tile = find.byKey(const ValueKey('other-app-com.example.app'));
+      await t.scrollUntilVisible(tile, 200);
+      expect(find.descendant(of: tile, matching: find.text('Example Notes')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('com.example.app · Version 1.0')), findsOneWidget);
+      expect(find.text('org.\u200Bexample.\u200Bother'), findsOneWidget, reason: 'others keep their package name');
     });
 
     testWidgets('a flagged app: the reason, and no Install', (t) async {
@@ -153,7 +198,7 @@ void main() {
       final adb = await open(t);
       await tapAndRead(t);
       expect(find.text("Can't install this app"), findsOneWidget);
-      expect(find.text('Switches the scooter to service mode.'), findsOneWidget);
+      expect(find.text("F is on OpenDash's list of unsafe apps.\n\nSwitches the scooter to service mode."), findsOneWidget);
       expect(find.text('Install'), findsNothing);
       expect(adb.log.where((c) => c.startsWith('install')), isEmpty);
       expect(File('${dir.path}/companion.log').readAsStringSync(), contains('refused (flagged)'));

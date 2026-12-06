@@ -8,6 +8,7 @@ import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/pm_errors.dart';
 
+import 'apk_signer_test.dart' show fakeApk, toybox;
 import 'app_file_test.dart' show kSignerA, kSignerB;
 import 'fake_adb.dart';
 
@@ -34,6 +35,14 @@ void main() {
     test('the same or an older build on the scooter: install over it', () {
       expect(decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 7)), isA<InstallApp>());
       expect(decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 3)), isA<InstallApp>());
+    });
+
+    test('a copy from someone else on the scooter: refused before anything is sent', () {
+      final v = decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 3, signers: [kSignerB]));
+      expect((kindOf(v), (v as Refuse).message), (Refusal.differentCopy, differentCopyMessage('Example')));
+      expect(decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 3, signers: [kSignerA])), isA<InstallApp>());
+      expect(decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 3)), isA<InstallApp>(),
+          reason: "signers that couldn't be read leave it to Android");
     });
 
     test('a newer build on the scooter: asked a second time', () {
@@ -75,10 +84,30 @@ void main() {
     test("a flagged app is refused with the catalogue's own reason, by package or by any piece's signer", () {
       const flag = {'id': 'f', 'name': 'F', 'reason': 'Not safe.', 'signers': [kSignerB], 'packagePrefixes': ['com.flagged.']};
       final byName = decide([piece('com.flagged.home')], flagged: [flag]);
-      expect((kindOf(byName), (byName as Refuse).message), (Refusal.flagged, 'Not safe.'));
+      expect((kindOf(byName), (byName as Refuse).message), (Refusal.flagged, "F is on OpenDash's list of unsafe apps.\n\nNot safe."));
       expect(kindOf(decide([piece(_pkg)], base: info(_pkg, certs: [kSignerB]), flagged: [flag])), Refusal.flagged);
       expect(kindOf(decide([piece(_pkg, signers: [kSignerA, kSignerB])], flagged: [flag])), Refusal.flagged);
     });
+  });
+
+  group('flagged message', () {
+    String msg(String reason) => flaggedMessage({'name': 'F', 'reason': reason});
+    test('only a closing sentence that starts "Remove it" is left off', () {
+      expect(msg('Bad. Remove it unless you rely on it.'), "F is on OpenDash's list of unsafe apps.\n\nBad.");
+      expect(msg('Bad! Remove it'), "F is on OpenDash's list of unsafe apps.\n\nBad!");
+      expect(msg('Remove it now. It is bad.'), "F is on OpenDash's list of unsafe apps.\n\nRemove it now. It is bad.");
+      expect(msg('Do not Remove it lightly.'), "F is on OpenDash's list of unsafe apps.\n\nDo not Remove it lightly.");
+      expect(msg('Remove it.'), "F is on OpenDash's list of unsafe apps.");
+    });
+  });
+
+  test('refusal titles: the file, or the app', () {
+    for (final k in [Refusal.notAnApp, Refusal.unreadable, Refusal.noBase, Refusal.mismatched]) {
+      expect(refusalTitle(k), "Can't install this file", reason: k.name);
+    }
+    for (final k in [Refusal.flagged, Refusal.openDash, Refusal.scooterSoftware, Refusal.differentCopy]) {
+      expect(refusalTitle(k), "Can't install this app", reason: k.name);
+    }
   });
 
   group('the bundled catalogue', () {
@@ -92,9 +121,15 @@ void main() {
       expect(prefix, isNotEmpty);
     });
 
-    test('an app under its package prefix is refused, with its reason', () {
+    test('an app under its package prefix is refused: on the list, why, and no "Remove it" for an app not yet there', () {
       final v = decideAppInstall(pieces: [piece('${prefix}home')], base: info('${prefix}home', certs: const []), flagged: flagged);
-      expect((kindOf(v), (v as Refuse).message), (Refusal.flagged, entry['reason']));
+      expect(kindOf(v), Refusal.flagged);
+      final message = (v as Refuse).message;
+      final reason = entry['reason'] as String;
+      expect(reason, contains('Remove it'), reason: 'the bundled reason is written for an installed app');
+      expect(message, startsWith("${entry['name']} is on OpenDash's list of unsafe apps.\n\n"));
+      expect(message, endsWith(reason.substring(0, reason.indexOf('Remove it')).trim()));
+      expect(message, isNot(contains('Remove it')));
     });
 
     test('an app signed by any of its keys is refused, whatever its package', () {
@@ -123,6 +158,13 @@ void main() {
       });
       final c = await readScooterCopy(adb, _pkg);
       expect((c.installed, c.system, c.versionCode, c.versionName), (true, false, 12, '1.2'));
+    });
+
+    test("the installed copy's signer, from its APK", () async {
+      final apk = fakeApk([1, 2, 3]);
+      final adb = FakeAdb(answers: {'pm path $_pkg': 'package:/data/app/$_pkg-1/base.apk\n'}, onShell: (c) => toybox(c, apk));
+      final c = await readScooterCopy(adb, _pkg);
+      expect(c.signers, hasLength(1));
     });
 
     test('a system app, where it lives or updated since', () async {
@@ -172,6 +214,14 @@ void main() {
       expect(op.steps.single.cause, 'InstallFailure: INSTALL_FAILED_NO_MATCHING_ABIS');
     });
 
+    test('an older version the scooter refuses: remove it first', () async {
+      final adb = FakeAdb(installError: const InstallFailure('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'));
+      final op = appInstallOps(adb, ['/x/base.apk'], downgrade: true, doneNote: '');
+      await op.run().last;
+      expect(adb.log, ['install /x/base.apk -r -d']);
+      expect(op.steps.single.detail, startsWith("The scooter won't go back to an older version"));
+    });
+
     test('names no app in what the log keeps', () {
       final op = appInstallOps(FakeAdb(), ['/x/base.apk'], downgrade: false, doneNote: 'Installed Example.');
       expect(op.title, isNot(contains('Example')));
@@ -179,6 +229,8 @@ void main() {
       expect(describeAppInstall(package: _pkg, versionCode: 7, pieces: 3, outcome: 'refused (${Refusal.flagged.name})'),
           'install an app: $_pkg versionCode 7 3 pieces refused (flagged)');
       expect(describeAppInstall(outcome: 'refused (notAnApp)'), 'install an app: refused (notAnApp)');
+      expect(describeAppInstall(package: _pkg, pieces: 5, sent: 3, outcome: 'installed'), 'install an app: $_pkg 3 of 5 pieces installed');
+      expect(describeAppInstall(package: _pkg, pieces: 2, sent: 2, outcome: 'installed'), 'install an app: $_pkg 2 pieces installed');
     });
   });
 
@@ -191,6 +243,8 @@ void main() {
     expect(says('INSTALL_FAILED_UPDATE_INCOMPATIBLE'), contains('Uninstall that one first'));
     expect(says('INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES'), contains('Uninstall that one first'));
     expect(says('INSTALL_FAILED_VERSION_DOWNGRADE'), contains('newer version of this app'));
+    expect(explainAppInstallFailure('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]', downgrade: true),
+        "The scooter won't go back to an older version of this app. Remove it from the list above first, then install the older one.");
     expect(says('INSTALL_PARSE_FAILED_NOT_APK'), contains('damaged'));
     expect(says('INSTALL_FAILED_SOMETHING_NEW'), "Android didn't install it (INSTALL_FAILED_SOMETHING_NEW).");
     expect(explainAppInstallFailure(''), "Android didn't install it.");

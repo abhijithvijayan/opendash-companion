@@ -569,6 +569,8 @@ class _OtherAppTile extends ConsumerWidget {
     final cs = t.colorScheme;
     final a = app;
     final known = knownApps[a.package];
+    // Named by this phone when it installed it: never for a flagged app.
+    final installedName = a.flag == null ? ref.read(prefsProvider).installedLabels[a.package] : null;
     final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
     final held = known != null && !known.revoked && known.badVersion(a.versionName);
     return ListTile(
@@ -584,7 +586,7 @@ class _OtherAppTile extends ConsumerWidget {
               _ => null,
             },
       // A package name may break only after a dot, never mid-word.
-      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? a.package.replaceAll('.', '.\u200B'), style: const TextStyle(fontWeight: FontWeight.w600)),
+      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? installedName ?? a.package.replaceAll('.', '.\u200B'), style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -592,6 +594,7 @@ class _OtherAppTile extends ConsumerWidget {
             if (a.isHelper) 'Needed by OpenDash',
             if (!a.isHelper && known == null && a.fromOpenDashDeveloper && a.signer == SignerCheck.genuine) "From OpenDash's developer",
             if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
+            if (known == null && installedName != null) a.package,
             version,
           ].join(' · ')),
           if (a.flag != null) ...[

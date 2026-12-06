@@ -11,7 +11,6 @@ import '../scooter/app_install.dart';
 import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import 'actions.dart' show runOperation;
-import 'widgets.dart';
 
 /// "Signed by …": the certificate's common name, else the start of its
 /// SHA-256 as a fingerprint.
@@ -26,8 +25,14 @@ String signedBy(ApkInfo info) {
 /// The one sheet before an install: what the app is, who signed it, and
 /// that OpenDash hasn't checked it. Pops true for Install.
 class AppInstallSheet extends StatelessWidget {
-  const AppInstallSheet({super.key, required this.info, this.obb = false});
+  const AppInstallSheet({super.key, required this.info, this.obb = false, this.onScooter, this.older = false});
   final ApkInfo info;
+
+  /// The version the scooter has, when it has the app.
+  final String? onScooter;
+
+  /// The file is older than the scooter's copy: Install goes back to it.
+  final bool older;
 
   /// The bundle carried game data, which is left out.
   final bool obb;
@@ -49,6 +54,16 @@ class AppInstallSheet extends StatelessWidget {
           Text('Version $version', style: t.textTheme.bodyLarge),
           const SizedBox(height: 2),
           Text('Signed by ${signedBy(info)}', key: const ValueKey('signed-by'), style: t.textTheme.bodyLarge),
+          if (onScooter != null || older) ...[
+            const SizedBox(height: 2),
+            Text(
+              older
+                  ? 'This is older than the version on the scooter${onScooter == null ? '' : ' ($onScooter)'}.'
+                  : 'On the scooter: $onScooter',
+              key: const ValueKey('on-scooter'),
+              style: t.textTheme.bodyLarge,
+            ),
+          ],
           const SizedBox(height: 12),
           Text("Not from the OpenDash Store: OpenDash hasn't checked this app.", style: muted),
           if (obb) ...[
@@ -59,7 +74,7 @@ class AppInstallSheet extends StatelessWidget {
           Row(children: [
             Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel'))),
             const SizedBox(width: 12),
-            Expanded(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Install'))),
+            Expanded(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(older ? 'Install older version' : 'Install'))),
           ]),
         ]),
       ),
@@ -69,8 +84,9 @@ class AppInstallSheet extends StatelessWidget {
 
 /// Why the app won't be installed, and nothing to tap but OK.
 class AppRefusedSheet extends StatelessWidget {
-  const AppRefusedSheet({super.key, required this.message});
+  const AppRefusedSheet({super.key, required this.message, this.title = "Can't install this app"});
   final String message;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +95,7 @@ class AppRefusedSheet extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text("Can't install this app", style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          Text(title, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           Text(message, style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 20),
@@ -94,14 +110,17 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
     showModalBottomSheet<T>(context: context, showDragHandle: true, isScrollControlled: true, builder: (_) => child);
 
 /// What was read from the picked file before anything is asked.
-typedef _Read = ({AppVerdict verdict, AppFile? file, ApkInfo? info, List<ApkPiece> send});
+typedef _Read = ({AppVerdict verdict, AppFile? file, ApkInfo? info, List<ApkPiece> send, ScooterCopy scooter});
 
-Future<_Read> _read(WidgetRef ref, String path, Directory work) async {
+Future<_Read> _read(WidgetRef ref, String picked, Directory work) async {
+  // Android's parser logs the path it reads: the picker's copy keeps the
+  // rider's file name, so it is moved to a neutral one first.
+  final path = await _neutral(picked, work);
   final AppFile file;
   try {
     file = await openAppFile(path, work);
   } on AppFileError catch (e) {
-    return (verdict: refusedFile(e.problem), file: null, info: null, send: const <ApkPiece>[]);
+    return (verdict: refusedFile(e.problem), file: null, info: null, send: const <ApkPiece>[], scooter: ScooterCopy.none);
   }
   final base = file.pieces.where((p) => p.isBase).firstOrNull;
   final info = base == null ? null : await ref.read(inspectProvider)(base.path);
@@ -110,7 +129,17 @@ Future<_Read> _read(WidgetRef ref, String path, Directory work) async {
   final scooter = pkg == null ? ScooterCopy.none : await readScooterCopy(adb, pkg);
   final verdict = decideAppInstall(pieces: file.pieces, base: info, flagged: CompanionCatalog.flagged, scooter: scooter);
   final send = file.pieces.length > 1 ? piecesFor(file.pieces, await readAbis(adb)) : file.pieces;
-  return (verdict: verdict, file: file, info: info, send: send);
+  return (verdict: verdict, file: file, info: info, send: send, scooter: scooter);
+}
+
+Future<String> _neutral(String picked, Directory work) async {
+  final to = '${work.path}/picked';
+  try {
+    await File(picked).rename(to);
+  } on FileSystemException {
+    await File(picked).copy(to);
+  }
+  return to;
 }
 
 /// Runs [work] behind a small "Reading the app…" dialog.
@@ -165,42 +194,39 @@ Future<void> installAnApp(BuildContext context, WidgetRef ref) async {
       r = await _whileReading(context, () => _read(ref, path, dir));
     } on AdbFailure catch (e) {
       log.add(describeAppInstall(outcome: 'not read (${e.cause ?? 'no connection'})'));
-      if (context.mounted) await _sheet<void>(context, AppRefusedSheet(message: e.message));
+      if (context.mounted) await _sheet<void>(context, AppRefusedSheet(title: "Couldn't read the app", message: e.message));
       return;
     }
     if (!context.mounted) return;
     final info = r.info;
-    String line(String outcome) =>
-        describeAppInstall(package: info?.packageName, versionCode: info?.versionCode, pieces: r.file?.pieces.length, outcome: outcome);
+    String line(String outcome, {bool sending = false}) => describeAppInstall(
+        package: info?.packageName,
+        versionCode: info?.versionCode,
+        pieces: r.file?.pieces.length,
+        sent: sending ? r.send.length : null,
+        outcome: outcome);
     final verdict = r.verdict;
     if (verdict is Refuse || info == null) {
       final refusal = verdict is Refuse ? verdict : const Refuse(Refusal.unreadable, kUnreadable);
       log.add(line('refused (${refusal.kind.name})'));
-      await _sheet<void>(context, AppRefusedSheet(message: refusal.message));
+      await _sheet<void>(context, AppRefusedSheet(title: refusalTitle(refusal.kind), message: refusal.message));
       return;
     }
-    final go = await _sheet<bool>(context, AppInstallSheet(info: info, obb: r.file?.hadObb ?? false));
+    final downgrade = verdict is ConfirmDowngrade;
+    final go = await _sheet<bool>(
+      context,
+      AppInstallSheet(
+        info: info,
+        obb: r.file?.hadObb ?? false,
+        onScooter: r.scooter.installed ? r.scooter.versionName ?? '${r.scooter.versionCode ?? 'unknown version'}' : null,
+        older: downgrade,
+      ),
+    );
     if (go != true || !context.mounted) {
-      log.add(line('not confirmed'));
+      log.add(line(downgrade ? 'downgrade not confirmed' : 'not confirmed'));
       return;
     }
     final name = info.label ?? info.packageName;
-    var downgrade = false;
-    if (verdict case ConfirmDowngrade(:final installedVersion)) {
-      final version = info.versionName.isEmpty ? '${info.versionCode}' : info.versionName;
-      final older = await confirm(
-        context,
-        title: 'Install an older version?',
-        body: 'The scooter has a newer version of $name${installedVersion == null ? '' : ' ($installedVersion)'}. '
-            'Replace it with $version?',
-        confirm: 'Install older version',
-      );
-      if (!older || !context.mounted) {
-        log.add(line('downgrade not confirmed'));
-        return;
-      }
-      downgrade = true;
-    }
     if (!ref.read(actionsEnabledProvider)) return;
     final op = appInstallOps(
       ref.read(adbProvider),
@@ -212,7 +238,8 @@ Future<void> installAnApp(BuildContext context, WidgetRef ref) async {
     handedOver = true;
     await runOperation(context, ref, op);
     final step = op.steps.first;
-    log.add(line(op.cancelled
+    if (!op.failed && !op.cancelled && info.label != null) await ref.read(prefsProvider).rememberInstalledLabel(info.packageName, info.label!);
+    log.add(line(sending: true, op.cancelled
         ? 'stopped'
         : op.failed
         ? 'failed${step.cause == null ? '' : ' [${step.cause}]'}'

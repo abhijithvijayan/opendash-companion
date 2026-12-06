@@ -1,5 +1,6 @@
 import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
+import 'apk_signer.dart';
 import 'app_file.dart';
 import 'catalog_format.dart' show flaggedFor;
 import 'ids.dart';
@@ -33,7 +34,16 @@ enum Refusal {
 
   /// Part of the scooter's own software.
   scooterSoftware,
+
+  /// The scooter has the app signed by someone else: Android would refuse it.
+  differentCopy,
 }
+
+/// Refusals about the file itself, rather than the app in it.
+const kFileRefusals = {Refusal.notAnApp, Refusal.unreadable, Refusal.noBase, Refusal.mismatched};
+
+/// The refusal sheet's title for [kind].
+String refusalTitle(Refusal kind) => kFileRefusals.contains(kind) ? "Can't install this file" : "Can't install this app";
 
 sealed class AppVerdict {
   const AppVerdict();
@@ -58,7 +68,7 @@ class Refuse extends AppVerdict {
 
 /// What the scooter has under the app's package.
 class ScooterCopy {
-  const ScooterCopy({this.installed = false, this.system = false, this.versionCode, this.versionName});
+  const ScooterCopy({this.installed = false, this.system = false, this.versionCode, this.versionName, this.signers});
   static const none = ScooterCopy();
   final bool installed;
 
@@ -66,13 +76,16 @@ class ScooterCopy {
   final bool system;
   final int? versionCode;
   final String? versionName;
+
+  /// Its certificates' SHA-256, null when they couldn't be read.
+  final List<String>? signers;
 }
 
 const kNotAnApp = "This file isn't an app. Choose an .apk file, or a bundle ending in .apks, .apkm or .xapk.";
 const kUnreadable = "This file can't be read. It may be damaged, or locked so that only one installer can open it.";
 const kNoBase = "This bundle is missing the app's main part, so it can't be installed.";
 const kMismatched = "The parts of this bundle don't belong together: they're from different apps or signed by different people.";
-const kOwnOpenDash = 'This is OpenDash. Install or update it with the OpenDash buttons on this screen.';
+const kOwnOpenDash = 'This is OpenDash. Use Install from a file or the update buttons on this screen.';
 const kOwnHelper = 'This is OpenDash Helper. It comes with OpenDash: installing or updating OpenDash brings it along.';
 const kOwnCompanion = "This is OpenDash Companion, the app you're using. It updates itself on your phone.";
 const kScooterSoftware = "This is part of the scooter's own software, which can't be replaced from here.";
@@ -81,6 +94,18 @@ final _packageName = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$');
 
 /// The scooter's own software by name alone, before asking the scooter.
 bool scooterSoftwareName(String pkg) => isStockPackage(pkg) || pkg == 'android' || pkg.startsWith('com.android.');
+
+/// The flagged entry [flag], told to a rider about to install the app: the
+/// reason was written for one already installed, so a closing "Remove it…"
+/// sentence is left off.
+String flaggedMessage(Map<String, Object?> flag) {
+  final reason = '${flag['reason']}'.trim().replaceFirst(RegExp(r'(^|(?<=[.!?]))\s*Remove it\b[^.!?]*[.!?]?\s*$'), '').trim();
+  return ["${flag['name']} is on OpenDash's list of unsafe apps.", if (reason.isNotEmpty) reason].join('\n\n');
+}
+
+/// [name] is on the scooter signed by someone else.
+String differentCopyMessage(String name) =>
+    'A different copy of $name is already on the scooter, from someone else. Remove it from the list above first, then try again.';
 
 AppVerdict refusedFile(AppFileProblem p) => switch (p) {
   AppFileProblem.notAnApp => const Refuse(Refusal.notAnApp, kNotAnApp),
@@ -111,11 +136,15 @@ AppVerdict decideAppInstall({
     }
   }
   final flag = flaggedFor(flagged, pkg, {...baseCerts, for (final p in pieces) ...?p.signers}.toList());
-  if (flag != null) return Refuse(Refusal.flagged, '${flag['reason']}');
+  if (flag != null) return Refuse(Refusal.flagged, flaggedMessage(flag));
   if (pkg == kOpenDashPackage) return const Refuse(Refusal.openDash, kOwnOpenDash);
   if (pkg == kHelperPackage) return const Refuse(Refusal.openDash, kOwnHelper);
   if (pkg == kCompanionPackage) return const Refuse(Refusal.openDash, kOwnCompanion);
   if (scooterSoftwareName(pkg) || scooter.system) return const Refuse(Refusal.scooterSoftware, kScooterSoftware);
+  final theirs = scooter.signers;
+  if (scooter.installed && theirs != null && baseCerts.isNotEmpty && !theirs.any(baseCerts.contains)) {
+    return Refuse(Refusal.differentCopy, differentCopyMessage(base.label ?? pkg));
+  }
   final had = scooter.versionCode;
   if (scooter.installed && had != null && base.versionCode < had) {
     return ConfirmDowngrade(installedVersion: scooter.versionName);
@@ -138,7 +167,9 @@ Future<ScooterCopy> readScooterCopy(Adb adb, String pkg) async {
   final system = paths.any((p) => _systemDirs.any(p.startsWith)) ||
       (await adb.shell('pm list packages -s')).output.split('\n').any((l) => l.trim() == 'package:$pkg');
   final v = parseDumpsysVersion((await adb.shell('dumpsys package $pkg')).output);
-  return ScooterCopy(installed: true, system: system, versionCode: v.versionCode, versionName: v.versionName);
+  // Read from the installed APK's signing block, as the app list does.
+  final signers = system ? null : await installedSigners(adb.shell, pkg);
+  return ScooterCopy(installed: true, system: system, versionCode: v.versionCode, versionName: v.versionName, signers: signers);
 }
 
 /// The scooter's processor's ABIs, best first (`ro.product.cpu.abilist`).
@@ -180,7 +211,7 @@ Operation appInstallOps(
             step.detail = null;
           } on InstallFailure catch (e) {
             step.cause = 'InstallFailure: ${installFailureCode(e.raw) ?? 'no code'}';
-            throw StepError(explainAppInstallFailure(e.raw));
+            throw StepError(explainAppInstallFailure(e.raw, downgrade: downgrade));
           }
         },
       ),
@@ -192,10 +223,11 @@ Operation appInstallOps(
 
 /// The app's log line for one try: never the file's name, its path or the
 /// app's name.
-String describeAppInstall({String? package, int? versionCode, int? pieces, required String outcome}) => [
+/// [pieces] in the file, [sent] of them sent once it is known.
+String describeAppInstall({String? package, int? versionCode, int? pieces, int? sent, required String outcome}) => [
   'install an app:',
   ?package,
   if (versionCode != null) 'versionCode $versionCode',
-  if (pieces != null) '$pieces ${pieces == 1 ? 'piece' : 'pieces'}',
+  if (pieces != null) '${sent != null && sent != pieces ? '$sent of ' : ''}$pieces ${pieces == 1 ? 'piece' : 'pieces'}',
   outcome,
 ].join(' ');
