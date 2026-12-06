@@ -55,6 +55,17 @@ void main() {
     });
   });
 
+  test('OpenDash\'s week code goes along only for the week it was made for', () {
+    const payload = {'v': 2, 'app': '0.6.0', 'stock': '5.0.2', 'wcode': '0123456789abcdef0123456789abcdef'};
+    final same = jsonDecode(usagePing(payload, '2026-W49', codeWeek: '2026-W49')) as Map;
+    expect(same['wcode'], '0123456789abcdef0123456789abcdef');
+    expect(same['new'], true);
+    final other = jsonDecode(usagePing(payload, '2026-W50', codeWeek: '2026-W49')) as Map;
+    expect(other.containsKey('wcode'), isFalse);
+    final none = jsonDecode(usagePing(payload, '2026-W49')) as Map;
+    expect(none.containsKey('wcode'), isFalse);
+  });
+
   test('2xx and duplicate-proof responses count as accepted', () {
     expect(acceptedUsageStatus(204), isTrue);
     expect(acceptedUsageStatus(409), isTrue);
