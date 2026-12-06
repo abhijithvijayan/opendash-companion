@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../scooter/operations.dart';
 import '../state/providers.dart';
+import 'actions.dart' show replaceAfterFailure;
 import 'report_actions.dart' show openUrl;
 import 'update_alerts.dart';
 import 'update_notices.dart';
@@ -61,7 +62,22 @@ class ProgressScreen extends ConsumerWidget {
                     // Next, and in this screen: no second card on the way back.
                     const CompanionUpdateNotice(),
                   ],
-                  if (!running && op.failed && op.manual != null) ...[
+                  // Android refused it for the key of the OpenDash there:
+                  // removing that one is the way on, not a download by hand.
+                  if (op.offersReplace) ...[
+                    const SizedBox(height: 16),
+                    Text("Replace removes the OpenDash that's on the scooter, with its settings, and installs this one.",
+                        style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      key: const ValueKey('replace-opendash'),
+                      style: FilledButton.styleFrom(backgroundColor: t.colorScheme.error, foregroundColor: t.colorScheme.onError),
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: const Text('Replace'),
+                      onPressed: ref.watch(actionsEnabledProvider) ? () => replaceAfterFailure(context, ref) : null,
+                    ),
+                  ],
+                  if (!running && op.failed && op.manual != null && !op.offersReplace) ...[
                     const SizedBox(height: 16),
                     Text(op.manual!.hint,
                         style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),

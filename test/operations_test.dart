@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/pm_errors.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -75,7 +76,7 @@ void main() {
     final steps = await finish(installOps(adb, '/c/o.apk', makeHome: true));
     final install = steps.firstWhere((s) => s.id == 'install');
     expect(install.state, StepState.failed);
-    expect(install.detail, 'A build signed by a different key is installed. Uninstall it first.');
+    expect(install.detail, kInstallKeyDiffers);
     expect(steps.firstWhere((s) => s.id == 'launch').state, StepState.waiting);
     expect(adb.log.any((c) => c.startsWith('am start')), isFalse);
   });
@@ -579,7 +580,7 @@ void main() {
       final adb = scooter(const InstallFailure('Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]'), old, [fresh]);
       final steps = await finish(install(adb, (stop) async => ++waits > 0));
       expect(waits, 0);
-      expect(steps.firstWhere((s) => s.id == 'install').detail, 'A build signed by a different key is installed. Uninstall it first.');
+      expect(steps.firstWhere((s) => s.id == 'install').detail, kInstallKeyDiffers);
     });
 
     test('a link that was never there is a failure at once', () async {

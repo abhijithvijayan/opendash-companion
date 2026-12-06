@@ -207,8 +207,10 @@ class _Body extends ConsumerWidget {
     final latest = switch (check.value) { ReleaseFound(:final release) => release, _ => null };
     // A theme or channel chosen here reaches only an OpenDash that reads it:
     // the one installed, or the one on offer. Older ones show neither choice.
-    final handsOver = takesHandoffs(latest?.build) || takesHandoffs(status.openDashBuild);
+    final handsOver = takesHandoffs(latest?.build) || takesHandoffs(status.trustedBuild);
     final installed = status.openDashInstalled;
+    // A copy signed by another key: its build says nothing about updates.
+    final unofficial = status.openDashSigner == SignerCheck.mismatch;
 
     final manualInstall = OutlinedButton.icon(
       onPressed: enabled ? () => installFromFile(context, ref, release: latest) : null,
@@ -217,6 +219,7 @@ class _Body extends ConsumerWidget {
     );
     final skipped = ref.watch(skippedOpenDashProvider);
     final openDashOffered = installed &&
+        !unofficial &&
         latest != null &&
         (status.stagedBuild == latest.build && latest.build > status.openDashBuild! ||
             offerUpdate(latest, installedBuild: status.openDashBuild, skippedBuild: skipped));
@@ -238,7 +241,7 @@ class _Body extends ConsumerWidget {
           const NoticeCards(),
           const _BackgroundSend(),
           _StatusCard(status: status, latest: latest),
-          if (status.openDashSigner == SignerCheck.mismatch)
+          if (unofficial)
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Notice(
@@ -247,8 +250,15 @@ class _Body extends ConsumerWidget {
                 color: cs.error,
                 title: "This OpenDash isn't the official one",
                 body: "It isn't signed with OpenDash's release key, so it didn't come from OpenDash's releases and "
-                    "can't be updated from here. Unless you built it yourself, remove it and install OpenDash again.",
+                    "can't be updated from here. Unless you built it yourself, remove it and install OpenDash again."
+                    "${latest != null ? '' : check.isLoading ? '\n\nLooking for the latest release…' : "\n\nCouldn't find the latest release to install. Check the internet connection."}",
                 actions: [
+                  FilledButton(
+                    key: const ValueKey('install-official'),
+                    style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
+                    onPressed: enabled && latest != null ? () => installFromGitHub(context, ref, latest, update: false) : null,
+                    child: const Text('Install official OpenDash'),
+                  ),
                   TextButton(
                     style: TextButton.styleFrom(foregroundColor: cs.error),
                     onPressed: enabled ? () => uninstallOpenDash(context, ref) : null,
@@ -257,8 +267,8 @@ class _Body extends ConsumerWidget {
                 ],
               ),
             ),
-          if (installed) const UpdateAlertsCard(afterOptOut: false),
-          if (installed)
+          if (installed && !unofficial) const UpdateAlertsCard(afterOptOut: false),
+          if (installed && !unofficial)
             OpenDashUpdateNotice(
               installedBuild: status.openDashBuild!,
               // Also while a send runs by itself: Install now stops it.
@@ -316,7 +326,7 @@ class _Body extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           // A version skipped has no card: it can still be installed here.
-          if (installed && latest != null && latest.build > status.openDashBuild! && !openDashOffered) ...[
+          if (installed && !unofficial && latest != null && latest.build > status.openDashBuild! && !openDashOffered) ...[
             OutlinedButton.icon(
               onPressed: enabled ? () => installNow(context, ref, latest) : null,
               icon: const Icon(Icons.system_update_rounded),
@@ -365,7 +375,7 @@ class _Body extends ConsumerWidget {
             ],
             // Only the same build: Android refuses an older one, and a
             // beta can be ahead of the newest stable release.
-            if (latest != null && latest.build == status.openDashBuild!) ...[
+            if (!unofficial && latest != null && latest.build == status.openDashBuild!) ...[
               OutlinedButton.icon(
                 onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
                 icon: const Icon(Icons.restart_alt_rounded),

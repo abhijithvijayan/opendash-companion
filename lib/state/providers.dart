@@ -272,7 +272,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       final status = await _readStatus();
       _log(describeStatus(status));
       state = ConnectionState(host: host, outcome: ConnectOutcome.ok, status: status);
-      await ref.read(recentsProvider.notifier).remember(host, mac: _mac, build: status.openDashBuild ?? 0);
+      await ref.read(recentsProvider.notifier).remember(host, mac: _mac, build: status.trustedBuild ?? 0);
       await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
     } on ScooterNotReady {
       _log("status: the scooter's package manager isn't answering yet");
@@ -317,7 +317,7 @@ final connectionProvider = NotifierProvider<ConnectionNotifier, ConnectionState>
 /// last seen on the most recent scooter (0 = seen without OpenDash).
 final knownBuildProvider = Provider<int?>((ref) {
   final conn = ref.watch(connectionProvider);
-  if (conn.status != null) return conn.status!.openDashBuild;
+  if (conn.status != null) return conn.status!.trustedBuild;
   final recents = ref.watch(recentsProvider);
   final b = recents.isEmpty ? null : recents.first.build;
   return b == 0 ? null : b;
@@ -376,8 +376,15 @@ final skippedCompanionProvider = NotifierProvider<SkipNotifier, int>(() => SkipN
 
 class OperationState {
   const OperationState(this.title, this.steps,
-      {required this.running, this.background = false, this.manual, this.cancelled = false, this.remindsOfUpdates = false, this.doneNote});
+      {required this.running, this.background = false, this.manual, this.cancelled = false, this.remindsOfUpdates = false, this.doneNote, this.replace});
   final String title;
+
+  /// [Operation.replace].
+  final ReplaceRetry? replace;
+
+  /// Android refused the install for its key, and the same install with the
+  /// OpenDash there removed first can be offered.
+  bool get offersReplace => !running && replace != null && failedOnKey(steps);
 
   /// [Operation.doneNote].
   final String? doneNote;
@@ -412,15 +419,16 @@ class OperationNotifier extends Notifier<OperationState?> {
     if (running) return;
     final connection = ref.read(connectionProvider);
     _current = op;
-    state = OperationState(op.title, op.steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote);
+    state = OperationState(op.title, op.steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote, replace: op.replace);
     await for (final steps in op.run()) {
-      state = OperationState(op.title, steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote);
+      state = OperationState(op.title, steps, running: true, background: background, manual: op.manual, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote, replace: op.replace);
     }
     state = OperationState(op.title, state!.steps,
-        running: false, background: background, manual: op.manual, cancelled: op.cancelled, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote);
+        running: false, background: background, manual: op.manual, cancelled: op.cancelled, remindsOfUpdates: op.remindsOfUpdates, doneNote: op.doneNote, replace: op.replace);
     _current = null;
     final log = ref.read(appLogProvider);
     log.add(describeOperation(op.title, state!.steps, background: background));
+    if (state!.steps.any((s) => s.id == kReplaceStepId)) log.add('replace OpenDash: ${replaceOutcome(state!.steps)}');
     op.background?.then(log.add, onError: (Object e) => log.add('after "${op.title}": ${e.runtimeType}'));
     if (!identical(connection, ref.read(connectionProvider))) return;
     final conn = ref.read(connectionProvider.notifier);

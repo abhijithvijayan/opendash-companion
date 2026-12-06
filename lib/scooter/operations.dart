@@ -64,6 +64,65 @@ class StepWarning implements Exception {
 
 typedef ManualRoute = ({String url, String hint, bool canPickApk});
 
+/// What an install of OpenDash puts in place of a copy signed by another
+/// key: the official build, the rider's own over the official one, or the
+/// rider's own over someone else's.
+enum ReplaceKind { official, yoursOverOfficial, yours }
+
+typedef ReplaceRetry = ({Operation Function() op, ReplaceKind kind});
+
+/// What an install does about the OpenDash already on the scooter.
+enum ReplaceDecision {
+  /// None there, or one signed by the same key: install over it.
+  none,
+
+  /// One signed by another key: Android won't update it, so the rider is
+  /// asked to have it removed first.
+  ask,
+
+  /// A key couldn't be read: the install goes ahead, and Android's answer
+  /// says ([failedOnKey]).
+  androidDecides,
+}
+
+/// [apk]: the certificate digests of the APK to install; [installed]: those
+/// of the OpenDash on the scooter, null when unread.
+ReplaceDecision replaceDecision({required bool present, List<String>? apk, List<String>? installed}) {
+  if (!present) return ReplaceDecision.none;
+  if (apk == null || installed == null || installed.isEmpty) return ReplaceDecision.androidDecides;
+  return installed.any(apk.contains) ? ReplaceDecision.none : ReplaceDecision.ask;
+}
+
+/// [replaceDecision] for an official release, whose key the install checks:
+/// by what the status read of the OpenDash there.
+ReplaceDecision replaceDecisionForRelease({required bool present, SignerCheck? signer}) => !present
+    ? ReplaceDecision.none
+    : switch (signer) {
+        SignerCheck.mismatch => ReplaceDecision.ask,
+        SignerCheck.genuine => ReplaceDecision.none,
+        _ => ReplaceDecision.androidDecides,
+      };
+
+/// OpenDash's release key as the signer readers give it.
+String get openDashCertDigest => kOpenDashCertSha256.toLowerCase().replaceAll(':', '');
+
+const kReplaceStepId = 'replace';
+
+/// Android refused to install OpenDash because one signed by another key is
+/// there.
+bool failedOnKey(List<OpStep> steps) =>
+    steps.any((s) => s.id == 'install' && s.state == StepState.failed && s.detail == kInstallKeyDiffers);
+
+/// How a replace ended, for the app's log: step ids only.
+String replaceOutcome(List<OpStep> steps) {
+  final cancelled = steps.where((s) => s.state == StepState.cancelled).firstOrNull;
+  if (cancelled != null) return 'cancelled at ${cancelled.id}';
+  final failed = steps.where((s) => s.state == StepState.failed).firstOrNull;
+  if (failed == null) return 'replaced';
+  final removed = steps.any((s) => s.id == kReplaceStepId && s.state == StepState.done);
+  return 'failed at ${failed.id}${removed && failed.id != kReplaceStepId ? ', the old one removed' : ''}';
+}
+
 /// A file left in OpenDash's inbox with an install (`inbox_handoff.dart`:
 /// the theme, the update channel), and whether it goes before OpenDash is
 /// started or after.
@@ -78,6 +137,7 @@ class Operation {
     this.afterwards,
     this.remindsOfUpdates = false,
     this.doneNote,
+    this.replace,
   }) : steps = [for (final p in plan) p.$1],
        _actions = [for (final p in plan) p.$2] {
     for (final s in steps) {
@@ -101,6 +161,10 @@ class Operation {
   /// Shown once every step has gone through. Never written to the app's
   /// log, so it may name what the rider chose.
   final String? doneNote;
+
+  /// The same install with the OpenDash there removed first, offered when
+  /// Android refused this one for its key ([failedOnKey]).
+  final ReplaceRetry? replace;
 
   /// Work that follows an operation whose steps all went through, without
   /// holding the rider: started before [cleanup], never shown, and never
@@ -487,11 +551,14 @@ Operation installOps(
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
+  bool replace = false,
+  ReplaceRetry? replaceRetry,
 }) => Operation('Installing OpenDash', [
   ...installSteps(
     adb,
     () => apkPath,
     makeHome: makeHome,
+    replace: replace,
     beforeLaunch: beforeLaunch,
     theme: theme,
     channel: channel,
@@ -500,14 +567,22 @@ Operation installOps(
     build: build,
     settle: settle,
   ),
-], cleanup: cleanup, afterwards: afterwards, remindsOfUpdates: true);
+], cleanup: cleanup, afterwards: afterwards, remindsOfUpdates: true, replace: replaceRetry);
+
+/// Removes OpenDash alone, ahead of an install signed by another key: the
+/// helper is the helper step's, and the home screen and the scooter's mode
+/// are left as they are (the install's own home step sets OpenDash again).
+(OpStep, StepAction) removeOpenDashStep(Adb adb) =>
+    (OpStep(kReplaceStepId, "Remove the OpenDash that's there"), _pmUninstall(adb, kOpenDashPackage));
 
 /// The install steps, reading the APK's path only when the install starts
-/// (a download step before them supplies it).
+/// (a download step before them supplies it). [replace]: the OpenDash there
+/// is signed by another key and is removed first.
 List<(OpStep, StepAction)> installSteps(
   Adb adb,
   String Function() apkPath, {
   required bool makeHome,
+  bool replace = false,
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
   HandoffStep? channel,
@@ -516,6 +591,7 @@ List<(OpStep, StepAction)> installSteps(
   int? build,
   Duration settle = const Duration(seconds: 3),
 }) => [
+  if (replace) removeOpenDashStep(adb),
   // The display density is left alone. The stock software sets it as an
   // override for the scooter's screen (e.g. 236 dpi) and re-applies it on
   // boot; OpenDash scales its canvas to the display at any density. Touching
@@ -875,6 +951,10 @@ class ScooterStatus {
       };
 
   bool get openDashInstalled => openDashBuild != null;
+
+  /// [openDashBuild] when it can be believed: not that of a copy signed by
+  /// another key, which can claim any build and so hide every update.
+  int? get trustedBuild => openDashSigner == SignerCheck.mismatch ? null : openDashBuild;
 }
 
 /// The scooter answers adb but Android on it doesn't yet: it has just
@@ -927,7 +1007,7 @@ Future<ScooterStatus> readStatus(
   Future<SignerCheck?> openDashKey(String pkg) async {
     final certs = await installedSigners(sh, pkg);
     if (certs == null) return null;
-    return certs.contains(kOpenDashCertSha256.toLowerCase().replaceAll(':', '')) ? SignerCheck.genuine : SignerCheck.mismatch;
+    return certs.contains(openDashCertDigest) ? SignerCheck.genuine : SignerCheck.mismatch;
   }
 
   for (final pkg in pkgs) {
