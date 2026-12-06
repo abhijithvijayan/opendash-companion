@@ -31,6 +31,7 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, _) async {
     WidgetsFlutterBinding.ensureInitialized();
     final prefs = Prefs(await SharedPreferences.getInstance());
+    _debugCatalog();
     await initNotifications();
     if (!prefs.notifyUpdates || !await notificationsAllowed()) return true;
     final client = http.Client();
@@ -42,6 +43,12 @@ void callbackDispatcher() {
   });
 }
 
+void _debugCatalog() {
+  if (kDebugMode && const String.fromEnvironment('COMPANION_DEBUG_CATALOG').isNotEmpty) {
+    CompanionCatalog.debugUseBundled(utf8.decode(base64.decode(const String.fromEnvironment('COMPANION_DEBUG_CATALOG'))));
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerLicenses();
@@ -49,9 +56,7 @@ Future<void> main() async {
   // A debug build may carry a catalogue of its own, to try notices on an
   // emulator (`--dart-define=COMPANION_DEBUG_CATALOG=<base64 of the JSON>`).
   // kDebugMode is a constant false in a release, which compiles none of it.
-  if (kDebugMode && const String.fromEnvironment('COMPANION_DEBUG_CATALOG').isNotEmpty) {
-    CompanionCatalog.debugUseBundled(utf8.decode(base64.decode(const String.fromEnvironment('COMPANION_DEBUG_CATALOG'))));
-  }
+  _debugCatalog();
   // The app list OpenDash reads, so apps are named and checked as it has
   // them. Fetching the newest never holds up launch.
   await CompanionCatalog.load(prefs);

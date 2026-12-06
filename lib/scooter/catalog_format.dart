@@ -83,9 +83,10 @@ class CatalogDoc {
   final List<Map<String, Object?>> themes;
 
   /// Apps to warn riders about, as written: `{id, name, reason,
-  /// leavesChanged?, signers?, packages?, packagePrefixes?}`, where
-  /// `leavesChanged` says what removing the app does not undo on the
-  /// scooter. An installed app matches by a signing
+  /// leavesChanged?, severity?, signers?, packages?, packagePrefixes?}`,
+  /// where `leavesChanged` says what removing the app does not undo on the
+  /// scooter and `severity` how hard the dashboard asks ([flagSeverity]).
+  /// An installed app matches by a signing
   /// certificate (SHA-256, lowercase hex) or by its package ([flaggedFor]).
   /// Empty for a file without them; a build before them ignores them.
   final List<Map<String, Object?>> flagged;
@@ -112,6 +113,10 @@ Map<String, Object?>? flaggedFor(List<Map<String, Object?>> flagged, String pack
   }
   return null;
 }
+
+/// A [flagged] entry's `severity`: `remove` asks at every ride, anything
+/// else (none, or a word a later build knows) is `warn`.
+String flagSeverity(Map<String, Object?> e) => e['severity'] == 'remove' ? 'remove' : 'warn';
 
 /// Whether [e] can be shown: an id, and a name and reason to show.
 bool _flagUsable(Object? e) => e is Map<String, Object?> && e['id'] is String && e['name'] is String && e['reason'] is String;
