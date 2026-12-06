@@ -31,10 +31,14 @@ import 'package:opendash_companion/state/providers.dart';
 import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:opendash_companion/ui/progress_screen.dart';
 import 'package:opendash_companion/ui/sealed_screen.dart';
-import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/ui/required_update_screen.dart';
+import 'package:opendash_companion/ui/connect_screen.dart';
+import 'package:opendash_companion/ui/install_app.dart';
 import 'package:opendash_companion/ui/scooter_screen.dart';
+import 'package:opendash_companion/scooter/app_install.dart';
+import 'package:opendash_companion/scooter/catalog_format.dart';
+import 'package:opendash_companion/state/notices.dart';
 import 'package:opendash_companion/ui/theme.dart';
 import 'package:opendash_companion/ui/update_alerts.dart';
 import 'package:opendash_companion/scooter/parse.dart';
@@ -72,6 +76,7 @@ class _Scooter extends FakeAdb {
         '-rw-rw---- 1 10123 10123 22480 2026-11-29 18:02 opendash.jsonl',
         '-rw-rw---- 1 10123 10123 3145728 2026-11-29 17:40 bus-2026-11-29.jsonl',
         '-rw-rw---- 1 10123 10123 1887436 2026-11-28 09:12 burst-2026-11-28.jsonl',
+        '-rw-rw---- 1 10123 10123 5242880 2026-11-27 16:45 raw-2026-11-27.jsonl',
       ].join('\n');
     }
     return ShellReply(output: reply, exitCode: 0);
@@ -121,12 +126,12 @@ AlertsPlatform _alerts({required bool grant, bool on = false}) {
   );
 }
 
-/// A connected scooter shown as [status], with nothing read from it.
+/// A connection shown as [state], with nothing read from the scooter.
 class _Shown extends ConnectionNotifier {
-  _Shown(this.status);
-  final ScooterStatus status;
+  _Shown(this.state0);
+  final ConnectionState state0;
   @override
-  ConnectionState build() => ConnectionState(host: '192.168.1.42', outcome: ConnectOutcome.ok, status: status);
+  ConnectionState build() => state0;
 }
 
 class _Op extends OperationNotifier {
@@ -319,7 +324,15 @@ void main() {
     final tmp = Directory.systemTemp.createTempSync('shots');
     final key = GlobalKey();
 
-    final s1mods = CompanionCatalog.flagged.firstWhere((f) => f['id'] == 's1mods');
+    // A sample flagged entry for the screenshots only; the real list is not shown.
+    const flagged = <String, Object?>{
+      'id': 'sample-mod',
+      'name': 'Sample Mod',
+      'reason': 'Not from OpenDash. It switches the scooter to service mode and takes over the home screen from OpenDash. '
+          'Remove it unless you rely on it.',
+      'leavesChanged': 'Removing it does not undo service mode: the scooter stays in it.',
+      'packagePrefixes': ['com.example.'],
+    };
     ScooterStatus scooter({required bool official, List<OtherApp> apps = const []}) => ScooterStatus(
           isOlaHeadUnit: true,
           openDashVersion: version,
@@ -332,7 +345,8 @@ void main() {
           ],
         );
 
-    Future<void> show(Widget home, {required ScooterStatus status, bool alertsOn = true, OperationState? op}) async {
+    Future<void> show(Widget home,
+        {ScooterStatus? status, ConnectionState? conn, List<CatalogNotice>? notices, bool alertsOn = true, OperationState? op}) async {
       // ignore: invalid_use_of_visible_for_testing_member
       SharedPreferences.setMockInitialValues({'ack_version': kAckVersion, 'notify_asked': true});
       final prefs = Prefs(await SharedPreferences.getInstance());
@@ -345,7 +359,9 @@ void main() {
           appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/companion.log'))),
           reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
           alertsPlatformProvider.overrideWithValue(_alerts(grant: false, on: alertsOn)),
-          connectionProvider.overrideWith(() => _Shown(status)),
+          connectionProvider.overrideWith(
+              () => _Shown(conn ?? ConnectionState(host: '192.168.1.42', outcome: ConnectOutcome.ok, status: status))),
+          if (notices != null) phoneNoticeQueueProvider.overrideWithValue(notices),
           if (op != null) operationProvider.overrideWith(() => _Op(op)),
           autoSendDelayProvider.overrideWithValue(const Duration(seconds: 10)),
         ], child: MaterialApp(theme: lightTheme, debugShowCheckedModeBanner: false, home: home)),
@@ -378,13 +394,14 @@ void main() {
       const ScooterScreen(),
       status: scooter(official: true, apps: [
         const OtherApp(kHelperPackage, '1.0', isOpenDash: false, isHelper: true, signer: SignerCheck.genuine),
-        OtherApp('com.asjohn720.s1hmi', '1.0.0', isOpenDash: false, flag: s1mods),
-        OtherApp('com.asjohn720.androidauto', '4.0.0-beta2', isOpenDash: false, flag: s1mods),
+        const OtherApp('com.example.modtool', '1.6.0', isOpenDash: false, flag: flagged),
+        const OtherApp('com.example.homeswap', '2.1.0', isOpenDash: false, flag: flagged),
       ]),
     );
-    final apps = find.text('OpenDash Helper');
-    await t.scrollUntilVisible(apps, 300, scrollable: find.byType(Scrollable).first);
-    await t.drag(find.byType(Scrollable).first, const Offset(0, -150));
+    // From the warning down to OpenDash Helper.
+    final warning = find.text('OpenDash warns about 2 apps here');
+    await t.scrollUntilVisible(warning, 300, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(warning);
     await shot('flagged-apps');
 
     // The update card: an older OpenDash on the scooter, the release out.
@@ -423,9 +440,50 @@ void main() {
 
     await show(
       RequiredUpdateScreen(
-          release: Release(version: '0.4.0', build: 200, minBuild: 150, sha256: '', apkUrl: '', apkName: 'opendash-companion-0.4.0.apk')),
+          release: Release(version: '0.5.0', build: 200, minBuild: 150, sha256: '', apkUrl: '', apkName: 'opendash-companion-0.5.0.apk')),
       status: scooter(official: true),
     );
     await shot('required-update');
+
+    // Connect, when the scooter didn't answer.
+    await show(const ConnectScreen(), conn: const ConnectionState(host: '192.168.1.42', outcome: ConnectOutcome.unreachable));
+    await shot('connect-trouble');
+
+    // A notice from the catalogue, at the top of Connect.
+    await show(const ConnectScreen(), conn: const ConnectionState(), notices: const [
+      CatalogNotice(
+        id: 'opendash-0.6.0-beta.7',
+        kind: 'update',
+        title: 'OpenDash 0.6.0-beta.7 is out',
+        body: 'The new beta is ready for scooters on the Beta channel. Read what changed in its release notes.',
+        order: 0,
+        show: 'phone',
+        action: NoticeAction(type: 'link', label: 'Read more', url: 'https://github.com/abhijithvijayan/opendash/releases'),
+      ),
+    ]);
+    await shot('phone-notice');
+
+    // Install an app: the one sheet before an install, and a refusal.
+    Future<void> sheet(Widget child) async {
+      await show(const ScooterScreen(), status: scooter(official: true));
+      await t.pump();
+      showModalBottomSheet<void>(
+          context: t.element(find.byType(ScooterScreen)), showDragHandle: true, isScrollControlled: true, builder: (_) => child);
+    }
+
+    await sheet(AppInstallSheet(
+      info: ApkInfo(
+        packageName: 'org.example.trailnotes',
+        versionName: '2.4.0',
+        versionCode: 240,
+        certSha256: const ['9f2c4be1a07d3365c81e5a4f0b6d27e8c3a19f50d4b7e62a1c08f3d95e6b7a41'],
+        label: 'Trail Notes',
+        signerName: 'Example Developer',
+      ),
+      onScooter: '2.3.1',
+    ));
+    await shot('install-app');
+    await sheet(AppRefusedSheet(title: refusalTitle(Refusal.flagged), message: flaggedMessage(flagged)));
+    await shot('install-app-refused');
   });
 }
