@@ -12,6 +12,7 @@ import '../state/providers.dart';
 import 'about_screen.dart';
 import 'manual_key_screen.dart';
 import 'report_actions.dart' show shareLogs;
+import 'notice_cards.dart';
 import 'scooter_screen.dart';
 import 'sealed_screen.dart';
 import 'update_notices.dart';
@@ -155,6 +156,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
+            const NoticeCards(),
             Text('Connect to your scooter', style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4)),
             const SizedBox(height: 6),
             Text("Put the phone on the same Wi-Fi as the scooter, or on the scooter's hotspot, or share the phone's hotspot with it.",

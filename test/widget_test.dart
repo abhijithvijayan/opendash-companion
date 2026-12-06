@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -133,7 +134,8 @@ Future<void> pumpApp(WidgetTester t,
     Future<bool> Function(Uri)? opener,
     List<String>? alertCalls,
     bool alertsAllowed = true,
-    Inspect? inspect}) async {
+    Inspect? inspect,
+    List<Override> extra = const []}) async {
   final tmp = dir ?? Directory.systemTemp.createTempSync('companion-test');
   SharedPreferences.setMockInitialValues(prefs);
   final p = Prefs(await SharedPreferences.getInstance());
@@ -158,6 +160,7 @@ Future<void> pumpApp(WidgetTester t,
       openSettings: () async => true,
       schedule: () async => alertCalls?.add('schedule'),
     )),
+    ...extra,
   ], child: const CompanionApp()));
   await t.pumpAndSettle();
 }

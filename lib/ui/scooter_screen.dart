@@ -7,6 +7,7 @@ import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
+import '../state/notices.dart';
 import '../state/providers.dart';
 import 'actions.dart';
 import 'install_app.dart';
@@ -15,6 +16,7 @@ import 'theme_picker.dart';
 import 'report_actions.dart';
 import 'update_alerts.dart';
 import 'update_notices.dart';
+import 'notice_cards.dart';
 import 'widgets.dart';
 
 /// "Release channel": which OpenDash releases this app installs and offers,
@@ -228,9 +230,12 @@ class _Body extends ConsumerWidget {
         await ref.read(connectionProvider.notifier).refresh();
       },
       child: ListView(
+        // Built whole, so a notice's Review can scroll to an app far down.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
           if (lost) ...[_Lost(host: host, error: error), const SizedBox(height: 8)],
+          const NoticeCards(),
           const _BackgroundSend(),
           _StatusCard(status: status, latest: latest),
           if (status.openDashSigner == SignerCheck.mismatch)
@@ -580,8 +585,20 @@ class _OtherAppTile extends ConsumerWidget {
     final officialOpenDash = ref.watch(connectionProvider).status?.openDashSigner == SignerCheck.genuine;
     final release = switch (ref.watch(openDashReleaseProvider).value) { ReleaseFound(:final release) => release, _ => null };
     final replaceHelper = a.isHelper && a.signer == SignerCheck.mismatch && officialOpenDash;
+    // A notice's Review: this app, scrolled to once and marked, with its
+    // Uninstall in view. Uninstall still asks first.
+    final focus = ref.watch(reviewFocusProvider);
+    final focused = focus != null && a.flag?['id'] == focus.id;
+    if (focused && !focus.scrolled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        ref.read(reviewFocusProvider.notifier).scrolled();
+        Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 350), alignment: 0.3);
+      });
+    }
     return ListTile(
       key: ValueKey('other-app-${a.package}'),
+      tileColor: focused ? cs.errorContainer.withValues(alpha: 0.45) : null,
       leading: a.flag != null || (known != null && known.revoked)
           ? Icon(Icons.gpp_maybe_rounded, color: cs.error)
           : switch (a.signer) {

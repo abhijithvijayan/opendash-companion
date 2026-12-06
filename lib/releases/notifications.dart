@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -11,6 +13,10 @@ final _plugin = FlutterLocalNotificationsPlugin();
 Future<void> initNotifications() async {
   await _plugin.initialize(
     settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+    onDidReceiveNotificationResponse: (r) {
+      final id = noticeIdOf(r.payload);
+      if (id != null) _noticeTaps.add(id);
+    },
   );
   await _plugin
       .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -22,6 +28,60 @@ Future<void> initNotifications() async {
           importance: Importance.defaultImportance,
         ),
       );
+  await _plugin
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+      ?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _noticesId,
+          _noticesName,
+          description: 'News and warnings from the OpenDash project',
+          importance: Importance.defaultImportance,
+        ),
+      );
+}
+
+const _noticesId = 'notices';
+const _noticesName = 'OpenDash news';
+const _noticePayload = 'notice:';
+
+/// The notice id a notification's payload names, else null.
+String? noticeIdOf(String? payload) =>
+    payload != null && payload.startsWith(_noticePayload) ? payload.substring(_noticePayload.length) : null;
+
+final _noticeTaps = StreamController<String>.broadcast();
+
+/// Completed once the app has set up the plugin, or failed to.
+final notificationsReady = Completer<void>();
+
+/// Notice notifications the rider tapped while the app was running.
+Stream<String> get noticeTaps => _noticeTaps.stream;
+
+/// The notice whose notification started the app, if one did.
+Future<String?> noticeThatLaunched() async {
+  try {
+    final d = await _plugin.getNotificationAppLaunchDetails();
+    return d?.didNotificationLaunchApp == true ? noticeIdOf(d!.notificationResponse?.payload) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A catalogue notice, once: its title and its text, nothing else.
+Future<void> showNoticeNotification(String id, String title, String body) {
+  return _plugin.show(
+    id: ('notice:$id').hashCode & 0x7fffffff,
+    title: title,
+    body: body,
+    payload: '$_noticePayload$id',
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        _noticesId,
+        _noticesName,
+        importance: Importance.defaultImportance,
+        styleInformation: BigTextStyleInformation(body),
+      ),
+    ),
+  );
 }
 
 /// Reading Android's current setting never prompts the rider.

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,7 @@ import 'releases/update_worker.dart';
 import 'report/app_log.dart';
 import 'scooter/catalog.dart';
 import 'state/auto_send.dart';
+import 'state/notices.dart';
 import 'state/prefs.dart';
 import 'state/providers.dart';
 import 'ui/ack_screen.dart';
@@ -28,21 +31,32 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, _) async {
     WidgetsFlutterBinding.ensureInitialized();
     final prefs = Prefs(await SharedPreferences.getInstance());
+    _debugCatalog();
     await initNotifications();
     if (!prefs.notifyUpdates || !await notificationsAllowed()) return true;
     final client = http.Client();
     try {
-      return await runUpdateCheck(prefs: prefs, client: client, notify: showUpdateNotification);
+      return await runUpdateCheck(prefs: prefs, client: client, notify: showUpdateNotification, notifyNotice: showNoticeNotification);
     } finally {
       client.close();
     }
   });
 }
 
+void _debugCatalog() {
+  if (kDebugMode && const String.fromEnvironment('COMPANION_DEBUG_CATALOG').isNotEmpty) {
+    CompanionCatalog.debugUseBundled(utf8.decode(base64.decode(const String.fromEnvironment('COMPANION_DEBUG_CATALOG'))));
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerLicenses();
   final prefs = Prefs(await SharedPreferences.getInstance());
+  // A debug build may carry a catalogue of its own, to try notices on an
+  // emulator (`--dart-define=COMPANION_DEBUG_CATALOG=<base64 of the JSON>`).
+  // kDebugMode is a constant false in a release, which compiles none of it.
+  _debugCatalog();
   // The app list OpenDash reads, so apps are named and checked as it has
   // them. Fetching the newest never holds up launch.
   await CompanionCatalog.load(prefs);
@@ -68,11 +82,13 @@ Future<void> _scheduleIfAllowed(Prefs prefs) async {
 Future<void> _startUpdateNotifications(Prefs prefs) async {
   try {
     await initNotifications();
+    if (!notificationsReady.isCompleted) notificationsReady.complete();
     await Workmanager().initialize(callbackDispatcher);
     if (await notificationsAllowed() && prefs.notifyUpdates) await scheduleUpdateCheck();
   } catch (_) {
     // The app can still check for releases in the foreground.
   }
+  if (!notificationsReady.isCompleted) notificationsReady.complete();
 }
 
 class CompanionApp extends ConsumerStatefulWidget {
@@ -87,14 +103,22 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
   final _navigator = GlobalKey<NavigatorState>();
   Release? _gate;
 
+  StreamSubscription<String>? _taps;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // A notice's notification tapped: handled, and its card stays up.
+    _taps = noticeTaps.listen((id) => ref.read(phoneNoticesProvider.notifier).tapped(id));
+    unawaited(notificationsReady.future.then((_) => noticeThatLaunched()).then((id) {
+      if (id != null && mounted) ref.read(phoneNoticesProvider.notifier).tapped(id);
+    }));
   }
 
   @override
   void dispose() {
+    _taps?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

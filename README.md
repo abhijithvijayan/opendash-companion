@@ -173,6 +173,17 @@ flutter test tool/screenshots/render_test.dart \
 for f in build/screenshots/*.png; do magick "$f" -resize 554x1200 "screenshots/$(basename "$f")"; done
 ```
 
+## Notices from the catalogue
+
+OpenDash's signed `catalog/catalog.json` can carry `notices` (written and checked in the OpenDash repository). This app shows the ones with `"show": "phone"` or `"show": "both"`; the dashboard shows `"dash"` (the default) and `"both"`.
+
+- A card at the top of the main screen until the rider closes it or uses its button. A `link` button opens its https address in the browser as written; nothing is added to it. A `review` button (with `"ifFlagged": "<flagged id>"`) scrolls to that app in the scooter's list, where Uninstall still asks first.
+- At most one notification per notice ever, and one a day across all of them; the others wait as cards. Android's notification prompt is shown once, the first time a notice wants one, and never again after a no.
+- Handled (closed, button, notification tapped) is by `id`: a new `issued`, edited text or a new signature never brings it back. A notice is gone everywhere after its `until`.
+- `"ifFlagged"`: only while connected to a scooter that has an app matching that `flagged` entry, and handled only while it stays; removed and installed again, it is shown once more.
+- A `phone` notice's `minVersion`/`maxVersion` are OpenDash versions, ignored here (they keep it off dashboards too old to read `show`). A `both` notice is judged against the scooter's OpenDash when known, else shown only when it has no OpenDash, generation or MoveOS targeting.
+- Connected, the two share handled ids for `both` notices: this app reads OpenDash's `companion/notices-handled.json` and leaves its own in `companion/notices-pending.json`. Only ids.
+
 ## Releasing
 
 1. Bring in OpenDash's app list and its format as they are now: `dart run tool/catalog_sync.dart <path-to-opendash>`. The app fetches the newest signed list, but starts from this copy until it has one. Commit what it changes.

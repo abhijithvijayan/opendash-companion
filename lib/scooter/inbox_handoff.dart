@@ -45,7 +45,7 @@ HandoffStep inboxHandoffStep(
           }
           if (!there) throw StateError('OpenDash made no folder');
         }
-        await _stage(adb, file, payload);
+        await stageInboxFile(adb, file, payload);
       } on StepError {
         rethrow;
       } catch (_) {
@@ -55,7 +55,9 @@ HandoffStep inboxHandoffStep(
   ),
 );
 
-Future<void> _stage(Adb adb, String file, String payload) async {
+/// Leaves [payload] in OpenDash's inbox as [file], written aside and moved
+/// into place, so OpenDash never reads half of it.
+Future<void> stageInboxFile(Adb adb, String file, String payload) async {
   final remote = '$kOpenDashInbox/$file';
   final dir = await Directory.systemTemp.createTemp('opendash-handoff-');
   try {

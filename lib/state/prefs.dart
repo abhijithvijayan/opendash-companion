@@ -168,4 +168,29 @@ class Prefs {
   /// null if never seeded this way.
   int? get seededAtBuild => _p.getInt('seeded_at_build');
   Future<void> setSeededAtBuild(int v) => _p.setInt('seeded_at_build', v);
+
+  /// Catalogue notices the rider handled here or on the dashboard (closed,
+  /// its button pressed, its notification tapped), by id, oldest first.
+  List<String> get noticesHandled => _p.getStringList('notices_handled') ?? const [];
+  Future<void> setNoticesHandled(List<String> v) => _p.setStringList('notices_handled', v);
+
+  /// Notices the rider was already told of here, by a notification or on
+  /// screen: none gets a second notification.
+  List<String> get noticesTold => _p.getStringList('notices_told') ?? const [];
+  Future<void> setNoticesTold(List<String> v) => _p.setStringList('notices_told', v);
+
+  /// When the last notice notification went out (ms), for one a day at most.
+  DateTime? get noticeNotifiedAt => switch (_p.getInt('notice_notified_at')) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+        null => null,
+      };
+  Future<void> setNoticeNotifiedAt(DateTime t) => _p.setInt('notice_notified_at', t.millisecondsSinceEpoch);
+
+  /// Android's notification prompt was shown for a notice: never again.
+  bool get noticesAsked => _p.getBool('notices_asked') ?? false;
+  Future<void> setNoticesAsked() => _p.setBool('notices_asked', true);
+
+  /// The scooter notices aim at: the OpenDash last seen on it.
+  String? get noticeScooterJson => _p.getString('notice_scooter');
+  Future<void> setNoticeScooterJson(String v) => _p.setString('notice_scooter', v);
 }

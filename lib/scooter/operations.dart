@@ -6,6 +6,7 @@ import '../state/prefs.dart';
 import 'apk_signer.dart';
 import 'catalog.dart';
 import 'catalog_format.dart' show flaggedFor;
+import 'notices.dart';
 import 'helper.dart';
 import 'ids.dart';
 import 'known_apps.dart';
@@ -843,6 +844,7 @@ class ScooterStatus {
     this.otherApps = const [],
     this.accepts,
     this.stagedBuild,
+    this.noticesHandled,
   });
 
   final bool isOlaHeadUnit;
@@ -861,6 +863,16 @@ class ScooterStatus {
 
   /// The build already sent and waiting on the dashboard.
   final int? stagedBuild;
+
+  /// The catalogue notices the dashboard says the rider handled there
+  /// (`notices-handled.json`); null from an OpenDash that writes none.
+  final Set<String>? noticesHandled;
+
+  /// The `flagged` ids of the apps on the scooter.
+  Set<String> get flaggedIds => {
+        for (final a in otherApps)
+          if (a.flag?['id'] case final String id) id,
+      };
 
   bool get openDashInstalled => openDashBuild != null;
 }
@@ -958,6 +970,7 @@ Future<ScooterStatus> readStatus(
   if (prefs != null) await CompanionCatalog.remember(prefs, pkgs);
   OpenDashAccepts? accepts;
   int? staged;
+  Set<String>? notices;
   if (od.versionCode != null) {
     accepts = parseAccepts(
       (await sh('cat $kOpenDashInbox/accepts.json')).output,
@@ -968,11 +981,15 @@ Future<ScooterStatus> readStatus(
       (await sh('cat $kOpenDashInbox/incoming/opendash-release.json'))
           .output,
     );
+    if (od.versionCode! >= kOpenDashNoticesBuild) {
+      notices = parseHandledNotices((await sh('cat $kOpenDashInbox/$kOpenDashNoticesFile')).output);
+    }
   }
   return ScooterStatus(
     isOlaHeadUnit: true,
     accepts: accepts,
     stagedBuild: staged,
+    noticesHandled: notices,
     openDashVersion: od.versionName,
     openDashBuild: od.versionCode,
     openDashIsHome: home == kOpenDashActivity,

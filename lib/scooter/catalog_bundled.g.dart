@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 5,
+  "issued": 9,
   "apps": [
     {
       "id": "android-auto",
@@ -68,6 +68,14 @@ const kBundledCatalogJson = r'''{
       "releaseUrl": "https://github.com/organicmaps/organicmaps/releases",
       "signer": "b9c7ae79a5a90270df08a132e536b9c666f5bef1f59b304fcecf8687865e4b5b",
       "license": "Apache-2.0",
+      "usableWhileRiding": true
+    },
+    {
+      "id": "google-maps",
+      "name": "Google Maps",
+      "package": "com.google.android.apps.maps",
+      "description": "Maps and directions by Google, installed by the rider",
+      "signer": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
       "usableWhileRiding": true
     },
     {
@@ -210,13 +218,27 @@ const kBundledCatalogJson = r'''{
       "id": "s1mods",
       "name": "S1 Mods",
       "reason": "Not from OpenDash. Its developer's apps switch the scooter to service mode and take over the home screen from OpenDash. Remove it unless you rely on it.",
+      "leavesChanged": "Removing it does not undo service mode: the scooter stays in it.",
       "signers": [
         "8eacef7f8f6d2cca324061da35d5f656e9debd17a3a01cbaed9e7b6c37808ba2",
         "2170fb5f10872da116b5e9066106c96af010f292d397db472f04df8cf602e7f6"
       ],
       "packagePrefixes": ["com.asjohn720."],
-      "note": "Signers read with `apksigner verify --print-certs` from S1Mods v1.5 and v1.6 (github.com/Asjohn720/ola-s1-mods/releases) and the APKs inside them: the first signs S1Mods, S1HMI and SmartBall, the second (a debug key) its renamed copies of Headunit Revived, DiPlay and a music player. Every version read (1.0, 1.3, 1.5, 1.6) runs `setprop persist.ola.security.scootermode serv`; S1HMI is a HOME app."
+      "note": "Signers read with `apksigner verify --print-certs` from S1Mods v1.5 and v1.6 (github.com/Asjohn720/ola-s1-mods/releases) and the APKs inside them: the first signs S1Mods, S1HMI and SmartBall, the second (a debug key) its renamed copies of Headunit Revived, DiPlay and a music player. v1.7 (2026-12-06) is signed with the same two keys. Every version read (1.0, 1.3, 1.5, 1.6) runs `setprop persist.ola.security.scootermode serv`; S1HMI is a HOME app."
+    },
+    {
+      "id": "companion-on-scooter",
+      "name": "OpenDash Companion",
+      "reason": "This is the phone app. It does nothing on the scooter: remove it here and keep it on your phone.",
+      "packages": [
+        "in.abhijithvijayan.opendash.companion"
+      ]
     }
-  ]
+  ],
+  "notices": [],
+  "links": {
+    "youtube": "https://www.youtube.com/@PracticalOverkill",
+    "instagram": "https://www.instagram.com/practical.overkill"
+  }
 }
 ''';
