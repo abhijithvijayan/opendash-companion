@@ -6,7 +6,12 @@ import 'package:opendash_companion/adb/adb_api.g.dart';
 
 /// Records every command; answers a shell line from the first matching prefix.
 class FakeAdb implements Adb {
-  FakeAdb({Map<String, String>? answers, this.installError, this.onShell}) : answers = answers ?? {};
+  FakeAdb({Map<String, String>? answers, this.installError, this.installFailures, this.onShell}) : answers = answers ?? {};
+
+  /// How many installs throw [installError] before one goes through; null: all.
+  final int? installFailures;
+  int _installs = 0;
+  bool _installFails() => installError != null && (installFailures == null || _installs++ < installFailures!);
 
   /// Answers a shell line before [answers] does, when it returns one: for a
   /// command that fails, or whose answer changes.
@@ -57,14 +62,14 @@ class FakeAdb implements Adb {
   @override
   Future<void> install(String apkPath, List<String> options, {void Function(int sent, int total)? onProgress}) async {
     log.add('install $apkPath ${options.join(' ')}');
-    if (installError != null) throw installError!;
+    if (_installFails()) throw installError!;
     onProgress?.call(10, 10);
   }
 
   @override
   Future<void> installMultiple(List<String> apkPaths, List<String> options, {void Function(int sent, int total)? onProgress}) async {
     log.add('install-multiple ${apkPaths.length} ${options.join(' ')}');
-    if (installError != null) throw installError!;
+    if (_installFails()) throw installError!;
     onProgress?.call(10, 10);
   }
 

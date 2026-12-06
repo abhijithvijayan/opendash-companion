@@ -337,18 +337,41 @@ typedef ComeBack = Future<bool> Function(bool Function() stop);
 const kInstallingOnScooter = 'Installing on the scooter…';
 const kInstalledThroughRestart =
     'Installed (the scooter restarted during the install)';
+const kInstalledAfterDrop =
+    'Installed (the scooter stopped answering for a while during the install)';
+const kInstallCutShort =
+    'The scooter stopped answering during the install, and OpenDash was not installed. Try again.';
+
+/// Seconds since the scooter started, from `/proc/uptime`; null when it
+/// can't be read. A smaller number later means it restarted in between.
+Future<double?> readUptime(Adb adb) async {
+  try {
+    final r = await adb.shell('cat /proc/uptime');
+    if (r.exitCode != 0) return null;
+    return double.tryParse(r.output.trim().split(RegExp(r'\s+')).first);
+  } on AdbFailure {
+    return null;
+  }
+}
 
 /// Streams the APK to the installer. With [comeBack] and [build] (the build
 /// in the APK), an install whose answer was lost is not failed at once: the
 /// head unit's system process can die while it installs, the scooter
 /// restarts, and the install has often gone through. So the step waits for
 /// the scooter, reads what is installed, and goes on if it is this build.
+///
+/// The scooter's uptime, read before and after, tells a restart from a link
+/// that only stalled (a transfer stuck at 95% for two minutes, 2026-12-06,
+/// with the scooter up all along). Only after a stall, with nothing
+/// installed, is the install tried once more: the same try went through in
+/// 28 s. One that a restart cut short is not, as the next may be too.
 StepAction _install(
   Adb adb,
   String Function() apkPath, {
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
+  int retries = 1,
 }) => (step, changed) async {
   const dumpsys = 'dumpsys package $kOpenDashPackage';
   final recoverable = comeBack != null && build != null;
@@ -357,72 +380,96 @@ StepAction _install(
   final before = recoverable
       ? parseLastUpdateTime((await adb.shell(dumpsys)).output)
       : null;
-  try {
-    await adb.install(
-      apkPath(),
-      const ['-r', '-g'],
-      onProgress: (sent, total) {
-        // Every byte sent is not an install done: the scooter still has to
-        // check and unpack it, which takes it up to a minute.
-        final sentAll = total > 0 && sent >= total;
-        step.progress = sentAll || total == 0 ? null : sent / total;
-        step.detail = sentAll ? kInstallingOnScooter : null;
-        changed();
-      },
-    );
-    step.detail = null;
-  } catch (e) {
-    final answerLost = switch (e) {
-      AdbFailure(:final linkWasUp) => linkWasUp,
-      InstallFailure(:final raw) => installAnswerLost(raw),
-      TimeoutException() => true,
-      _ => false,
-    };
-    if (!recoverable || !answerLost || step.cancelled) rethrow;
-    step.cause = e is AdbFailure ? e.cause : '$e';
-    step.progress = null;
-    step.detail = 'The scooter stopped answering. Waiting for it to come back…';
-    changed();
+  final upBefore = recoverable ? await readUptime(adb) : null;
+  final causes = <String>[];
+  for (var attempt = 0; ; attempt++) {
+    try {
+      await adb.install(
+        apkPath(),
+        const ['-r', '-g'],
+        onProgress: (sent, total) {
+          // Every byte sent is not an install done: the scooter still has to
+          // check and unpack it, which takes it up to a minute.
+          final sentAll = total > 0 && sent >= total;
+          step.progress = sentAll || total == 0 ? null : sent / total;
+          step.detail = sentAll ? kInstallingOnScooter : null;
+          changed();
+        },
+      );
+      step.detail = null;
+      if (causes.isNotEmpty) step.cause = '${causes.join('; ')}; tried again';
+      return;
+    } catch (e) {
+      final answerLost = switch (e) {
+        AdbFailure(:final linkWasUp) => linkWasUp,
+        InstallFailure(:final raw) => installAnswerLost(raw),
+        TimeoutException() => true,
+        _ => false,
+      };
+      if (!recoverable || !answerLost || step.cancelled) rethrow;
+      final cause = e is AdbFailure ? (e.cause ?? e.message) : '$e';
+      step.cause = [...causes, cause].join('; ');
+      step.progress = null;
+      step.detail = cause.startsWith('stalled')
+          ? 'The transfer stalled. Waiting for the scooter…'
+          : 'The scooter stopped answering. Waiting for it to come back…';
+      changed();
 
-    const stopped = StepError('Stopped.');
-    const notBack = StepError(
-      "The scooter restarted during the install and hasn't come back yet. "
-      'Reconnect once its screen is on again, then check whether OpenDash is installed.',
-    );
-    const notInstalled = StepError(
-      'The scooter restarted during the install, and OpenDash was not installed. Try again.',
-    );
-    Future<void> wait() async {
-      if (!await comeBack(() => step.cancelled)) {
-        throw step.cancelled ? stopped : notBack;
-      }
-    }
-
-    await wait();
-    step.detail = 'The scooter is back. Checking what it installed…';
-    changed();
-    // adb answers well before Android's package manager does after a restart.
-    for (var attempt = 0; attempt < 40; attempt++) {
-      if (step.cancelled) throw stopped;
-      String out;
-      try {
-        out = (await adb.shell(dumpsys)).output;
-      } on AdbFailure {
-        await wait();
-        continue;
-      }
-      final now = parseDumpsysVersion(out);
-      if (now.versionCode != null) {
-        if (now.versionCode != build || parseLastUpdateTime(out) == before) {
-          throw notInstalled;
+      const stopped = StepError('Stopped.');
+      const notBack = StepError(
+        "The scooter stopped answering during the install and hasn't come back yet. "
+        'Reconnect once its screen is on again, then check whether OpenDash is installed.',
+      );
+      Future<void> wait() async {
+        if (!await comeBack(() => step.cancelled)) {
+          throw step.cancelled ? stopped : notBack;
         }
-        step.detail = kInstalledThroughRestart;
+      }
+
+      await wait();
+      final upAfter = await readUptime(adb);
+      final restarted = upBefore == null || upAfter == null ? null : upAfter < upBefore;
+      causes.add('$cause; scooter restarted: ${switch (restarted) { true => 'yes', false => 'no', null => 'unknown' }}');
+      step.cause = causes.join('; ');
+      step.detail = 'The scooter is back. Checking what it installed…';
+      changed();
+      // adb answers well before Android's package manager does after a restart.
+      bool? installed;
+      for (var check = 0; check < 40 && installed == null; check++) {
+        if (step.cancelled) throw stopped;
+        String out;
+        try {
+          out = (await adb.shell(dumpsys)).output;
+        } on AdbFailure {
+          await wait();
+          continue;
+        }
+        final now = parseDumpsysVersion(out);
+        if (now.versionCode != null) {
+          installed = now.versionCode == build && parseLastUpdateTime(out) != before;
+        } else if (out.contains('Unable to find package')) {
+          installed = false;
+        } else {
+          await Future<void>.delayed(settle);
+        }
+      }
+      if (installed == null) throw notBack;
+      if (installed) {
+        step.detail = restarted == true ? kInstalledThroughRestart : kInstalledAfterDrop;
         return;
       }
-      if (out.contains('Unable to find package')) throw notInstalled;
-      await Future<void>.delayed(settle);
+      if (restarted == false && attempt < retries) {
+        if (step.cancelled) throw stopped;
+        step.detail = 'The scooter stayed on. Trying the install again…';
+        changed();
+        continue;
+      }
+      throw StepError(
+        restarted == true
+            ? 'The scooter restarted during the install, and OpenDash was not installed. Try again.'
+            : kInstallCutShort,
+      );
     }
-    throw notBack;
   }
 };
 

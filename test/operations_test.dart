@@ -475,15 +475,27 @@ void main() {
     const old = '    versionCode=30800 minSdk=24\n    versionName=0.3.8\n    lastUpdateTime=2026-11-20 10:00:00\n';
     const fresh = '    versionCode=30900 minSdk=24\n    versionName=0.3.9\n    lastUpdateTime=2026-11-28 13:45:30\n';
     const brokenPipe = InstallFailure('Install failed: cmd: Failure calling service package: Broken pipe (32)');
+    const stalled = AdbFailure('Lost the connection to the scooter.', cause: 'stalled: no data moved for 30 s');
+    const uptime = 'cat /proc/uptime';
+    const restart = ['5000.12 9000.00', '41.50 70.00'];
+    const noRestart = ['5000.12 9000.00', '5160.40 9300.00'];
+    int installs(FakeAdb adb) => adb.log.where((c) => c.startsWith('install ')).length;
 
     /// Answers [before] until the install has been tried, then each of [after] in turn (the last one for good).
-    FakeAdb scooter(Object error, String before, List<Object> after) {
+    /// [uptimes]: what `/proc/uptime` says, in turn (the last one for good); none: it can't be read.
+    FakeAdb scooter(Object error, String before, List<Object> after, {List<String> uptimes = const [], int? installFailures}) {
       late FakeAdb adb;
       var reads = 0;
+      var ups = 0;
       adb = FakeAdb(
         answers: {'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'},
         installError: error,
+        installFailures: installFailures,
         onShell: (cmd) {
+          if (cmd == uptime) {
+            if (uptimes.isEmpty) return ShellReply(output: 'cat: /proc/uptime: Permission denied', exitCode: 1);
+            return ShellReply(output: uptimes[ups < uptimes.length ? ups++ : uptimes.length - 1], exitCode: 0);
+          }
           if (cmd != dumpsys) return null;
           if (!adb.log.any((c) => c.startsWith('install '))) return ShellReply(output: before, exitCode: 0);
           final a = after[reads < after.length ? reads++ : after.length - 1];
@@ -499,7 +511,7 @@ void main() {
 
     test('goes on to the home screen and the start when the scooter comes back with this build', () async {
       for (final error in [brokenPipe, const AdbFailure('Lost the connection to the scooter.'), TimeoutException('install')]) {
-        final adb = scooter(error, old, ["cmd: Can't find service: package", fresh]);
+        final adb = scooter(error, old, ["cmd: Can't find service: package", fresh], uptimes: restart);
         var waits = 0;
         final steps = await finish(install(adb, (stop) async => ++waits > 0));
         expect(waits, 1);
@@ -520,14 +532,69 @@ void main() {
       expect(steps.firstWhere((s) => s.id == 'install').state, StepState.done);
     });
 
-    test('fails, saying the scooter restarted, when the old build is still there', () async {
-      final adb = scooter(brokenPipe, old, [old]);
+    test('an install that went through while the scooter did not restart is not said to have restarted', () async {
+      final adb = scooter(stalled, old, [fresh], uptimes: noRestart);
+      final steps = await finish(install(adb, (stop) async => true));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.done);
+      expect(step.detail, kInstalledAfterDrop);
+      expect(installs(adb), 1);
+    });
+
+    test('fails, saying the scooter restarted, when the old build is still there, and is not tried again', () async {
+      final adb = scooter(brokenPipe, old, [old], uptimes: restart);
       final steps = await finish(install(adb, (stop) async => true));
       final step = steps.firstWhere((s) => s.id == 'install');
       expect(step.state, StepState.failed);
       expect(step.detail, 'The scooter restarted during the install, and OpenDash was not installed. Try again.');
+      expect(step.cause, contains('scooter restarted: yes'));
+      expect(installs(adb), 1, reason: 'an install that a restart cut short may cut the next one short too');
       expect(steps.firstWhere((s) => s.id == 'home').state, StepState.waiting);
       expect(adb.log.any((c) => c.startsWith('am start')), isFalse);
+    });
+
+    test('a transfer that stalled while the scooter stayed up is tried once more, and goes on when that one lands', () async {
+      final adb = scooter(stalled, 'Unable to find package: in.abhijithvijayan.opendash',
+          ['Unable to find package: in.abhijithvijayan.opendash'], uptimes: noRestart, installFailures: 1);
+      final steps = await finish(install(adb, (stop) async => true));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.done);
+      expect(step.detail, isNull);
+      expect(step.cause, allOf(contains('stalled'), contains('scooter restarted: no'), contains('tried again')));
+      expect(installs(adb), 2);
+      expect(steps.map((s) => s.state), everyElement(StepState.done));
+    });
+
+    test('a second try that is cut short the same way fails without a third, and says no restart happened', () async {
+      final adb = scooter(stalled, old, [old], uptimes: noRestart);
+      final steps = await finish(install(adb, (stop) async => true));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.failed);
+      expect(step.detail, kInstallCutShort);
+      expect(installs(adb), 2);
+    });
+
+    test('with no reading of how long the scooter has been up, it is neither retried nor called a restart', () async {
+      final adb = scooter(stalled, old, [old]);
+      final steps = await finish(install(adb, (stop) async => true));
+      final step = steps.firstWhere((s) => s.id == 'install');
+      expect(step.state, StepState.failed);
+      expect(step.detail, kInstallCutShort);
+      expect(step.cause, contains('scooter restarted: unknown'));
+      expect(installs(adb), 1);
+    });
+
+    test('the rider can cancel the second try', () async {
+      final adb = scooter(stalled, old, [old], uptimes: noRestart);
+      late Operation op;
+      var waits = 0;
+      op = install(adb, (stop) async {
+        if (++waits == 2) op.cancel();
+        return !stop();
+      });
+      final steps = await finish(op);
+      expect(steps.firstWhere((s) => s.id == 'install').state, StepState.cancelled);
+      expect(installs(adb), 2);
     });
 
     test('a reinstall of the build already there counts only when it was installed again', () async {
@@ -543,7 +610,7 @@ void main() {
       final steps = await finish(install(adb, (stop) async => false));
       final step = steps.firstWhere((s) => s.id == 'install');
       expect(step.state, StepState.failed);
-      expect(step.detail, startsWith("The scooter restarted during the install and hasn't come back yet."));
+      expect(step.detail, startsWith("The scooter stopped answering during the install and hasn't come back yet."));
       expect(adb.log.where((c) => c == dumpsys), hasLength(1), reason: 'nothing is read over a link that is not there');
     });
 
