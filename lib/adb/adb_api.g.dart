@@ -265,6 +265,8 @@ class ApkInfo {
     required this.versionName,
     required this.versionCode,
     required this.certSha256,
+    this.label,
+    this.signerName,
   });
 
   String packageName;
@@ -275,12 +277,20 @@ class ApkInfo {
 
   List<String> certSha256;
 
+  /// The app's name as Android shows it; null when it has none of its own.
+  String? label;
+
+  /// The common name (CN) of the current signer's certificate, if it has one.
+  String? signerName;
+
   List<Object?> _toList() {
     return <Object?>[
       packageName,
       versionName,
       versionCode,
       certSha256,
+      label,
+      signerName,
     ];
   }
 
@@ -294,6 +304,8 @@ class ApkInfo {
       versionName: result[1]! as String,
       versionCode: result[2]! as int,
       certSha256: (result[3]! as List<Object?>).cast<String>(),
+      label: result[4] as String?,
+      signerName: result[5] as String?,
     );
   }
 
@@ -306,7 +318,7 @@ class ApkInfo {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(packageName, other.packageName) && _deepEquals(versionName, other.versionName) && _deepEquals(versionCode, other.versionCode) && _deepEquals(certSha256, other.certSha256);
+    return _deepEquals(packageName, other.packageName) && _deepEquals(versionName, other.versionName) && _deepEquals(versionCode, other.versionCode) && _deepEquals(certSha256, other.certSha256) && _deepEquals(label, other.label) && _deepEquals(signerName, other.signerName);
   }
 
   @override
@@ -315,7 +327,7 @@ class ApkInfo {
 
   @override
   String toString() {
-    return 'ApkInfo(packageName: $packageName, versionName: $versionName, versionCode: $versionCode, certSha256: $certSha256)';
+    return 'ApkInfo(packageName: $packageName, versionName: $versionName, versionCode: $versionCode, certSha256: $certSha256, label: $label, signerName: $signerName)';
   }
 }
 
@@ -462,6 +474,26 @@ class AdbHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[apkPath, options]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  /// Installs the pieces of a split app in one install session, streamed
+  /// like [install]. Progress counts over all of them.
+  Future<String> installMultiple(List<String> apkPaths, List<String> options) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.installMultiple$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[apkPaths, options]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
         pigeonVar_replyList,

@@ -76,6 +76,7 @@ class Operation {
     this.manual,
     this.afterwards,
     this.remindsOfUpdates = false,
+    this.doneNote,
   }) : steps = [for (final p in plan) p.$1],
        _actions = [for (final p in plan) p.$2] {
     for (final s in steps) {
@@ -95,6 +96,10 @@ class Operation {
   /// Puts OpenDash on the scooter: once it has, the rider is asked to let
   /// this phone tell them of updates, since the scooter can't look itself.
   final bool remindsOfUpdates;
+
+  /// Shown once every step has gone through. Never written to the app's
+  /// log, so it may name what the rider chose.
+  final String? doneNote;
 
   /// Work that follows an operation whose steps all went through, without
   /// holding the rider: started before [cleanup], never shown, and never

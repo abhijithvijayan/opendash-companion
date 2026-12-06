@@ -111,11 +111,11 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         }
     }
 
-    /// The file as a source that reports how much of it has been read.
-    private fun counting(file: File): ForwardingSource {
-        val total = file.length()
-        var sent = 0L
-        var lastPosted = 0L
+    /// The file as a source that reports how much of it has been read: as
+    /// the [before] bytes already sent of [total], for one of several files.
+    private fun counting(file: File, before: Long = 0, total: Long = file.length()): ForwardingSource {
+        var sent = before
+        var lastPosted = before
         return object : ForwardingSource(file.source()) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 if (cancelRequested) throw TransferCancelled()
@@ -176,6 +176,48 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
             dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
+        }
+    }
+
+    /// One install session for every piece of a split app, as `adb
+    /// install-multiple` does: create, write each piece from a counting
+    /// source, commit. A session left open by a failure is abandoned. The
+    /// pieces go under neutral names: the file names are the rider's.
+    override suspend fun installMultiple(apkPaths: List<String>, options: List<String>): String = withContext(Dispatchers.IO) {
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
+        val files = apkPaths.map(::File)
+        val total = files.sumOf { it.length() }
+        cancelRequested = false
+        var session: String? = null
+        fun pm(vararg args: String): String = k.execCmd("package", *args).use { it.source.readUtf8() }
+        try {
+            val created = pm("install-create", "-S", total.toString(), *options.toTypedArray())
+            val id = Regex("""\[(\d+)]""").find(created)?.groupValues?.get(1) ?: throw IllegalStateException(created.trim())
+            session = id
+            var before = 0L
+            files.forEachIndexed { i, f ->
+                val said = k.execCmd("package", "install-write", "-S", f.length().toString(), id, "$i.apk", "-").use { stream ->
+                    counting(f, before, total).use { stream.sink.writeAll(it) }
+                    stream.sink.flush()
+                    stream.source.readUtf8()
+                }
+                if (!said.trim().startsWith("Success")) throw IllegalStateException(said.trim())
+                before += f.length()
+            }
+            val committed = pm("install-commit", id)
+            session = null
+            if (!committed.trim().startsWith("Success")) throw IllegalStateException(committed.trim())
+            "Success"
+        } catch (e: Exception) {
+            session?.let { s -> runCatching { pm("install-abandon", s) } }
+            when {
+                e is TransferCancelled || cancelRequested -> throw AdbApiError("cancelled", "Cancelled", null)
+                e is IllegalStateException -> throw AdbApiError("install_failed", e.message ?: "Install failed", null)
+                else -> {
+                    dropOnFailure(e, k)
+                    throw AdbApiError("connection_lost", describe(e), null)
+                }
+            }
         }
     }
 

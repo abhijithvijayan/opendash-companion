@@ -9,6 +9,7 @@ import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'actions.dart';
+import 'install_app.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
 import 'report_actions.dart';
@@ -407,6 +408,18 @@ class _Body extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           _OtherApps(apps: status.otherApps, enabled: enabled),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('install-an-app'),
+            onPressed: enabled ? () => installAnApp(context, ref) : null,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Install an app'),
+          ),
+          if (lost)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+              child: Text('Connect to the scooter first.', style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ),
           ProblemSection(enabled: enabled),
           if (!installed) const CompanionUpdateNotice(),
         ],

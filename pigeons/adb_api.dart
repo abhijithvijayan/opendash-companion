@@ -33,11 +33,17 @@ class ShellReply {
 }
 
 class ApkInfo {
-  ApkInfo(this.packageName, this.versionName, this.versionCode, this.certSha256);
+  ApkInfo(this.packageName, this.versionName, this.versionCode, this.certSha256, this.label, this.signerName);
   String packageName;
   String versionName;
   int versionCode;
   List<String> certSha256;
+
+  /// The app's name as Android shows it; null when it has none of its own.
+  String? label;
+
+  /// The common name (CN) of the current signer's certificate, if it has one.
+  String? signerName;
 }
 
 @HostApi()
@@ -60,6 +66,11 @@ abstract class AdbHostApi {
   /// ("Success") or fails with it.
   @async
   String install(String apkPath, List<String> options);
+
+  /// Installs the pieces of a split app in one install session, streamed
+  /// like [install]. Progress counts over all of them.
+  @async
+  String installMultiple(List<String> apkPaths, List<String> options);
 
   /// Copies a file to the head unit. Progress arrives as installProgress.
   @async

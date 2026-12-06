@@ -1,9 +1,12 @@
 package `in`.abhijithvijayan.opendash.companion
 
 import android.content.pm.PackageManager
+import java.io.ByteArrayInputStream
 import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 
-/// Package, version and signer certificates (SHA-256) of an APK file.
+/// Package, version, name and signer certificates (SHA-256) of an APK file.
 object ApkInspector {
     fun inspect(pm: PackageManager, path: String): ApkInfo? {
         // On older Android (seen on 10), a file (not an installed app) gets its
@@ -23,6 +26,39 @@ object ApkInspector {
         val sha = certs.map { sig ->
             MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
         }
-        return ApkInfo(info.packageName, info.versionName ?: "", info.longVersionCode, sha)
+        // The history runs from the first key to the one in use now.
+        val signer = certs.lastOrNull()?.let { runCatching { commonName(it.toByteArray()) }.getOrNull() }
+        val label = info.applicationInfo?.let { ai ->
+            // An archive's resources are found only through its path.
+            ai.sourceDir = path
+            ai.publicSourceDir = path
+            runCatching { pm.getApplicationLabel(ai).toString() }.getOrNull()
+        }?.trim()?.takeIf { it.isNotEmpty() && it != info.packageName }
+        return ApkInfo(info.packageName, info.versionName ?: "", info.longVersionCode, sha, label, signer)
+    }
+
+    /// The CN of a DER certificate's subject, null when it has none.
+    private fun commonName(der: ByteArray): String? {
+        val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(der)) as X509Certificate
+        return cnOf(cert.subjectX500Principal.name)
+    }
+
+    /// The CN of an RFC 2253 name ("CN=Jane,O=Example"), null when it has
+    /// none. Android has no javax.naming, so the name is split here.
+    fun cnOf(rfc2253: String): String? {
+        val parts = mutableListOf<String>()
+        val cur = StringBuilder()
+        var escaped = false
+        for (c in rfc2253) {
+            when {
+                escaped -> { cur.append(c); escaped = false }
+                c == '\\' -> escaped = true
+                c == ',' || c == '+' -> { parts.add(cur.toString()); cur.clear() }
+                else -> cur.append(c)
+            }
+        }
+        parts.add(cur.toString())
+        return parts.firstOrNull { it.trim().startsWith("CN=", ignoreCase = true) }
+            ?.trim()?.substring(3)?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }
     }
 }

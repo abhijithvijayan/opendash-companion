@@ -1,0 +1,162 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:opendash_companion/adb/adb_api.g.dart';
+import 'package:opendash_companion/scooter/catalog.dart';
+import 'package:opendash_companion/state/prefs.dart';
+import 'package:opendash_companion/ui/install_app.dart';
+
+import 'app_file_test.dart' show kSignerA;
+import 'fake_adb.dart';
+import 'widget_test.dart' show pumpApp;
+
+final _info = ApkInfo(
+  packageName: 'com.example.app',
+  versionName: '1.0',
+  versionCode: 7,
+  certSha256: [kSignerA],
+  label: 'Example Notes',
+  signerName: 'Test Signer A',
+);
+
+class _Picker extends FilePicker {
+  _Picker(this.path);
+  final String path;
+  int cleared = 0;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle, String? initialDirectory, FileType type = FileType.any,
+    List<String>? allowedExtensions, Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false, int compressionQuality = 0, bool allowMultiple = false,
+    bool withData = false, bool withReadStream = false, bool lockParentWindow = false, bool readSequential = false,
+  }) async {
+    expect(type, FileType.any, reason: 'what the file is comes from what is in it');
+    return FilePickerResult([PlatformFile(path: path, name: path.split('/').last, size: File(path).lengthSync())]);
+  }
+
+  @override
+  Future<bool?> clearTemporaryFiles() async {
+    cleared++;
+    return true;
+  }
+}
+
+Future<void> _sheet(WidgetTester t, Widget sheet) async {
+  await t.pumpWidget(MaterialApp(home: Scaffold(body: sheet)));
+}
+
+void main() {
+  group('sheets', () {
+    testWidgets('the confirmation: name, package, version, signer, one line, Install or Cancel', (t) async {
+      await _sheet(t, AppInstallSheet(info: _info));
+      expect(find.text('Example Notes'), findsOneWidget);
+      expect(find.text('com.​example.​app'), findsOneWidget);
+      expect(find.text('Version 1.0'), findsOneWidget);
+      expect(find.text('Signed by Test Signer A'), findsOneWidget);
+      expect(find.text("Not from the OpenDash Store: OpenDash hasn't checked this app."), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Install'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Cancel'), findsOneWidget);
+      expect(find.textContaining('game data'), findsNothing);
+      expect(find.byType(Text), findsNWidgets(7), reason: 'nothing else');
+    });
+
+    testWidgets('no common name: the start of the certificate fingerprint; game data noted', (t) async {
+      final info = ApkInfo(packageName: 'com.example.app', versionName: '', versionCode: 7, certSha256: const [kSignerA]);
+      await _sheet(t, AppInstallSheet(info: info, obb: true));
+      expect(find.text('Signed by A2:5A:ED:52:78:E6:47:6A'), findsOneWidget);
+      expect(find.text('Version 7'), findsOneWidget);
+      expect(find.text('com.example.app'), findsOneWidget, reason: 'the package stands in for a missing name');
+      expect(find.text('The game data in this file is left out.'), findsOneWidget);
+    });
+
+    testWidgets('a refusal: the reason and OK, no Install', (t) async {
+      await _sheet(t, const AppRefusedSheet(message: 'Not safe.'));
+      expect(find.text("Can't install this app"), findsOneWidget);
+      expect(find.text('Not safe.'), findsOneWidget);
+      expect(find.text('OK'), findsOneWidget);
+      expect(find.text('Install'), findsNothing);
+    });
+  });
+
+  group('from the scooter screen', () {
+    late Directory dir;
+    late String apk;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('install-app-test');
+      apk = '${dir.path}/picked.apk';
+      File('test/fixtures/apps/base.apk').copySync(apk);
+    });
+    tearDown(() {
+      dir.deleteSync(recursive: true);
+      CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync());
+    });
+
+    Future<FakeAdb> open(WidgetTester t) async {
+      final adb = FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'});
+      await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, dir: dir, inspect: (_) async => _info);
+      await t.enterText(find.byType(TextField), '10.1.1.5');
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+      final button = find.byKey(const ValueKey('install-an-app'));
+      await t.scrollUntilVisible(button, 200);
+      expect(t.widget<ButtonStyleButton>(button).onPressed, isNotNull);
+      return adb;
+    }
+
+    Future<void> tapAndRead(WidgetTester t) async {
+      await t.runAsync(() async {
+        await t.tap(find.byKey(const ValueKey('install-an-app')));
+        for (var i = 0; i < 20 && find.byType(BottomSheet).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await t.pump();
+        }
+      });
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('installs it, says where it is, and logs no name or file', (t) async {
+      final picker = _Picker(apk);
+      FilePicker.platform = picker;
+      final adb = await open(t);
+      await tapAndRead(t);
+      expect(find.text('Signed by Test Signer A'), findsOneWidget);
+      await t.runAsync(() async {
+        await t.tap(find.text('Install'));
+        for (var i = 0; i < 20 && find.byKey(const ValueKey('done-note')).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await t.pump();
+        }
+      });
+      await t.pumpAndSettle();
+      expect(adb.log.where((c) => c.startsWith('install ')), ['install $apk -r']);
+      expect(find.text("Installed Example Notes. It's in Apps on the scooter."), findsOneWidget);
+      expect(picker.cleared, greaterThan(0));
+      final log = File('${dir.path}/companion.log').readAsStringSync();
+      expect(log, contains('install an app: com.example.app versionCode 7 1 piece installed'));
+      expect(log, isNot(contains('Example Notes')));
+      expect(log, isNot(contains('picked')));
+    });
+
+    testWidgets('a flagged app: the reason, and no Install', (t) async {
+      final doc = jsonDecode(File('test/fixtures/catalog/bundled.json').readAsStringSync()) as Map<String, Object?>;
+      CompanionCatalog.useBundledForTest(jsonEncode({
+        ...doc,
+        'flagged': [
+          {'id': 'f', 'name': 'F', 'reason': 'Switches the scooter to service mode.', 'signers': [kSignerA]},
+        ],
+      }));
+      FilePicker.platform = _Picker(apk);
+      final adb = await open(t);
+      await tapAndRead(t);
+      expect(find.text("Can't install this app"), findsOneWidget);
+      expect(find.text('Switches the scooter to service mode.'), findsOneWidget);
+      expect(find.text('Install'), findsNothing);
+      expect(adb.log.where((c) => c.startsWith('install')), isEmpty);
+      expect(File('${dir.path}/companion.log').readAsStringSync(), contains('refused (flagged)'));
+    });
+  });
+}

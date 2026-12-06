@@ -47,6 +47,10 @@ class ProgressScreen extends ConsumerWidget {
                       ],
                     ]),
                   ),
+                  if (!running && !op.failed && !op.cancelled && op.doneNote != null) ...[
+                    const SizedBox(height: 16),
+                    Text(op.doneNote!, key: const ValueKey('done-note'), style: t.textTheme.titleMedium, textAlign: TextAlign.center),
+                  ],
                   if (running) ...[
                     const SizedBox(height: 16),
                     Text('Keep the phone and the scooter on the same network until this finishes.',

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb.dart';
+import 'package:opendash_companion/flows.dart' show Inspect;
 import 'package:opendash_companion/main.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/ui/update_alerts.dart';
@@ -131,7 +132,8 @@ Future<void> pumpApp(WidgetTester t,
     Directory? dir,
     Future<bool> Function(Uri)? opener,
     List<String>? alertCalls,
-    bool alertsAllowed = true}) async {
+    bool alertsAllowed = true,
+    Inspect? inspect}) async {
   final tmp = dir ?? Directory.systemTemp.createTempSync('companion-test');
   SharedPreferences.setMockInitialValues(prefs);
   final p = Prefs(await SharedPreferences.getInstance());
@@ -145,6 +147,7 @@ Future<void> pumpApp(WidgetTester t,
     reportsDirProvider.overrideWithValue(Directory('${tmp.path}/reports')),
     downloadDirProvider.overrideWithValue(Directory('${tmp.path}/downloads')),
     if (hostApi != null) hostApiProvider.overrideWithValue(hostApi),
+    if (inspect != null) inspectProvider.overrideWithValue(inspect),
     if (opener != null) urlOpenerProvider.overrideWithValue(opener),
     alertsPlatformProvider.overrideWithValue((
       allowed: () async => alertsAllowed,

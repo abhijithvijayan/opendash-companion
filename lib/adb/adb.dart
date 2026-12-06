@@ -42,6 +42,9 @@ abstract class Adb {
   Future<ProvisionOutcome> setScooterMode(String host, String mode);
   Future<ShellReply> shell(String cmd);
   Future<void> install(String apkPath, List<String> options, {void Function(int sent, int total)? onProgress});
+
+  /// The pieces of a split app in one install session; progress over all of them.
+  Future<void> installMultiple(List<String> apkPaths, List<String> options, {void Function(int sent, int total)? onProgress});
   Future<void> push(String localPath, String remotePath, {void Function(int sent, int total)? onProgress});
   Future<void> pull(String remotePath, String localPath);
 
@@ -110,6 +113,19 @@ class PigeonAdb implements Adb, AdbEvents {
     _onProgress = onProgress;
     try {
       await api.install(apkPath, options);
+    } on PlatformException catch (e) {
+      if (e.code == 'install_failed') throw InstallFailure(e.message ?? '');
+      throw _failure(e);
+    } finally {
+      _onProgress = null;
+    }
+  }
+
+  @override
+  Future<void> installMultiple(List<String> apkPaths, List<String> options, {void Function(int sent, int total)? onProgress}) async {
+    _onProgress = onProgress;
+    try {
+      await api.installMultiple(apkPaths, options);
     } on PlatformException catch (e) {
       if (e.code == 'install_failed') throw InstallFailure(e.message ?? '');
       throw _failure(e);
