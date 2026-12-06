@@ -405,7 +405,7 @@ void main() {
 
     test('a theme the scooter never takes is waited for only to the cap, then what it has goes', () async {
       final adb = FakeAdb(answers: {accepts: answer(theme: 'classic'), 'am start': 'Status: ok'});
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'apex')!;
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, wait: const Duration(minutes: 5), theme: 'apex')!;
       await runAll(fromFile(adb, usage));
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'classic');
@@ -418,7 +418,9 @@ void main() {
         answers: {'am start': 'Status: ok'},
         onShell: (cmd) => cmd == accepts ? ShellReply(output: answerFor(++n), exitCode: 0) : null,
       );
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero)!;
+      // The read cap decides here, not the clock: a loaded test run can
+      // take longer than the 10 s the scooter is given.
+      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, wait: const Duration(minutes: 5))!;
       final (_, note) = await runAll(fromFile(adb, usage));
       expect(note, 'install report: sent (204)');
       return {
