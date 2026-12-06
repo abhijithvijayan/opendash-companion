@@ -548,6 +548,7 @@ void main() {
       pinnedCert: 'ab',
       handOff: (p) async => handed.add(p),
     );
+    expect(op.onScooter, isFalse, reason: 'it all happens on the phone');
     final steps = await op.run().last;
     expect(steps.every((s) => s.state == StepState.done), isTrue);
     expect(handed.single, '${dir.path}/o.apk');

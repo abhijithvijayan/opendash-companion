@@ -39,6 +39,20 @@ Future<void> settle(WidgetTester t) async {
 const _manual = (url: 'https://github.com/abhijithvijayan/opendash-companion/releases/latest', hint: 'Get it by hand.', canPickApk: false);
 
 void main() {
+  testWidgets('work on the scooter says so while it runs, with the network hint', (t) async {
+    await _show(t, OperationState('Installing OpenDash', [_step(StepState.running)], running: true));
+    await settle(t);
+    expect(find.text('Working on your scooter'), findsOneWidget);
+    expect(find.text('Keep the phone and the scooter on the same network until this finishes.'), findsOneWidget);
+  });
+
+  testWidgets("this app's own update names no scooter while it runs", (t) async {
+    await _show(t, OperationState('Updating this app to 0.4.4', [_step(StepState.running)], running: true, onScooter: false));
+    await settle(t);
+    expect(find.text('Getting the update ready'), findsOneWidget);
+    expect(find.textContaining('scooter'), findsNothing);
+  });
+
   testWidgets('a failed update offers the release page to download it by hand', (t) async {
     await _show(t, OperationState('Updating this app to 0.2.1', [_step(StepState.failed)], running: false, manual: _manual));
     expect(find.text('Download from GitHub'), findsOneWidget);

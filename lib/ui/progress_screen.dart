@@ -38,7 +38,7 @@ class ProgressScreen extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                 children: [
-                  _Headline(running: running, failed: op.failed, warned: warned, cancelled: op.cancelled),
+                  _Headline(running: running, failed: op.failed, warned: warned, cancelled: op.cancelled, onScooter: op.onScooter),
                   const SizedBox(height: 20),
                   Card(
                     child: Column(children: [
@@ -52,7 +52,7 @@ class ProgressScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
                     Text(op.doneNote!, key: const ValueKey('done-note'), style: t.textTheme.titleMedium, textAlign: TextAlign.center),
                   ],
-                  if (running) ...[
+                  if (running && op.onScooter) ...[
                     const SizedBox(height: 16),
                     Text('Keep the phone and the scooter on the same network until this finishes.',
                         style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
@@ -145,14 +145,14 @@ Future<bool> _confirmStop(BuildContext context, String title) async =>
     false;
 
 class _Headline extends StatelessWidget {
-  const _Headline({required this.running, required this.failed, required this.warned, required this.cancelled});
-  final bool running, failed, warned, cancelled;
+  const _Headline({required this.running, required this.failed, required this.warned, required this.cancelled, this.onScooter = true});
+  final bool running, failed, warned, cancelled, onScooter;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final (icon, color, text) = running
-        ? (Icons.sync_rounded, t.colorScheme.primary, 'Working on your scooter')
+        ? (Icons.sync_rounded, t.colorScheme.primary, onScooter ? 'Working on your scooter' : 'Getting the update ready')
         : cancelled
             ? (Icons.stop_circle_outlined, t.colorScheme.onSurfaceVariant, 'Stopped')
             : failed
