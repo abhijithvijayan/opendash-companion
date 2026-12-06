@@ -1,7 +1,7 @@
 name: opendash_companion
 description: "Installs, updates and removes OpenDash on an Ola S1 head unit."
 publish_to: 'none'
-version: 0.4.1+15
+version: 0.4.2+16
 
 environment:
   sdk: ^3.14.0

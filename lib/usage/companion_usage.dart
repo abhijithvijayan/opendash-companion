@@ -42,9 +42,13 @@ const usagePayloadKeys = [
 ];
 
 /// The inner `ping` of a first report for [week], from OpenDash's [payload].
-String usagePing(Map<String, Object?> payload, String week) => jsonEncode({
+/// OpenDash's code for its week goes along only when [codeWeek], the week
+/// it says the code is for, is [week]: it lets a later update that week
+/// correct this row instead of counting the scooter twice.
+String usagePing(Map<String, Object?> payload, String week, {String? codeWeek}) => jsonEncode({
   for (final k in usagePayloadKeys)
     if (payload.containsKey(k)) k: payload[k],
+  if (codeWeek == week && payload['wcode'] is String) 'wcode': payload['wcode'],
   'week': week,
   'new': true,
 });

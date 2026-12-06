@@ -259,6 +259,7 @@ UsageSteps? companionUsageSteps(
     if (!fresh) return 'not prepared, OpenDash reports it';
     final clock = Stopwatch()..start();
     Map<String, Object?>? payload;
+    String? codeWeek;
     // OpenDash has said it uses the theme sent: a theme it names after that
     // was picked on the scooter, and is the one to report.
     var themeTaken = theme == null;
@@ -285,6 +286,7 @@ UsageSteps? companionUsageSteps(
         final p = usage['payload'];
         if (p is Map && p['stock'] is String && p['stock'] != '') {
           payload = p.cast<String, Object?>();
+          codeWeek = usage['wcode_week'] is String ? usage['wcode_week'] as String : null;
           if (p['theme'] == theme) themeTaken = true;
           // The scooter says what model it is a moment after the stock build
           // is known (19 % of first reports on MoveOS 5 had none, to
@@ -301,7 +303,7 @@ UsageSteps? companionUsageSteps(
     if (payload == null) return 'no answer from OpenDash, it reports it';
 
     final week = usageIsoWeek(DateTime.now().toUtc());
-    final ping = usagePing(payload, week);
+    final ping = usagePing(payload, week, codeWeek: codeWeek);
     final body = jsonEncode({'ping': ping, 'n': await usageProofAsync(ping)});
     await stage({'body': body, 'week': week, 'accepted': false});
     holding = false;
