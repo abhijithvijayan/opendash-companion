@@ -67,6 +67,7 @@
 - **Tells you about updates** each time you open it and with Android notifications, since the scooter can't check by itself, with the release notes. You can skip a version. It also lets you know when OpenDash offers a new app or theme on your release channel.
 - **Picks the dashboard theme** OpenDash starts with, from Classic, Apex and the themes riders made, each shown as it looks on the scooter. Only themes the OpenDash going on the scooter can draw are offered. See OpenDash's [Themes](https://github.com/abhijithvijayan/opendash#themes) for every theme and palette.
 - **Installs from a file** too, for builds you made yourself. It warns you when an APK isn't signed with the release key.
+- **Installs an app from your phone** onto the scooter: an APK, or a split app bundle (`.apks`, `.apkm`, `.xapk`). Apps OpenDash flags as unsafe are refused.
 - **Uninstalls OpenDash** and OpenDash Helper, giving the home screen back to the stock dashboard.
 - **Shows the other apps** installed on the scooter on top of the stock software, and lets you remove any you don't trust. It reads the same signed app list OpenDash does, so it tells you when an app is no longer offered, has been revoked, is on a version OpenDash holds back (OpenDash on the scooter then offers the way back), or is one OpenDash warns about. It also says when the OpenDash installed isn't the official one.
 - **Refuses anything that isn't an Ola head unit**, so it can't change the wrong device.
@@ -128,6 +129,16 @@ The scooter screen lists the apps installed on top of the stock software, with a
 - **Apps OpenDash offers** are checked against their developer's signing key; a copy signed by anyone else is flagged.
 - **Apps OpenDash warns about** come from the `flagged` list in OpenDash's signed app list, matched by signing key or package name, with the reason shown beside the app.
 - **OpenDash itself** is checked against its release key. One that doesn't carry it didn't come from OpenDash's releases and can't be updated from here, and the app says so.
+
+**Install an app**, under the list, puts an app file from your phone on the scooter: an APK, or a split app bundle (`.apks`, `.apkm`, `.xapk`; game data in an `.xapk` is left out). OpenDash doesn't offer or check these apps. Before installing, one sheet shows the app's name, package, version and who signed it. It refuses, with the reason:
+
+- an app on OpenDash's `flagged` list, by signing key or package name, using the newest signed app list the companion has;
+- the scooter's own software, and anything the scooter has as a system app;
+- OpenDash, OpenDash Helper and this app, which have their own install and update buttons;
+- a copy of an app the scooter already has from someone else (a different signing key);
+- a bundle without its main APK, or whose pieces name different apps or signers, and any file that isn't an app.
+
+When the scooter already has the app, the sheet shows its version there, and says so when the file is older; the button then reads **Install older version**. Apps installed this way are listed under their name afterwards. The app's log keeps the package, version code, number of pieces and the outcome, never the file's name or the app's name.
 
 ## Privacy
 

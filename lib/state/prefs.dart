@@ -136,6 +136,23 @@ class Prefs {
 
   Future<void> setRememberedApps(Map<String, Map<String, Object?>> v) => _p.setString('remembered_apps', jsonEncode(v));
 
+  /// The names of apps this phone installed through Install an app, by
+  /// package, so the scooter's list can show them by name. The newest 50.
+  Map<String, String> get installedLabels {
+    try {
+      final m = jsonDecode(_p.getString('installed_labels') ?? '{}') as Map;
+      return {for (final e in m.entries) if (e.key is String && e.value is String) e.key as String: e.value as String};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> rememberInstalledLabel(String package, String label) {
+    final m = installedLabels..remove(package);
+    final kept = {...Map.fromEntries(m.entries.skip(m.length >= 50 ? m.length - 49 : 0)), package: label};
+    return _p.setString('installed_labels', jsonEncode(kept));
+  }
+
   /// The list's items already seen: apps by bare id, themes as `theme:<id>`.
   /// Null until it has been looked at once. Builds before themes kept the
   /// apps alone under another key; those carry over until the first save.

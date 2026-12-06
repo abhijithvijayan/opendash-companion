@@ -331,7 +331,11 @@ data class ApkInfo (
   val packageName: String,
   val versionName: String,
   val versionCode: Long,
-  val certSha256: List<String>
+  val certSha256: List<String>,
+  /** The app's name as Android shows it; null when it has none of its own. */
+  val label: String? = null,
+  /** The common name (CN) of the current signer's certificate, if it has one. */
+  val signerName: String? = null
 )
  {
   companion object {
@@ -340,7 +344,9 @@ data class ApkInfo (
       val versionName = pigeonVar_list[1] as String
       val versionCode = pigeonVar_list[2] as Long
       val certSha256 = pigeonVar_list[3] as List<String>
-      return ApkInfo(packageName, versionName, versionCode, certSha256)
+      val label = pigeonVar_list[4] as String?
+      val signerName = pigeonVar_list[5] as String?
+      return ApkInfo(packageName, versionName, versionCode, certSha256, label, signerName)
     }
   }
   fun toList(): List<Any?> {
@@ -349,6 +355,8 @@ data class ApkInfo (
       versionName,
       versionCode,
       certSha256,
+      label,
+      signerName,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -359,7 +367,7 @@ data class ApkInfo (
       return true
     }
     val other = other as ApkInfo
-    return AdbApiPigeonUtils.deepEquals(this.packageName, other.packageName) && AdbApiPigeonUtils.deepEquals(this.versionName, other.versionName) && AdbApiPigeonUtils.deepEquals(this.versionCode, other.versionCode) && AdbApiPigeonUtils.deepEquals(this.certSha256, other.certSha256)
+    return AdbApiPigeonUtils.deepEquals(this.packageName, other.packageName) && AdbApiPigeonUtils.deepEquals(this.versionName, other.versionName) && AdbApiPigeonUtils.deepEquals(this.versionCode, other.versionCode) && AdbApiPigeonUtils.deepEquals(this.certSha256, other.certSha256) && AdbApiPigeonUtils.deepEquals(this.label, other.label) && AdbApiPigeonUtils.deepEquals(this.signerName, other.signerName)
   }
 
   override fun hashCode(): Int {
@@ -368,10 +376,12 @@ data class ApkInfo (
     result = 31 * result + AdbApiPigeonUtils.deepHash(this.versionName)
     result = 31 * result + AdbApiPigeonUtils.deepHash(this.versionCode)
     result = 31 * result + AdbApiPigeonUtils.deepHash(this.certSha256)
+    result = 31 * result + AdbApiPigeonUtils.deepHash(this.label)
+    result = 31 * result + AdbApiPigeonUtils.deepHash(this.signerName)
     return result
   }
   override fun toString(): String {
-    return "ApkInfo(packageName=$packageName, versionName=$versionName, versionCode=$versionCode, certSha256=$certSha256)"
+    return "ApkInfo(packageName=$packageName, versionName=$versionName, versionCode=$versionCode, certSha256=$certSha256, label=$label, signerName=$signerName)"
   }
 }
 private open class AdbApiPigeonCodec : StandardMessageCodec() {
@@ -437,6 +447,11 @@ interface AdbHostApi {
    * ("Success") or fails with it.
    */
   suspend fun install(apkPath: String, options: List<String>): String
+  /**
+   * Installs the pieces of a split app in one install session, streamed
+   * like [install]. Progress counts over all of them.
+   */
+  suspend fun installMultiple(apkPaths: List<String>, options: List<String>): String
   /** Copies a file to the head unit. Progress arrives as installProgress. */
   suspend fun push(localPath: String, remotePath: String)
   /** Copies a file from the head unit to the phone. */
@@ -562,6 +577,26 @@ interface AdbHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.install(apkPathArg, optionsArg))
+              } catch (exception: Throwable) {
+                AdbApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.installMultiple$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val apkPathsArg = args[0] as List<String>
+            val optionsArg = args[1] as List<String>
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.installMultiple(apkPathsArg, optionsArg))
               } catch (exception: Throwable) {
                 AdbApiPigeonUtils.wrapError(exception)
               }

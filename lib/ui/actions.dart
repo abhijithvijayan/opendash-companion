@@ -85,6 +85,9 @@ Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   return done;
 }
 
+/// Runs [op] on the progress screen, as every action here does.
+Future<void> runOperation(BuildContext context, WidgetRef ref, Operation op) => _run(context, ref, op);
+
 Future<void> installFromGitHub(
   BuildContext context,
   WidgetRef ref,

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -120,5 +122,34 @@ Future<List<String>?> installedSigners(
     return certs.isEmpty ? null : certs;
   } on FormatException {
     return null;
+  }
+}
+
+/// Certificate digests of the APK file at [path] on this phone, read the
+/// same way from its signing block; null when it has none (v1 only) or the
+/// file is not what it should be.
+List<String>? fileSigners(String path) {
+  RandomAccessFile? f;
+  try {
+    f = File(path).openSync();
+    final len = f.lengthSync();
+    final tailLen = min(len, _eocdSearch);
+    f.setPositionSync(len - tailLen);
+    final cd = centralDirOffset(f.readSync(tailLen));
+    if (cd == null || cd < 32 || cd > len) return null;
+    f.setPositionSync(cd - 24);
+    final size = signingBlockSize(f.readSync(24));
+    if (size == null || size > _maxBlock || size > cd) return null;
+    f.setPositionSync(cd - size);
+    final block = f.readSync(size);
+    if (block.length != size) return null;
+    final certs = signerCerts(block);
+    return certs.isEmpty ? null : certs;
+  } on FormatException {
+    return null;
+  } on FileSystemException {
+    return null;
+  } finally {
+    f?.closeSync();
   }
 }

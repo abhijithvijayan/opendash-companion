@@ -61,6 +61,13 @@ class FakeAdb implements Adb {
   }
 
   @override
+  Future<void> installMultiple(List<String> apkPaths, List<String> options, {void Function(int sent, int total)? onProgress}) async {
+    log.add('install-multiple ${apkPaths.length} ${options.join(' ')}');
+    if (installError != null) throw installError!;
+    onProgress?.call(10, 10);
+  }
+
+  @override
   Future<void> push(String localPath, String remotePath, {void Function(int sent, int total)? onProgress}) async {
     log.add('push $localPath $remotePath');
     pushed[remotePath] = localPath;
