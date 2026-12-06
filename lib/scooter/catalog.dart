@@ -273,6 +273,12 @@ abstract final class CompanionCatalog {
     return Map.unmodifiable(known);
   }
 
+  /// A debug build's own catalogue in place of the one built in; nothing in
+  /// a release, where [kDebugMode] is a constant false.
+  static void debugUseBundled(String json) {
+    if (kDebugMode) useBundledForTest(json);
+  }
+
   @visibleForTesting
   static void useBundledForTest(String json) {
     _bundled = parseCatalog(json)!;

@@ -5,6 +5,8 @@ import '../scooter/catalog.dart';
 import '../scooter/catalog_format.dart';
 import '../scooter/ids.dart';
 import 'notify.dart';
+import '../scooter/notices.dart';
+import '../state/notices.dart' show noticeScooter;
 import 'release.dart';
 
 /// Headless update check: fetch both apps' releases (on the beta channel
@@ -14,6 +16,8 @@ Future<bool> runUpdateCheck({
   required Prefs prefs,
   required http.Client client,
   required Future<void> Function(String title, String body) notify,
+  Future<void> Function(String id, String title, String body)? notifyNotice,
+  DateTime Function() now = DateTime.now,
   String catalogKey = kCatalogPublicKey,
 }) async {
   try {
@@ -43,6 +47,7 @@ Future<bool> runUpdateCheck({
     // A dev build (build 0) never offers itself an update.
     if (kCompanionBuild == 0) {
       await _announceNewApps(prefs, client, notify, catalogKey);
+      if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
       return true;
     }
 
@@ -61,6 +66,7 @@ Future<bool> runUpdateCheck({
       await prefs.setLastNotifiedCompanion(coNotice.build);
     }
     await _announceNewApps(prefs, client, notify, catalogKey);
+    if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
     return true;
   } catch (_) {
     return false;
@@ -92,5 +98,29 @@ Future<void> _announceNewApps(
     }
     await prefs.setSeenItemIds(seen);
     if (seedBuild != null) await prefs.setSeededAtBuild(seedBuild);
+  } catch (_) {}
+}
+
+/// One catalogue notice for the phone as a notification, if one is due
+/// ([noticeToNotify]): each at most once ever, one a day at most. The
+/// catalogue is the one [_announceNewApps] just loaded. An `ifFlagged`
+/// notice never goes out from here: what is on the scooter is known only
+/// while connected.
+Future<void> notifyNotices(Prefs prefs, Future<void> Function(String id, String title, String body) notify, DateTime now) async {
+  try {
+    final all = readNotices(CompanionCatalog.current.notices).notices;
+    final scooter = noticeScooter(prefs, null);
+    final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
+    final queue = phoneNoticeQueue(
+      all,
+      handled: prefs.noticesHandled.toSet(),
+      applies: (n) => phoneNoticeApplies(n, now: now, scooter: scooter, beta: beta),
+    );
+    final n = noticeToNotify(queue, told: prefs.noticesTold.toSet(), lastAt: prefs.noticeNotifiedAt, now: now);
+    if (n == null) return;
+    await notify(n.id, n.title, n.body);
+    final told = [...prefs.noticesTold, n.id];
+    await prefs.setNoticesTold(told.length > kNoticesKept ? told.sublist(told.length - kNoticesKept) : told);
+    await prefs.setNoticeNotifiedAt(now);
   } catch (_) {}
 }

@@ -57,7 +57,15 @@ const kFirstCatalogBuild = 40001;
 const kFirstChannelBuild = 40001;
 
 class CatalogDoc {
-  const CatalogDoc({required this.schema, required this.issued, required this.apps, this.themes = const [], this.flagged = const []});
+  const CatalogDoc({
+    required this.schema,
+    required this.issued,
+    required this.apps,
+    this.themes = const [],
+    this.flagged = const [],
+    this.notices = const [],
+    this.links = const {},
+  });
 
   final int schema;
 
@@ -74,11 +82,21 @@ class CatalogDoc {
   /// without them.
   final List<Map<String, Object?>> themes;
 
-  /// Apps to warn riders about, as written: `{id, name, reason, signers?,
-  /// packages?, packagePrefixes?}`. An installed app matches by a signing
+  /// Apps to warn riders about, as written: `{id, name, reason,
+  /// leavesChanged?, signers?, packages?, packagePrefixes?}`, where
+  /// `leavesChanged` says what removing the app does not undo on the
+  /// scooter. An installed app matches by a signing
   /// certificate (SHA-256, lowercase hex) or by its package ([flaggedFor]).
   /// Empty for a file without them; a build before them ignores them.
   final List<Map<String, Object?>> flagged;
+
+  /// Announcements to riders, as written (`readNotices` checks each one).
+  /// Empty for a file without them; a build before them ignores them.
+  final List<Object?> notices;
+
+  /// Where the project posts its news, by name (`instagram`, `youtube`):
+  /// only https addresses ([readLinks]). Empty for a file without them.
+  final Map<String, String> links;
 }
 
 /// The [flagged] entry that installed app [package] matches, signed by
@@ -173,6 +191,7 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
     final doc = jsonDecode(json);
     if (doc is! Map<String, Object?>) return null;
     final schema = doc['schema'], issued = doc['issued'], apps = doc['apps'], themes = doc['themes'], flagged = doc['flagged'];
+    final notices = doc['notices'], links = doc['links'];
     if (schema is! int || issued is! int || apps is! List) return null;
     if (themes != null && themes is! List) return null;
     if (schema < 1 || schema > maxSchema || issued < 1) return null;
@@ -196,6 +215,9 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
           for (final f in flagged)
             if (_flagUsable(f)) f as Map<String, Object?>,
       ],
+      // Checked one at a time where they are read: a bad one never costs the file.
+      notices: notices is List ? List.unmodifiable(notices) : const [],
+      links: readLinks(links),
     );
   } on FormatException {
     return null;
@@ -218,3 +240,355 @@ Future<bool> verifyCatalog(List<int> bytes, String signatureB64, String publicKe
 /// Whether [fresh] is at least as new as the copy already held, so an old
 /// signed file cannot bring back what a newer one removed.
 bool notOlder(CatalogDoc fresh, int floor) => fresh.issued >= floor;
+
+
+/// The project's own pages a build points riders to when the catalogue
+/// names none: where new features, fixes and ride videos are posted.
+const kDefaultFollowLinks = {
+  'instagram': 'https://www.instagram.com/practical.overkill',
+  'youtube': 'https://www.youtube.com/@PracticalOverkill',
+};
+
+/// The link names a build shows, in the order it shows them. Any other
+/// name in the file is ignored.
+const kFollowLinkNames = ['instagram', 'youtube'];
+
+/// [raw]'s known names whose value is an address [httpsAddress] accepts.
+Map<String, String> readLinks(Object? raw) => {
+      if (raw is Map)
+        for (final name in kFollowLinkNames)
+          if (raw[name] case final String url when httpsAddress(url)) name: url,
+    };
+
+/// An https address a phone can open from a QR code: a host, no user or
+/// password in it, no spaces, and short enough to scan from the dash.
+bool httpsAddress(String url) {
+  if (url.length > kNoticeUrlMax || url.contains(RegExp(r'\s'))) return false;
+  final u = Uri.tryParse(url);
+  return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty;
+}
+
+/// The kinds of notice, highest priority first. A kind not here drops the
+/// notice: an older build never shows a kind it was not written for.
+const kNoticeKinds = ['critical', 'update', 'warning', 'support', 'info'];
+
+/// Where a notice is shown: on the dashboard, in the companion phone app,
+/// or both. `dash` when the file says nothing.
+const kNoticeShow = ['dash', 'phone', 'both'];
+
+/// The first OpenDash that reads `show` and `ifFlagged`. One before it
+/// ignores both: it would put a phone notice on the dash, and an
+/// `ifFlagged` one in front of every rider. So such a notice asks for at
+/// least this version ([noticeAuthorProblems]), which those builds do read.
+const kFirstNoticeShowVersion = '0.6.0-beta.7';
+
+const kNoticeTitleMax = 60;
+const kNoticeBodyMax = 280;
+const kNoticeLabelMax = 24;
+const kNoticeUrlMax = 300;
+
+/// What a notice's button does: open OpenDash's own update screen, or show
+/// an https address as a QR code (the scooter has no browser).
+class NoticeAction {
+  const NoticeAction({required this.type, required this.label, this.url});
+
+  /// `update`, `link`, or `review` (Review and remove, on the app the
+  /// notice's `ifFlagged` names).
+  final String type;
+  final String label;
+  final String? url;
+}
+
+/// An https address drawn as a QR code on the notice card itself, with a
+/// short line under it.
+class NoticeQr {
+  const NoticeQr({required this.url, required this.caption});
+
+  final String url;
+  final String caption;
+}
+
+/// What a notice's code says when the file gives no caption.
+const kNoticeQrCaption = 'Scan with your phone';
+
+/// An announcement from the project, as a build checked it ([readNotice]).
+class CatalogNotice {
+  const CatalogNotice({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.body,
+    required this.order,
+    this.action,
+    this.qr,
+    this.minVersion,
+    this.maxVersion,
+    this.channels,
+    this.generations,
+    this.moveos,
+    this.from,
+    this.until,
+    this.fixedIn,
+    this.show = 'dash',
+    this.ifFlagged,
+  });
+
+  final String id;
+  final String kind;
+  final String title;
+  final String body;
+
+  /// Its place in the file: a later one is newer.
+  final int order;
+  final NoticeAction? action;
+  final NoticeQr? qr;
+
+  /// The action button, unless it only opens the address [qr] already shows.
+  NoticeAction? get button => action != null && action!.type == 'link' && action!.url == qr?.url ? null : action;
+
+  /// The OpenDash versions it is for, both inclusive; null is any.
+  final String? minVersion;
+  final String? maxVersion;
+
+  /// `stable` / `beta`, scooter generations (1, 2, 3) and MoveOS majors
+  /// (4, 5) it is for; null is any.
+  final List<String>? channels;
+  final List<int>? generations;
+  final List<int>? moveos;
+
+  /// The first moment it may show, and the moment it stops (exclusive).
+  final DateTime? from;
+  final DateTime? until;
+
+  /// `repeat: untilVersion`: it comes back at each stop until OpenDash is
+  /// at least this version. Null for `once`, which never comes back.
+  final String? fixedIn;
+
+  bool get once => fixedIn == null;
+
+  /// `dash`, `phone` or `both` ([kNoticeShow]).
+  final String show;
+  bool get onDash => show != 'phone';
+  bool get onPhone => show != 'dash';
+
+  /// The id of a `flagged` entry: the notice is only for a scooter that has
+  /// an app matching it, and only while it does.
+  final String? ifFlagged;
+
+  /// Lower comes first.
+  int get rank => kNoticeKinds.indexOf(kind);
+}
+
+final _noticeId = RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$');
+final _version = RegExp(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$');
+final _markup = RegExp(r'<[A-Za-z/!?]|&#?[A-Za-z0-9]+;');
+// Control characters, zero-width and direction overrides: nothing a rider
+// should see, and the last two can make text say something it does not.
+final _hidden = RegExp('[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]');
+final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// [s] with nothing hidden in it, trimmed; line breaks kept only when
+/// [lines] (a body), at most one blank line in a row.
+String cleanNoticeText(String s, {bool lines = false}) {
+  var t = s.replaceAll('\r', '').replaceAll(_hidden, '');
+  t = lines ? t.replaceAll(RegExp(r'\n{3,}'), '\n\n') : t.replaceAll('\n', ' ');
+  return t.replaceAll(RegExp(r'[ \t]+'), ' ').trim();
+}
+
+/// The notice in [e], at [order] in the file, or why it is not one. Every
+/// rule is a drop of this notice alone, never of the file. A `qr` that does
+/// not read is left off a notice that does, named in [ignored].
+({CatalogNotice? notice, String? reason, String? ignored}) readNotice(Object? e, int order) {
+  ({CatalogNotice? notice, String? reason, String? ignored}) drop(String why) => (notice: null, reason: why, ignored: null);
+  if (e is! Map) return drop('shape');
+  final id = e['id'];
+  if (id is! String || !_noticeId.hasMatch(id)) return drop('id');
+  final kind = e['kind'];
+  if (kind is! String || !kNoticeKinds.contains(kind)) return drop('kind');
+
+  String? text(Object? v, int max, {bool lines = false}) {
+    if (v is! String) return null;
+    final t = cleanNoticeText(v, lines: lines);
+    return t.isEmpty || t.runes.length > max ? null : t;
+  }
+
+  final title = text(e['title'], kNoticeTitleMax);
+  if (title == null) return drop('title');
+  final body = text(e['body'], kNoticeBodyMax, lines: true);
+  if (body == null) return drop('body');
+  if (_markup.hasMatch(title) || _markup.hasMatch(body)) return drop('markup');
+
+  NoticeAction? action;
+  final a = e['action'];
+  if (a != null) {
+    if (a is! Map) return drop('action');
+    final label = text(a['label'], kNoticeLabelMax);
+    if (label == null || _markup.hasMatch(label)) return drop('action');
+    switch (a['type']) {
+      case 'update':
+        action = NoticeAction(type: 'update', label: label);
+      case 'review':
+        action = NoticeAction(type: 'review', label: label);
+      case 'link':
+        final url = a['url'];
+        if (url is! String || !httpsAddress(url)) return drop('action');
+        action = NoticeAction(type: 'link', label: label, url: url);
+      default:
+        return drop('action');
+    }
+  }
+
+  NoticeQr? qr;
+  String? ignored;
+  final q = e['qr'];
+  if (q != null) {
+    final url = q is Map ? q['url'] : null;
+    final caption = q is Map && q['caption'] != null ? text(q['caption'], kNoticeLabelMax) : kNoticeQrCaption;
+    if (url is String && httpsAddress(url) && caption != null && !_markup.hasMatch(caption)) {
+      qr = NoticeQr(url: url, caption: caption);
+    } else {
+      ignored = 'qr';
+    }
+  }
+
+  String? version(String key) => e[key] is String && _version.hasMatch(e[key] as String) ? e[key] as String : null;
+  for (final key in ['minVersion', 'maxVersion']) {
+    if (e[key] != null && version(key) == null) return drop('version');
+  }
+
+  List<T>? list<T>(String key, bool Function(T) ok) {
+    final v = e[key];
+    if (v is! List || v.isEmpty || !v.every((x) => x is T && ok(x))) return null;
+    return List<T>.unmodifiable(v.cast<T>());
+  }
+
+  final channels = list<String>('channels', (c) => c == 'stable' || c == 'beta');
+  if (e['channels'] != null && channels == null) return drop('channels');
+  final generations = list<int>('generations', (g) => g >= 1 && g <= 9);
+  if (e['generations'] != null && generations == null) return drop('generations');
+  final moveos = list<int>('moveos', (m) => m >= 1 && m <= 99);
+  if (e['moveos'] != null && moveos == null) return drop('moveos');
+
+  // A day alone is the whole of that day, on the scooter's own clock.
+  DateTime? when(String key, {required bool end}) {
+    final v = e[key];
+    if (v is! String) return null;
+    if (_date.hasMatch(v)) {
+      final d = DateTime.tryParse(v);
+      return d == null ? null : DateTime(d.year, d.month, d.day + (end ? 1 : 0));
+    }
+    final t = DateTime.tryParse(v);
+    return t == null ? null : (end ? t.add(const Duration(milliseconds: 1)) : t);
+  }
+
+  final from = when('from', end: false), until = when('until', end: true);
+  if ((e['from'] != null && from == null) || (e['until'] != null && until == null)) return drop('dates');
+  if (from != null && until != null && !from.isBefore(until)) return drop('dates');
+
+  final show = e['show'] ?? 'dash';
+  if (show is! String || !kNoticeShow.contains(show)) return drop('show');
+  final ifFlagged = e['ifFlagged'];
+  if (ifFlagged != null && (ifFlagged is! String || !_noticeId.hasMatch(ifFlagged))) return drop('ifFlagged');
+  // Review and remove needs an app to be about.
+  if (action?.type == 'review' && ifFlagged == null) return drop('action');
+
+  String? fixedIn;
+  switch (e['repeat']) {
+    case null || 'once':
+      if (e['fixedIn'] != null) return drop('repeat');
+    case 'untilVersion':
+      fixedIn = version('fixedIn');
+      if (fixedIn == null) return drop('repeat');
+    default:
+      return drop('repeat');
+  }
+
+  return (
+    notice: CatalogNotice(
+      id: id,
+      kind: kind,
+      title: title,
+      body: body,
+      order: order,
+      action: action,
+      qr: qr,
+      minVersion: version('minVersion'),
+      maxVersion: version('maxVersion'),
+      channels: channels,
+      generations: generations,
+      moveos: moveos,
+      from: from,
+      until: until,
+      fixedIn: fixedIn,
+      show: show,
+      ifFlagged: ifFlagged as String?,
+    ),
+    reason: null,
+    ignored: ignored,
+  );
+}
+
+/// Every notice in [raw] that reads, and the rest with why: `(id, reason)`,
+/// the id only when it is one ([readNotice]'s rule), never the text. An id
+/// used again is dropped after its first use. [ignored] is each notice
+/// kept without a part that did not read: `(id, part)`.
+({List<CatalogNotice> notices, List<(String?, String)> dropped, List<(String, String)> ignored}) readNotices(List<Object?> raw) {
+  final notices = <CatalogNotice>[];
+  final dropped = <(String?, String)>[];
+  final ignored = <(String, String)>[];
+  final ids = <String>{};
+  for (final (i, e) in raw.indexed) {
+    final r = readNotice(e, i);
+    final id = e is Map && e['id'] is String && _noticeId.hasMatch(e['id'] as String) ? e['id'] as String : null;
+    final n = r.notice;
+    if (n == null) {
+      dropped.add((id, r.reason!));
+    } else if (!ids.add(n.id)) {
+      dropped.add((id, 'duplicate'));
+    } else {
+      notices.add(n);
+      if (r.ignored case final part?) ignored.add((n.id, part));
+    }
+  }
+  return (notices: notices, dropped: dropped, ignored: ignored);
+}
+
+/// [v] (`X.Y.Z`, `X.Y.Z-alpha.N` or `X.Y.Z-beta.N`) as an OpenDash build
+/// number (OpenDash's scripts/build-number.sh), so versions of OpenDash
+/// compare as Android compares them; null for anything else.
+int? openDashBuildOf(String v) {
+  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta)\.(\d+))?$').firstMatch(v);
+  if (m == null) return null;
+  final base = int.parse(m[1]!) * 1000000 + int.parse(m[2]!) * 10000 + int.parse(m[3]!) * 100;
+  return switch (m[4]) {
+    'alpha' => base - 99 + int.parse(m[5]!),
+    'beta' => base - 50 + int.parse(m[5]!),
+    _ => base,
+  };
+}
+
+/// What a catalogue author must fix in [raw] notices before publishing,
+/// empty when nothing: rules for the builds that cannot read a field. A
+/// build before [kFirstNoticeShowVersion] ignores `show` and `ifFlagged`
+/// but honours `minVersion`, so a `phone` notice and an `ifFlagged` one
+/// carry a minVersion at least that (an `ifFlagged` one with a `review`
+/// button is dropped by those builds anyway).
+List<String> noticeAuthorProblems(List<Object?> raw) {
+  final first = openDashBuildOf(kFirstNoticeShowVersion)!;
+  final problems = <String>[];
+  for (final (i, e) in raw.indexed) {
+    final n = readNotice(e, i).notice;
+    if (n == null) continue;
+    final min = n.minVersion == null ? null : openDashBuildOf(n.minVersion!);
+    final shielded = min != null && min >= first;
+    if (n.show == 'phone' && !shielded) {
+      problems.add('notice ${n.id}: "show": "phone" needs "minVersion": "$kFirstNoticeShowVersion" (or later), '
+          'or OpenDash before it shows it on the dash');
+    }
+    if (n.ifFlagged != null && n.action?.type != 'review' && !shielded) {
+      problems.add('notice ${n.id}: "ifFlagged" needs "minVersion": "$kFirstNoticeShowVersion" (or later) or a "review" button, '
+          'or OpenDash before it shows it to every rider');
+    }
+  }
+  return problems;
+}

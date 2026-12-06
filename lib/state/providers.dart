@@ -10,6 +10,7 @@ import '../flows.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/operations.dart';
+import 'notices.dart';
 import '../report/app_log.dart';
 import '../scooter/ids.dart';
 import 'prefs.dart';
@@ -272,6 +273,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       _log(describeStatus(status));
       state = ConnectionState(host: host, outcome: ConnectOutcome.ok, status: status);
       await ref.read(recentsProvider.notifier).remember(host, mac: _mac, build: status.openDashBuild ?? 0);
+      await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
     } on ScooterNotReady {
       _log("status: the scooter's package manager isn't answering yet");
       state = ConnectionState(

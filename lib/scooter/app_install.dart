@@ -135,11 +135,12 @@ AppVerdict decideAppInstall({
       return const Refuse(Refusal.mismatched, kMismatched);
     }
   }
+  // Flagged too (`companion-on-scooter`), but said as what it is.
+  if (pkg == kCompanionPackage) return const Refuse(Refusal.openDash, kOwnCompanion);
   final flag = flaggedFor(flagged, pkg, {...baseCerts, for (final p in pieces) ...?p.signers}.toList());
   if (flag != null) return Refuse(Refusal.flagged, flaggedMessage(flag));
   if (pkg == kOpenDashPackage) return const Refuse(Refusal.openDash, kOwnOpenDash);
   if (pkg == kHelperPackage) return const Refuse(Refusal.openDash, kOwnHelper);
-  if (pkg == kCompanionPackage) return const Refuse(Refusal.openDash, kOwnCompanion);
   if (scooterSoftwareName(pkg) || scooter.system) return const Refuse(Refusal.scooterSoftware, kScooterSoftware);
   final theirs = scooter.signers;
   if (scooter.installed && theirs != null && baseCerts.isNotEmpty && !theirs.any(baseCerts.contains)) {
