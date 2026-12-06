@@ -634,6 +634,35 @@ void main() {
     expect(names, unorderedEquals(['companion.log', 'summary.txt']));
   });
 
+  testWidgets("Share logs from the home page works before any connection, with this app's log", (t) async {
+    final dir = Directory.systemTemp.createTempSync('companion-test');
+    final share = _Share();
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, hostApi: share, dir: dir);
+    final link = find.byKey(const ValueKey('home-share-logs'));
+    await t.scrollUntilVisible(link, 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    expect(find.text('Having trouble? Share logs'), findsOneWidget);
+    await t.tap(link);
+    await _untilShared(t, share);
+    final names = ZipDecoder().decodeBytes(File(share.shared!).readAsBytesSync()).files.map((f) => f.name).toList();
+    expect(names, unorderedEquals(['companion.log', 'summary.txt']));
+  });
+
+  testWidgets('a failed connection offers Share logs on the card that says so', (t) async {
+    final share = _Share();
+    final adb = _Sealed()..outcome = ConnectOutcome.unreachable;
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, hostApi: share);
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    final button = find.byKey(const ValueKey('connect-share-logs'));
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await _untilShared(t, share);
+    expect(share.shared, isNotNull);
+  });
+
   group('Clear scooter logs', () {
     const listing = '-rw-rw---- 1 1 1 22271 2026-11-25 17:33 opendash.jsonl\n'
         '-rw-rw---- 1 1 1 540 2026-11-25 17:33 bus-1.jsonl\n'

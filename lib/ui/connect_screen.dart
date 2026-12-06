@@ -11,6 +11,7 @@ import '../flows.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
 import 'manual_key_screen.dart';
+import 'report_actions.dart' show shareLogs;
 import 'scooter_screen.dart';
 import 'sealed_screen.dart';
 import 'update_notices.dart';
@@ -192,6 +193,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 color: cs.error,
                 title: "Couldn't reach ${conn.host}",
                 body: conn.error ?? 'Check the address, and that the phone and the scooter are on the same network.',
+                actions: [
+                  TextButton(
+                    key: const ValueKey('connect-share-logs'),
+                    onPressed: () => shareLogs(context, ref),
+                    child: const Text('Share logs'),
+                  ),
+                ],
               ),
             ],
             if (notReady) ...[
@@ -238,6 +246,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 body: "Check that the phone is on the scooter's hotspot or the same Wi-Fi. "
                     'If Android says this Wi-Fi has no internet, choose to stay connected, or turn off mobile data for a moment, then look again. '
                     "You can also type the scooter's address below.",
+                actions: [
+                  TextButton(
+                    key: const ValueKey('scan-share-logs'),
+                    onPressed: () => shareLogs(context, ref),
+                    child: const Text('Share logs'),
+                  ),
+                ],
               ),
             ] else if (!_scanning) ...[
               const SizedBox(height: 8),
@@ -286,6 +301,17 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             const BetaUpdatesTile(handsOver: false),
             if (known != null) OpenDashUpdateNotice(installedBuild: known),
             const CompanionUpdateNotice(),
+            // Riders who can't connect are the ones who need to send a log,
+            // and About is not where they look.
+            const SizedBox(height: 16),
+            Center(
+              child: TextButton.icon(
+                key: const ValueKey('home-share-logs'),
+                onPressed: () => shareLogs(context, ref),
+                icon: const Icon(Icons.ios_share_rounded, size: 18),
+                label: const Text('Having trouble? Share logs'),
+              ),
+            ),
           ],
         ),
       ),
