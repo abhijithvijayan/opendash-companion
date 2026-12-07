@@ -37,6 +37,9 @@ enum Refusal {
 
   /// The scooter has the app signed by someone else: Android would refuse it.
   differentCopy,
+
+  /// An app OpenDash trusts by its developer's key, signed by another.
+  notFromDeveloper,
 }
 
 /// Refusals about the file itself, rather than the app in it.
@@ -88,6 +91,13 @@ const kMismatched = "The parts of this bundle don't belong together: they're fro
 const kOwnOpenDash = 'This is OpenDash. Use Install from a file or the update buttons on this screen.';
 const kOwnHelper = 'This is OpenDash Helper. It comes with OpenDash: installing or updating OpenDash brings it along.';
 const kOwnCompanion = "This is OpenDash Companion, the app you're using. It updates itself on your phone.";
+/// OpenDash reads OTA Shield's status and asks it to activate its block,
+/// trusting it by the key the catalogue names; a copy signed by anyone else
+/// would be taken for it by name until OpenDash checks.
+const kOtaShieldPackage = 'com.hxmst.otablocker';
+const kNotOtaShield =
+    "This isn't OTA Shield from its developer. OpenDash trusts OTA Shield to keep firmware updates out, so a copy signed by anyone else isn't installed. Get it from Apps on the scooter.";
+
 const kScooterSoftware = "This is part of the scooter's own software, which can't be replaced from here.";
 
 final _packageName = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$');
@@ -120,6 +130,7 @@ AppVerdict decideAppInstall({
   required ApkInfo? base,
   required List<Map<String, Object?>> flagged,
   ScooterCopy scooter = ScooterCopy.none,
+  String? otaShieldSigner,
 }) {
   if (pieces.isEmpty) return const Refuse(Refusal.notAnApp, kNotAnApp);
   final bases = pieces.where((p) => p.isBase).toList();
@@ -141,6 +152,9 @@ AppVerdict decideAppInstall({
   if (flag != null) return Refuse(Refusal.flagged, flaggedMessage(flag));
   if (pkg == kOpenDashPackage) return const Refuse(Refusal.openDash, kOwnOpenDash);
   if (pkg == kHelperPackage) return const Refuse(Refusal.openDash, kOwnHelper);
+  if (pkg == kOtaShieldPackage && otaShieldSigner != null && otaShieldSigner.length == 64 && !baseCerts.contains(otaShieldSigner)) {
+    return const Refuse(Refusal.notFromDeveloper, kNotOtaShield);
+  }
   if (scooterSoftwareName(pkg) || scooter.system) return const Refuse(Refusal.scooterSoftware, kScooterSoftware);
   final theirs = scooter.signers;
   if (scooter.installed && theirs != null && baseCerts.isNotEmpty && !theirs.any(baseCerts.contains)) {
