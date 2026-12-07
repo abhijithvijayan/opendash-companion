@@ -227,4 +227,10 @@ class Prefs {
   /// The scooter notices aim at: the OpenDash last seen on it.
   String? get noticeScooterJson => _p.getString('notice_scooter');
   Future<void> setNoticeScooterJson(String v) => _p.setString('notice_scooter', v);
+
+  /// The theme store's records (`lib/store/store_book.dart`), each a JSON
+  /// text under its own name.
+  String? themeStore(String name) => _p.getString('theme_store_$name');
+  Future<void> setThemeStore(String name, String? json) =>
+      json == null ? _p.remove('theme_store_$name') : _p.setString('theme_store_$name', json);
 }

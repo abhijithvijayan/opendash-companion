@@ -71,8 +71,10 @@ Uint8List ownPackBytes({
 
 /// A picture under built-in [theme]'s dash and / or lock, for [side], as
 /// OpenDash will check it when it arrives.
-GroundChecked checkOwnPicture(String theme, String side, PackPicture picture, {required bool dash, required bool lock, double extra = 0}) {
-  final palettes = BuiltInGrounds.palettes(theme, side);
+/// [palettes] in place of [theme]'s: a pack's own, for a pack of the rider's.
+GroundChecked checkOwnPicture(String theme, String side, PackPicture picture,
+    {required bool dash, required bool lock, double extra = 0, List<PackPalette>? palettes}) {
+  palettes ??= BuiltInGrounds.palettes(theme, side);
   final refusals = <PackRefusal>[];
   final scrims = <String, double>{};
   if (dash) {

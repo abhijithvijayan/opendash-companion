@@ -21,7 +21,10 @@ final _unsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u2
 String sha256Hex(List<int> bytes) => sha256.convert(bytes).toString();
 
 /// A source's name as OpenDash takes it: no hidden characters, at most 24.
-String cleanSourceName(String name) => String.fromCharCodes(name.replaceAll(_unsafe, '').trim().runes.take(kSourceNameMax));
+String cleanSourceName(String name) => cleanText(name, kSourceNameMax);
+
+/// [text] without hidden characters, trimmed, at most [max] characters.
+String cleanText(String text, int max) => String.fromCharCodes(text.replaceAll(_unsafe, '').trim().runes.take(max));
 
 /// One `.odtheme` to send, and where OpenDash is to keep it: `local` for the
 /// rider's own, else the first 16 hex of the SHA-256 of its source's key.
