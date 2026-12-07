@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../scooter/catalog.dart';
+import '../state/prefs.dart';
+
 const kUserAgent = 'OpenDashCompanion';
 const _notesCap = 8000;
 
@@ -75,35 +78,114 @@ const _headers = {'User-Agent': kUserAgent, 'Accept': 'application/vnd.github+js
 /// them newest first, so a full release newer than every beta is among them.
 const kBetaListSize = 5;
 
-/// The release to offer. Stable: GitHub's newest full release. [beta]: the
+const _github = 'https://api.github.com';
+
+/// The project's mirror of GitHub's release API (`server/mirror` in OpenDash),
+/// for networks where GitHub does not answer. Its asset URLs point at itself.
+const kMirrorBase = String.fromEnvironment('UPDATE_MIRROR', defaultValue: 'https://opendash-releases.abhijithvijayan.workers.dev/gh');
+
+/// Where releases are looked up, in order, unless the signed catalogue names
+/// others (`updateSources`).
+const kBuiltInSources = [_github, kMirrorBase];
+
+/// [lastGood] first when it is still listed, then the rest in list order.
+List<String> sourceOrder(List<String> sources, String? lastGood) => [
+      if (lastGood != null && sources.contains(lastGood)) lastGood,
+      for (final s in sources)
+        if (s != lastGood) s,
+    ];
+
+/// [checkRelease] with the catalogue's sources and the source that last
+/// answered, kept in [prefs]. [log] gets which source answered, by its place
+/// in the list, never its address.
+Future<ReleaseCheck> checkRelease(Prefs prefs, http.Client client,
+    {required String repo, required String jsonAsset, bool beta = false, void Function(String line)? log}) async {
+  final fromCatalogue = CompanionCatalog.current.updateSources;
+  final sources = fromCatalogue ?? kBuiltInSources;
+  int? answered;
+  final check = await fetchLatest(client,
+      repo: repo, jsonAsset: jsonAsset, beta: beta, sources: sources, lastGood: prefs.lastUpdateSource(sources), answered: (i) => answered = i);
+  final i = answered;
+  if (i != null) {
+    await prefs.setLastUpdateSource(sources, sources[i]);
+    log?.call('release check: answered by source $i (${fromCatalogue == null ? 'built-in' : 'catalogue'})');
+  } else {
+    log?.call('release check: no source answered (${fromCatalogue == null ? 'built-in' : 'catalogue'})');
+  }
+  return check;
+}
+
+/// The release to offer. Stable: the newest full release. [beta]: the
 /// highest build among the [kBetaListSize] newest releases, pre-releases
 /// included, so a stable newer than every beta still wins.
-Future<ReleaseCheck> fetchLatest(http.Client client, {required String repo, required String jsonAsset, bool beta = false}) async {
-  final primary = await _checked(() async {
-    final path = beta ? 'releases?per_page=$kBetaListSize' : 'releases/latest';
-    final res = await client
-        .get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: _headers)
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 404) return const ReleaseMissing();
-    if (res.statusCode != 200) return CheckFailed('GitHub answered ${res.statusCode}.');
-    final gh = jsonDecode(res.body);
-    if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh);
-    if (beta && gh is List) {
-      return _highest([
-        for (final r in gh)
-          if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r),
-      ]);
+///
+/// Each of [sources] (GitHub's REST API or one that speaks it) is asked in
+/// [sourceOrder] until one answers; one that does not answer, refuses (403,
+/// 429, 5xx) or has nothing (404) passes the check to the next. [answered]
+/// gets the index of the one that answered.
+Future<ReleaseCheck> fetchLatest(http.Client client,
+    {required String repo,
+    required String jsonAsset,
+    bool beta = false,
+    List<String> sources = kBuiltInSources,
+    String? lastGood,
+    void Function(int index)? answered}) async {
+  var anyAnswered = false, all404 = true;
+  CheckFailed? failure;
+  for (final base in sourceOrder(sources, lastGood)) {
+    final (status, check) = await _fromSource(client, base, repo, jsonAsset, beta);
+    if (status == 200 && check is! CheckFailed) {
+      answered?.call(sources.indexOf(base));
+      if (check is ReleaseFound) return check;
+      return _fallback(client, repo, jsonAsset, beta, check);
     }
-    return const CheckFailed('GitHub sent something unexpected.');
-  });
-  if (primary is ReleaseFound) return primary;
+    if (status != 0) anyAnswered = true;
+    if (status != 0 && status != 404) all404 = false;
+    if (check is CheckFailed) failure ??= check;
+  }
+  final primary = anyAnswered && all404 ? const ReleaseMissing() : failure ?? const CheckFailed('GitHub did not answer in time.');
+  return _fallback(client, repo, jsonAsset, beta, primary);
+}
 
-  // Release assets and the public Atom feed are served outside the REST API.
+// Release assets and the public Atom feed are served outside the REST API.
+Future<ReleaseCheck> _fallback(http.Client client, String repo, String jsonAsset, bool beta, ReleaseCheck primary) async {
   final fallback = beta
       ? await _checked(() => _fromFeed(client, repo, jsonAsset))
       : await _describe(client, repo, jsonAsset);
   if (fallback is ReleaseMissing && primary is CheckFailed) return primary;
   return fallback;
+}
+
+/// What [base] said (0: no answer) and what came of it.
+Future<(int, ReleaseCheck)> _fromSource(http.Client client, String base, String repo, String jsonAsset, bool beta) async {
+  final http.Response res;
+  try {
+    final path = beta ? 'releases?per_page=$kBetaListSize' : 'releases/latest';
+    res = await client.get(Uri.parse('$base/repos/$repo/$path'), headers: _headers).timeout(const Duration(seconds: 20));
+  } on TimeoutException {
+    return (0, const CheckFailed('GitHub did not answer in time.'));
+  } on IOException {
+    return (0, const CheckFailed('No internet connection.'));
+  } on http.ClientException {
+    return (0, const CheckFailed('No internet connection.'));
+  }
+  if (res.statusCode == 404) return (404, const ReleaseMissing());
+  if (res.statusCode != 200) return (res.statusCode, CheckFailed('GitHub answered ${res.statusCode}.'));
+  return (
+    200,
+    await _checked(() async {
+      final gh = jsonDecode(res.body);
+      final api = base == _github;
+      if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh, api: api);
+      if (beta && gh is List) {
+        return _highest([
+          for (final r in gh)
+            if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r, api: api),
+        ]);
+      }
+      return const CheckFailed('GitHub sent something unexpected.');
+    }),
+  );
 }
 
 Future<ReleaseCheck> _highest(List<Future<ReleaseCheck>> candidates) async {
@@ -141,7 +223,8 @@ Future<http.Response> _get(http.Client client, String url) =>
 final _version = RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$');
 final _apkName = RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk$');
 
-Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset, {Map? gh, String? tag}) => _checked(() async {
+Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset, {Map? gh, String? tag, bool api = true}) =>
+    _checked(() async {
   final base = 'https://github.com/$repo/releases';
   final assets = <String, ({String url, int? id})>{};
   if (gh != null) {
@@ -182,9 +265,10 @@ Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset
       apkUrl: apkUrl,
       apkName: apk,
       minBuild: j['min_build'] is int ? j['min_build'] as int : 0,
+      // Only GitHub's own API serves an asset by its ID.
       apiAssetUrl: switch (assets[apk]?.id) {
-        final int id => 'https://api.github.com/repos/$repo/releases/assets/$id',
-        null => null,
+        final int id when api => '$_github/repos/$repo/releases/assets/$id',
+        _ => null,
       },
       notes: body.length > _notesCap ? body.substring(0, _notesCap) : body,
       published: published.length >= 10 ? published.substring(0, 10) : published,

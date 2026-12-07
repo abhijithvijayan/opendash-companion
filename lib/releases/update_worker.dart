@@ -23,12 +23,16 @@ Future<bool> runUpdateCheck({
   try {
     if (!prefs.notifyUpdates) return true;
 
+    // The kept catalogue may name other release sources.
+    try {
+      await CompanionCatalog.load(prefs, publicKey: catalogKey);
+    } catch (_) {}
     final installedOpenDash = CompanionCatalog.openDashBuild(prefs);
 
     final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
     // With nothing installed yet, the same notice brings back a rider who
     // left before installing: once per release, like an update.
-    final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
+    final od = await checkRelease(prefs, client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
     final odNotice = decideNotice(
       latest: od is ReleaseFound ? od.release : null,
       installedBuild: installedOpenDash,
@@ -51,7 +55,7 @@ Future<bool> runUpdateCheck({
       return true;
     }
 
-    final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
+    final co = await checkRelease(prefs, client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
     // A required update is announced even when the rider skipped it.
     final required = co is ReleaseFound && updateRequired(co.release, installedBuild: kCompanionBuild);
     final coNotice = decideNotice(

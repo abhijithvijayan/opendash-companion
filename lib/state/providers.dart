@@ -341,11 +341,11 @@ final betaPickProvider = NotifierProvider<BetaPick, bool?>(BetaPick.new);
 final betaChannelProvider = Provider<bool>(
     (ref) => channelShown(ref.watch(connectionProvider.select((c) => c.status)), ref.watch(betaPickProvider)));
 
-final openDashReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLatest(ref.watch(httpProvider),
-    repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: ref.watch(betaChannelProvider)));
+final openDashReleaseProvider = FutureProvider<ReleaseCheck>((ref) => checkRelease(ref.read(prefsProvider), ref.watch(httpProvider),
+    repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: ref.watch(betaChannelProvider), log: ref.read(appLogProvider).add));
 
-final companionReleaseProvider = FutureProvider<ReleaseCheck>((ref) => fetchLatest(ref.watch(httpProvider),
-    repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: ref.watch(betaChannelProvider)));
+final companionReleaseProvider = FutureProvider<ReleaseCheck>((ref) => checkRelease(ref.read(prefsProvider), ref.watch(httpProvider),
+    repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: ref.watch(betaChannelProvider), log: ref.read(appLogProvider).add));
 
 /// A companion release that says this build is too old to go on with:
 /// the app shows only its update until it is installed. Never while an

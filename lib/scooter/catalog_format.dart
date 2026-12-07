@@ -65,6 +65,7 @@ class CatalogDoc {
     this.flagged = const [],
     this.notices = const [],
     this.links = const {},
+    this.updateSources,
   });
 
   final int schema;
@@ -98,6 +99,10 @@ class CatalogDoc {
   /// Where the project posts its news, by name (`instagram`, `youtube`):
   /// only https addresses ([readLinks]). Empty for a file without them.
   final Map<String, String> links;
+
+  /// Where release checks look, in order, in place of the built-in list
+  /// ([readUpdateSources]); null keeps the built-in one.
+  final List<String>? updateSources;
 }
 
 /// The [flagged] entry that installed app [package] matches, signed by
@@ -223,6 +228,7 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       // Checked one at a time where they are read: a bad one never costs the file.
       notices: notices is List ? List.unmodifiable(notices) : const [],
       links: readLinks(links),
+      updateSources: readUpdateSources(doc['updateSources']),
     );
   } on FormatException {
     return null;
@@ -264,6 +270,19 @@ Map<String, String> readLinks(Object? raw) => {
         for (final name in kFollowLinkNames)
           if (raw[name] case final String url when httpsAddress(url)) name: url,
     };
+
+/// The catalogue's `updateSources`: used only when it is a non-empty list of
+/// https addresses, every one of them; anything else leaves the built-in list.
+List<String>? readUpdateSources(Object? raw) {
+  if (raw is! List || raw.isEmpty) return null;
+  final out = <String>[];
+  for (final s in raw) {
+    final u = s is String ? Uri.tryParse(s) : null;
+    if (u == null || u.scheme != 'https' || u.host.isEmpty || u.userInfo.isNotEmpty) return null;
+    out.add(s as String);
+  }
+  return List.unmodifiable(out);
+}
 
 /// An https address a phone can open from a QR code: a host, no user or
 /// password in it, no spaces, and short enough to scan from the dash.

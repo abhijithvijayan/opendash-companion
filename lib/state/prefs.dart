@@ -99,6 +99,40 @@ class Prefs {
   int get lastNotifiedCompanion => _p.getInt('last_notified_companion') ?? 0;
   Future<void> setLastNotifiedCompanion(int b) => _p.setInt('last_notified_companion', b);
 
+  /// The release source that last answered, while [sources] is the list it
+  /// came from: a changed list starts again from its top.
+  String? lastUpdateSource(List<String> sources) {
+    try {
+      final m = jsonDecode(_p.getString('update_source') ?? '{}');
+      if (m is! Map || jsonEncode(m['sources']) != jsonEncode(sources) || m['last'] is! String) return null;
+      return m['last'] as String;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setLastUpdateSource(List<String> sources, String source) =>
+      _p.setString('update_source', jsonEncode({'sources': sources, 'last': source}));
+
+  /// Send a new OpenDash to the scooter from the background, when OpenDash
+  /// there takes updates by itself.
+  bool get sendInBackground => _p.getBool('send_in_background') ?? true;
+  Future<void> setSendInBackground(bool v) => _p.setBool('send_in_background', v);
+
+  /// The verified OpenDash kept in the app's files for the scooter: its
+  /// release file's fields and the APK's path. Null while none is kept.
+  Map<String, Object?>? get heldOpenDash {
+    try {
+      final m = jsonDecode(_p.getString('held_opendash') ?? 'null');
+      return m is Map ? m.cast<String, Object?>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setHeldOpenDash(Map<String, Object?>? v) =>
+      v == null ? _p.remove('held_opendash') : _p.setString('held_opendash', jsonEncode(v));
+
   /// "Beta updates" as the rider set it here; null while they haven't.
   bool? get betaUpdates => _p.getBool('beta_updates');
   Future<void> setBetaUpdates(bool v) => _p.setBool('beta_updates', v);
