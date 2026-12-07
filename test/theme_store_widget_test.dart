@@ -13,6 +13,12 @@ import 'package:opendash_companion/store/pack_handoff.dart';
 import 'package:opendash_companion/ui/make_theme_screen.dart';
 import 'package:opendash_companion/ui/open_pack_screen.dart';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:opendash_companion/store/sources.dart';
+import 'package:opendash_companion/store/store_book.dart';
+import 'package:cryptography/cryptography.dart';
+
 import 'fake_adb.dart';
 import 'widget_test.dart' show pumpApp;
 
@@ -22,9 +28,9 @@ Map<String, String> withOpenDash({int build = kOpenDashPackBuild}) => {
       'cat $kOpenDashInbox/accepts.json': jsonEncode({'v': 1, 'auto': false, 'installed': build, 'skipped': 0}),
     };
 
-Future<FakeAdb> connected(WidgetTester t, {int build = kOpenDashPackBuild}) async {
+Future<FakeAdb> connected(WidgetTester t, {int build = kOpenDashPackBuild, http.Client? client, Map<String, Object> prefs = const {}}) async {
   final adb = FakeAdb(answers: withOpenDash(build: build));
-  await pumpApp(t, prefs: {'ack_version': 2}, adb: adb);
+  await pumpApp(t, prefs: {'ack_version': 2, ...prefs}, adb: adb, client: client);
   await t.enterText(find.byType(TextField), '10.1.1.5');
   await t.tap(find.text('Connect'));
   await t.pumpAndSettle();
@@ -45,8 +51,8 @@ Future<void> tapOn(WidgetTester t, Finder f) async {
 }
 
 /// Waits for work that goes through real files (the inbox's temporary copies).
-Future<void> settleIo(WidgetTester t, bool Function() done) async {
-  for (var i = 0; i < 100 && !done(); i++) {
+Future<void> settleIo(WidgetTester t, bool Function() done, {int tries = 100}) async {
+  for (var i = 0; i < tries && !done(); i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await t.pump();
   }
@@ -84,7 +90,8 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('send-pack')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('send-pack')));
-    await settleIo(t, () => adb.log.any((l) => l.contains('am broadcast')));
+    await settleIo(t, () => adb.log.any((l) => l.contains(kLookInboxAction)));
+    await settleIo(t, () => false, tries: 5);
     final sha = sha256Hex(minimal);
     expect(adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part'], minimal);
     final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/theme-pack-pending.json.part']!));
@@ -128,9 +135,138 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('send-own')));
     await t.pump();
     await t.tap(find.byKey(const ValueKey('send-own')));
-    await settleIo(t, () => adb.log.any((l) => l.contains('am broadcast')));
+    await settleIo(t, () => adb.pushedBytes.containsKey('$kOpenDashInbox/own-picture-pending.json.part'));
     final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/own-picture-pending.json.part']!)) as Map;
     expect([pending['theme'], pending['side'], pending['lock'], pending['extra']], ['classic', 'dark', null, 0.0]);
     expect(pending['dash'], hasLength(64));
+  });
+
+  group('sources', () {
+    const indexUrl = 'https://themes.example.org/v1/index.json';
+    late String key;
+    late http.Client client;
+    late Uint8List v2;
+
+    setUp(() async {
+      final pair = await Ed25519().newKeyPair();
+      key = base64.encode((await pair.extractPublicKey()).bytes);
+      final j = jsonDecode(utf8.decode(minimal)) as Map;
+      v2 = Uint8List.fromList(utf8.encode(jsonEncode({...j, 'version': 2})));
+      Map<String, Object?> entry(Uint8List f, int v) =>
+          {'id': 'dusk', 'version': v, 'name': 'Dusk', 'blurb': 'Night', 'sha256': sha256Hex(f), 'bytes': f.length, 'url': 'dusk-$v.odtheme'};
+      final body = utf8.encode(jsonEncode({'format': 1, 'name': 'Dusk Themes', 'issued': 3, 'packs': [entry(v2, 2)]}));
+      final sig = base64.encode((await Ed25519().sign(body, keyPair: pair)).bytes);
+      client = MockClient((r) async => switch (r.url.toString()) {
+            indexUrl => http.Response.bytes(body, 200),
+            '$indexUrl.sig' => http.Response(sig, 200),
+            'https://themes.example.org/v1/dusk-2.odtheme' => http.Response.bytes(v2, 200),
+            _ => http.Response('', 404),
+          });
+    });
+
+    Future<void> toSources(WidgetTester t) async {
+      await t.scrollUntilVisible(find.byKey(const ValueKey('theme-sources')), 300, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.byKey(const ValueKey('theme-sources')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('theme-sources')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await settleIo(t, () => find.byType(CircularProgressIndicator).evaluate().isEmpty);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a source is added from its link after the one warning, and its theme sent into its own space', (t) async {
+      final adb = await connected(t, client: client);
+      await toSources(t);
+      expect(find.text('No sources yet.'), findsOneWidget);
+      expect(find.textContaining('gallery'), findsNothing, reason: 'no gallery is built into this build');
+      await tapOn(t, find.byKey(const ValueKey('add-source')));
+      await t.enterText(find.byKey(const ValueKey('source-link')), sourceLinkOf(url: indexUrl, key: key, name: 'Dusk Themes'));
+      await tapOn(t, find.byKey(const ValueKey('source-add')));
+      expect(find.text(kSourceTrustWarning), findsOneWidget);
+      await tapOn(t, find.text('Add'));
+      await settleIo(t, () => find.byKey(const ValueKey('source-$indexUrl')).evaluate().isNotEmpty);
+      await t.pumpAndSettle();
+      expect(find.text('themes.example.org · 1 theme'), findsOneWidget);
+
+      await tapOn(t, find.byKey(const ValueKey('source-$indexUrl')));
+      await t.ensureVisible(find.byKey(const ValueKey('send-dusk')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('send-dusk')));
+      await settleIo(t, () => adb.pushedBytes.containsKey('$kOpenDashInbox/theme-pack-pending.json.part'));
+      final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/theme-pack-pending.json.part']!));
+      expect(pending['packs'], [{'sha256': sha256Hex(v2), 'space': spaceOf(key), 'sourceName': 'Dusk Themes'}]);
+      expect(adb.pushedBytes['$kOpenDashInbox/theme-packs/${sha256Hex(v2)}.odtheme.part'], v2);
+    });
+
+    testWidgets('a bad link is refused in the dialog', (t) async {
+      await connected(t, client: client);
+      await toSources(t);
+      await tapOn(t, find.byKey(const ValueKey('add-source')));
+      await t.enterText(find.byKey(const ValueKey('source-link')), 'http://themes.example.org/index.json');
+      await tapOn(t, find.byKey(const ValueKey('source-add')));
+      expect(find.textContaining('Paste the source link'), findsOneWidget);
+    });
+
+    Map<String, Object> withSource({required int sentVersion}) => {
+          'theme_store_sources': jsonEncode([StoredSource(url: indexUrl, key: key, name: 'Dusk Themes').toJson()]),
+          'theme_store_sent': jsonEncode({
+            '10.1.1.5': [SentPack(space: spaceOf(key), id: 'dusk', version: sentVersion, sha256: 'x', name: 'Dusk').toJson()],
+          }),
+        };
+
+    testWidgets('a higher version of a theme sent from here is shown as an update, sent only when tapped', (t) async {
+      final adb = await connected(t, client: client, prefs: withSource(sentVersion: 1));
+      await toSources(t);
+      expect(find.byKey(const ValueKey('updates-badge')), findsOneWidget);
+      await tapOn(t, find.byKey(const ValueKey('source-$indexUrl')));
+      expect(find.text('Update: v2'), findsOneWidget);
+      expect(adb.log.where((l) => l.contains('theme-pack')), isEmpty);
+      expect(find.text('Send the update'), findsOneWidget);
+    });
+
+    testWidgets('removing a source asks whether to forget its themes on the phone', (t) async {
+      await connected(t, client: client, prefs: withSource(sentVersion: 1));
+      await toSources(t);
+      await tapOn(t, find.byKey(const ValueKey('source-$indexUrl')));
+      await tapOn(t, find.byKey(const ValueKey('remove-source')));
+      await tapOn(t, find.byKey(const ValueKey('forget-themes')));
+      await tapOn(t, find.byKey(const ValueKey('confirm-remove')));
+      expect(find.text('No sources yet.'), findsOneWidget);
+      final container = ProviderScope.containerOf(t.element(find.byType(Scaffold).last));
+      expect(container.read(storeBookProvider).sentTo('10.1.1.5'), isEmpty);
+    });
+
+    testWidgets('a flagged source is warned about with Remove and Keep, and kept gets no updates', (t) async {
+      final base = jsonDecode(File('test/fixtures/catalog/bundled.json').readAsStringSync()) as Map<String, Object?>;
+      CompanionCatalog.useBundledForTest(jsonEncode({
+        ...base,
+        'flaggedThemeSources': [{'url': indexUrl, 'reason': 'Pictures that look like warnings.'}],
+      }));
+      await connected(t, client: client, prefs: withSource(sentVersion: 1));
+      await toSources(t);
+      expect(find.byKey(const ValueKey('flag-ask')), findsOneWidget);
+      expect(find.byKey(const ValueKey('updates-badge')), findsNothing);
+      await tapOn(t, find.text('Keep'));
+      expect(find.byKey(const ValueKey('flag-ask')), findsNothing);
+      expect(find.textContaining('No updates from it until the flag goes'), findsOneWidget);
+      CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync());
+    });
+
+    testWidgets('a recommended source is added without the warning', (t) async {
+      final base = jsonDecode(File('test/fixtures/catalog/bundled.json').readAsStringSync()) as Map<String, Object?>;
+      CompanionCatalog.useBundledForTest(jsonEncode({
+        ...base,
+        'themeSources': [{'name': 'Dusk Themes', 'url': indexUrl, 'key': key, 'blurb': 'Night skies'}],
+      }));
+      await connected(t, client: client);
+      await toSources(t);
+      expect(find.text('Recommended'), findsOneWidget);
+      await tapOn(t, find.text('Add'));
+      expect(find.text(kSourceTrustWarning), findsNothing);
+      await settleIo(t, () => find.byKey(const ValueKey('source-$indexUrl')).evaluate().isNotEmpty);
+      expect(find.byKey(const ValueKey('source-$indexUrl')), findsOneWidget);
+      CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync());
+    });
   });
 }

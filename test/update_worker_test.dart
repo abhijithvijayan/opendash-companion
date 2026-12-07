@@ -9,6 +9,9 @@ import 'package:opendash_companion/releases/update_worker.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/state/prefs.dart';
+import 'package:opendash_companion/store/sources.dart';
+import 'package:opendash_companion/store/store_book.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 MockClient _client({int build = 2041, List<String>? seen}) => MockClient((req) async {
@@ -45,6 +48,28 @@ Future<Prefs> _prefs({bool notify = true}) async {
 }
 
 void main() {
+  test('a new version of a theme this app sent, from a source, is told of too', () async {
+    final prefs = await _prefs();
+    final pair = await Ed25519().newKeyPair();
+    final key = base64.encode((await pair.extractPublicKey()).bytes);
+    const index = 'https://themes.example.org/index.json';
+    final body = jsonEncode({'format': 1, 'name': 'Dusk', 'issued': 2, 'packs': [
+      {'id': 'dusk', 'version': 2, 'name': 'Dusk', 'sha256': 'a' * 64, 'bytes': 9, 'url': 'dusk.odtheme'},
+    ]});
+    final sig = base64.encode((await Ed25519().sign(utf8.encode(body), keyPair: pair)).bytes);
+    final book = StoreBook(prefs);
+    await book.saveSources([StoredSource(url: index, key: key, name: 'Dusk')]);
+    await book.recordSent('h', [SentPack(space: spaceOf(key), id: 'dusk', version: 1, sha256: 'b' * 64, name: 'Dusk')]);
+    final client = MockClient((req) async => switch (req.url.toString()) {
+          index => http.Response(body, 200),
+          '$index.sig' => http.Response(sig, 200),
+          final u => _handle(u, 2041),
+        });
+    final told = <String>[];
+    await runUpdateCheck(prefs: prefs, client: client, notify: (t, b) async => told.add(t));
+    expect(told, contains('A new version of Dusk'));
+  });
+
   test('notifies once for a newer release and records it', () async {
     final prefs = await _prefs();
     final sent = <String>[];

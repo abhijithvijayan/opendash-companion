@@ -41,6 +41,7 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
   final adb = ref.read(adbProvider);
   final scooter = ref.read(scooterKeyProvider);
   final book = ref.read(storeBookProvider);
+  final container = ProviderScope.containerOf(context, listen: false);
   final names = packs.map((p) => p.name).join(', ');
   await runOperation(
     context,
@@ -61,6 +62,7 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
                 for (final p in packs) SentPack(space: p.file.space, id: p.id, version: p.version, sha256: p.file.sha, name: p.name),
               ]);
             }
+            container.invalidate(themeUpdatesProvider);
             await afterwards?.call();
           },
         ),
