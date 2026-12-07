@@ -3,10 +3,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Offering a downloaded OpenDash to the scooter on the local network (NSD). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:label="OpenDash Companion"
-        android:name="${applicationName}"
+        android:name=".CompanionApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
         <activity

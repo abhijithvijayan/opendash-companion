@@ -11,7 +11,9 @@ import 'release.dart';
 
 /// Headless update check: fetch both apps' releases (on the beta channel
 /// when the rider turned it on here), notify about anything new, and
-/// remember what was announced. Plugins and the client are injected.
+/// remember what was announced. Then [deliver] gets the newest OpenDash
+/// found, if any, to take it to the scooter. Plugins and the client are
+/// injected.
 Future<bool> runUpdateCheck({
   required Prefs prefs,
   required http.Client client,
@@ -19,6 +21,7 @@ Future<bool> runUpdateCheck({
   Future<void> Function(String id, String title, String body)? notifyNotice,
   DateTime Function() now = DateTime.now,
   String catalogKey = kCatalogPublicKey,
+  Future<void> Function(Release? latest)? deliver,
 }) async {
   try {
     if (!prefs.notifyUpdates) return true;
@@ -52,6 +55,7 @@ Future<bool> runUpdateCheck({
     if (kCompanionBuild == 0) {
       await _announceNewApps(prefs, client, notify, catalogKey);
       if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+      await deliver?.call(od is ReleaseFound ? od.release : null);
       return true;
     }
 
@@ -71,6 +75,7 @@ Future<bool> runUpdateCheck({
     }
     await _announceNewApps(prefs, client, notify, catalogKey);
     if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+    await deliver?.call(od is ReleaseFound ? od.release : null);
     return true;
   } catch (_) {
     return false;

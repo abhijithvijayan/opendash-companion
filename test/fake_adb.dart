@@ -31,6 +31,15 @@ class FakeAdb implements Adb {
   @override
   Future<ConnectOutcome> connect(String host) async => ConnectOutcome.ok;
 
+  /// What [connectKnown] answers, by host; unreachable for any other.
+  final Map<String, ConnectOutcome> known = {};
+
+  @override
+  Future<ConnectOutcome> connectKnown(String host) async {
+    log.add('connectKnown $host');
+    return known[host] ?? ConnectOutcome.unreachable;
+  }
+
   @override
   String? get connectDetail => null;
 

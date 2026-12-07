@@ -3,6 +3,8 @@ package `in`.abhijithvijayan.opendash.companion
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -66,9 +68,6 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     init {
         KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
-        // Copies handed to the installer or a share target ([shareable]). Both
-        // have their own copy by the time this app starts again.
-        for (dir in listOf("downloads", "reports")) runCatching { File(context.cacheDir, dir).deleteRecursively() }
     }
 
     override suspend fun connect(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {
@@ -97,6 +96,37 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         kadb.set(Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000))
         ConnectReply("ok", "handshake: ${asked.detail}")
     }
+
+    override suspend fun connectKnown(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {
+        disconnectNow()
+        val p = port.toInt()
+        try {
+            Socket().use { it.connect(InetSocketAddress(host, p), 3000) }
+        } catch (e: Exception) {
+            return@withContext ConnectReply("unreachable", "tcp: ${e.javaClass.simpleName}")
+        }
+        // The probe signs adbd's token and sends nothing more; Kadb, on a key
+        // adbd refuses, sends the public key, which shows the rider a prompt.
+        // So Kadb only ever meets an adbd that has just taken the signature.
+        val asked = AdbHandshake.probe(host, p, KadbCert.ensureReady().privateKeyPem, 3000, 6000)
+        when (asked.verdict) {
+            AdbHandshake.Verdict.ACCEPTED -> {}
+            AdbHandshake.Verdict.SILENT -> return@withContext ConnectReply("busy", "handshake: ${asked.detail}")
+            else -> return@withContext ConnectReply("unauthorized", "handshake: ${asked.detail}")
+        }
+        kadb.set(Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000))
+        ConnectReply("ok", "handshake: ${asked.detail}")
+    }
+
+    override fun networkState(): NetworkState {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        val wifi = cm?.allNetworks?.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true } == true
+        val unmetered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        return NetworkState(wifi, unmetered)
+    }
+
+    override fun appInForeground(): Boolean = MainActivity.visible
 
     /// Null when a short-lived client ran a shell line; else what stopped it.
     private fun shellProbe(host: String, port: Int): String? {

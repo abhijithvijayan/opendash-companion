@@ -331,6 +331,58 @@ class ApkInfo {
   }
 }
 
+class NetworkState {
+  NetworkState({
+    required this.wifi,
+    required this.unmetered,
+  });
+
+  /// On Wi-Fi: a home network, or the scooter's own hotspot.
+  bool wifi;
+
+  /// Android doesn't count what this network carries against a data plan.
+  bool unmetered;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      wifi,
+      unmetered,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static NetworkState decode(Object result) {
+    result as List<Object?>;
+    return NetworkState(
+      wifi: result[0]! as bool,
+      unmetered: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! NetworkState || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(wifi, other.wifi) && _deepEquals(unmetered, other.unmetered);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'NetworkState(wifi: $wifi, unmetered: $unmetered)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -351,6 +403,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ApkInfo) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
+    }    else if (value is NetworkState) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -367,6 +422,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return ShellReply.decode(readValue(buffer)!);
       case 132:
         return ApkInfo.decode(readValue(buffer)!);
+      case 133:
+        return NetworkState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -406,6 +463,64 @@ class AdbHostApi {
     )
     ;
     return pigeonVar_replyValue! as ConnectReply;
+  }
+
+  /// [connect] for when nobody is watching: 'ok' only when adbd already
+  /// knows this phone's key. Nothing is sent that would make the scooter ask
+  /// the rider to allow it; 'unauthorized' then.
+  Future<ConnectReply> connectKnown(String host, int port) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.connectKnown$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[host, port]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as ConnectReply;
+  }
+
+  Future<NetworkState> networkState() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.networkState$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as NetworkState;
+  }
+
+  /// The app's own screen is showing.
+  Future<bool> appInForeground() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.appInForeground$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
   }
 
   /// Asks the scooter's gRPC service to accept this phone's adb key.

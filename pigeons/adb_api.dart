@@ -46,10 +46,31 @@ class ApkInfo {
   String? signerName;
 }
 
+class NetworkState {
+  NetworkState(this.wifi, this.unmetered);
+
+  /// On Wi-Fi: a home network, or the scooter's own hotspot.
+  bool wifi;
+
+  /// Android doesn't count what this network carries against a data plan.
+  bool unmetered;
+}
+
 @HostApi()
 abstract class AdbHostApi {
   @async
   ConnectReply connect(String host, int port);
+
+  /// [connect] for when nobody is watching: 'ok' only when adbd already
+  /// knows this phone's key. Nothing is sent that would make the scooter ask
+  /// the rider to allow it; 'unauthorized' then.
+  @async
+  ConnectReply connectKnown(String host, int port);
+
+  NetworkState networkState();
+
+  /// The app's own screen is showing.
+  bool appInForeground();
 
   /// Asks the scooter's gRPC service to accept this phone's adb key.
   @async

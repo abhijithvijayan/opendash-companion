@@ -384,6 +384,49 @@ data class ApkInfo (
     return "ApkInfo(packageName=$packageName, versionName=$versionName, versionCode=$versionCode, certSha256=$certSha256, label=$label, signerName=$signerName)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class NetworkState (
+  /** On Wi-Fi: a home network, or the scooter's own hotspot. */
+  val wifi: Boolean,
+  /** Android doesn't count what this network carries against a data plan. */
+  val unmetered: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): NetworkState {
+      val wifi = pigeonVar_list[0] as Boolean
+      val unmetered = pigeonVar_list[1] as Boolean
+      return NetworkState(wifi, unmetered)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      wifi,
+      unmetered,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as NetworkState
+    return AdbApiPigeonUtils.deepEquals(this.wifi, other.wifi) && AdbApiPigeonUtils.deepEquals(this.unmetered, other.unmetered)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + AdbApiPigeonUtils.deepHash(this.wifi)
+    result = 31 * result + AdbApiPigeonUtils.deepHash(this.unmetered)
+    return result
+  }
+  override fun toString(): String {
+    return "NetworkState(wifi=$wifi, unmetered=$unmetered)"
+  }
+}
 private open class AdbApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -407,6 +450,11 @@ private open class AdbApiPigeonCodec : StandardMessageCodec() {
           ApkInfo.fromList(it)
         }
       }
+      133.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          NetworkState.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -428,6 +476,10 @@ private open class AdbApiPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.toList())
       }
+      is NetworkState -> {
+        stream.write(133)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -437,6 +489,15 @@ private open class AdbApiPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface AdbHostApi {
   suspend fun connect(host: String, port: Long): ConnectReply
+  /**
+   * [connect] for when nobody is watching: 'ok' only when adbd already
+   * knows this phone's key. Nothing is sent that would make the scooter ask
+   * the rider to allow it; 'unauthorized' then.
+   */
+  suspend fun connectKnown(host: String, port: Long): ConnectReply
+  fun networkState(): NetworkState
+  /** The app's own screen is showing. */
+  fun appInForeground(): Boolean
   /** Asks the scooter's gRPC service to accept this phone's adb key. */
   suspend fun provision(host: String): ProvisionReply
   /** Sets `persist.ola.security.scootermode` over the scooter's gRPC service. */
@@ -504,6 +565,56 @@ interface AdbHostApi {
               }
               reply.reply(wrapped)
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.connectKnown$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val hostArg = args[0] as String
+            val portArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.connectKnown(hostArg, portArg))
+              } catch (exception: Throwable) {
+                AdbApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.networkState$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.networkState())
+            } catch (exception: Throwable) {
+              AdbApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.appInForeground$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.appInForeground())
+            } catch (exception: Throwable) {
+              AdbApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

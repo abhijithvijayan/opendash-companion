@@ -11,6 +11,10 @@ import 'package:workmanager/workmanager.dart';
 
 import 'adb/adb_api.g.dart';
 import 'licenses.dart';
+import 'adb/adb.dart';
+import 'discovery/mdns.dart';
+import 'releases/background.dart';
+import 'releases/lan_offer.dart';
 import 'releases/notifications.dart';
 import 'releases/release.dart';
 import 'releases/update_schedule.dart';
@@ -35,8 +39,35 @@ void callbackDispatcher() {
     await initNotifications();
     if (!prefs.notifyUpdates || !await notificationsAllowed()) return true;
     final client = http.Client();
+    // WorkManager stops a run at ten minutes; the delivery ends before that.
+    final deadline = DateTime.now().add(const Duration(minutes: 9));
     try {
-      return await runUpdateCheck(prefs: prefs, client: client, notify: showUpdateNotification, notifyNotice: showNoticeNotification);
+      final api = AdbHostApi();
+      final files = await api.filesDir();
+      final log = AppLog(File('$files/logs/companion.log'));
+      return await runUpdateCheck(
+        prefs: prefs,
+        client: client,
+        notify: showUpdateNotification,
+        notifyNotice: showNoticeNotification,
+        deliver: (latest) => deliverInBackground(
+          prefs: prefs,
+          client: client,
+          latest: latest,
+          notify: showUpdateNotification,
+          deadline: deadline,
+          platform: (
+            adb: PigeonAdb(api: api),
+            network: api.networkState,
+            appInForeground: api.appInForeground,
+            inspect: api.inspectApk,
+            dir: Directory('$files/opendash-held'),
+            discover: mdnsScan,
+            offer: LanOffer.start,
+            log: log.add,
+          ),
+        ),
+      );
     } finally {
       client.close();
     }
@@ -104,6 +135,7 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
   Release? _gate;
 
   StreamSubscription<String>? _taps;
+  final _lan = ForegroundOffer(network: () => AdbHostApi().networkState());
 
   @override
   void initState() {
@@ -114,19 +146,25 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
     unawaited(notificationsReady.future.then((_) => noticeThatLaunched()).then((id) {
       if (id != null && mounted) ref.read(phoneNoticesProvider.notifier).tapped(id);
     }));
+    unawaited(_lan.resume(ref.read(prefsProvider)));
   }
 
   @override
   void dispose() {
     _taps?.cancel();
+    unawaited(_lan.pause());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _pausedAt ??= DateTime.now();
+    if (state == AppLifecycleState.paused) {
+      _pausedAt ??= DateTime.now();
+      unawaited(_lan.pause());
+    }
     if (state != AppLifecycleState.resumed) return;
+    unawaited(_lan.resume(ref.read(prefsProvider)));
     // Notifications turned on in Android's settings: the background check
     // starts now, not at the next launch. Scheduling again keeps the one
     // there.

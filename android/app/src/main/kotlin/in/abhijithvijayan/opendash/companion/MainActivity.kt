@@ -6,15 +6,11 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+/// The adb bridge is set up by [CompanionApplication], on every engine.
 class MainActivity : FlutterActivity() {
-    private var bridge: AdbBridge? = null
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        val b = AdbBridge(this, AdbEvents(messenger))
-        bridge = b
-        AdbHostApi.setUp(messenger, b)
         // Once Android stops showing the notification prompt (two refusals),
         // this app's notification settings are the only way to turn them on.
         MethodChannel(messenger, "opendash/settings").setMethodCallHandler { call, result ->
@@ -30,8 +26,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    override fun onDestroy() {
-        bridge?.disconnect()
-        super.onDestroy()
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    companion object {
+        /// Read by the background run, which leaves the scooter and the local
+        /// network to the app while its screen is up.
+        @Volatile var visible = false
     }
 }
