@@ -15,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _repo = 'abhijithvijayan/opendash';
 const _gh = 'https://api.github.com';
 const _mirror = 'https://mirror.example/gh';
-const _sources = [_gh, _mirror];
+const _sources = [UpdateSource(_gh), UpdateSource(_mirror)];
 
 Map<String, Object?> _release(String host) => {
       'assets': [
@@ -41,12 +41,12 @@ MockClient _client(Map<String, int> status, {List<String>? seen}) => MockClient(
       return http.Response('', 404);
     });
 
-Future<ReleaseCheck> _check(MockClient c, {String? lastGood, List<String> sources = _sources, void Function(int)? answered}) =>
+Future<ReleaseCheck> _check(MockClient c, {UpdateSource? lastGood, List<UpdateSource> sources = _sources, void Function(int)? answered}) =>
     fetchLatest(c, repo: _repo, jsonAsset: 'opendash-release.json', sources: sources, lastGood: lastGood, answered: answered);
 
 void main() {
   test('the built-in list is GitHub, then the mirror', () {
-    expect(kBuiltInSources, [_gh, kMirrorBase]);
+    expect(kBuiltInSources, [const UpdateSource(_gh), const UpdateSource(kMirrorBase)]);
     expect(kMirrorBase, 'https://opendash-releases.abhijithvijayan.workers.dev/gh');
   });
 
@@ -80,7 +80,7 @@ void main() {
 
   test('the last good source is asked first', () async {
     final seen = <String>[];
-    await _check(_client({_gh: 200, _mirror: 200}, seen: seen), lastGood: _mirror);
+    await _check(_client({_gh: 200, _mirror: 200}, seen: seen), lastGood: const UpdateSource(_mirror));
     expect(seen.first, startsWith(_mirror));
     expect(seen.where((u) => u.startsWith(_gh)), isEmpty);
   });
@@ -127,7 +127,8 @@ void main() {
 
   group('the catalogue', () {
     test('updateSources replaces the list when every entry is https', () {
-      expect(readUpdateSources(['https://a.example/gh', 'https://api.github.com']), ['https://a.example/gh', 'https://api.github.com']);
+      expect(readUpdateSources(['https://a.example/gh', 'https://api.github.com']),
+          [const UpdateSource('https://a.example/gh'), const UpdateSource('https://api.github.com')]);
       expect(readUpdateSources(null), isNull);
       expect(readUpdateSources([]), isNull);
       expect(readUpdateSources(['https://a.example', 'http://b.example']), isNull);
@@ -135,11 +136,101 @@ void main() {
       expect(readUpdateSources('https://a.example'), isNull);
     });
 
+    test('a source may be pinned to its certificate, an IP literal included', () {
+      final pin = 'AB' * 32;
+      expect(readUpdateSources([
+        {'url': 'https://203.0.113.5/gh', 'certSha256': pin},
+        {'url': 'https://[2001:db8::1]/gh', 'certSha256': pin},
+        'https://api.github.com',
+      ]), [
+        UpdateSource('https://203.0.113.5/gh', certSha256: 'ab' * 32),
+        UpdateSource('https://[2001:db8::1]/gh', certSha256: 'ab' * 32),
+        const UpdateSource('https://api.github.com'),
+      ]);
+    });
+
+    test('one malformed entry and the whole list is ignored', () {
+      final pin = 'ab' * 32;
+      for (final bad in [
+        {'url': 'http://203.0.113.5/gh', 'certSha256': pin},
+        {'url': 'https://203.0.113.5/gh', 'certSha256': 'ab' * 31},
+        {'url': 'https://203.0.113.5/gh', 'certSha256': 'zz' * 32},
+        {'certSha256': pin},
+        {'url': 'https://a.example', 'certSha256': pin, 'extra': 1},
+        {'url': 'https://user:pw@a.example'},
+      ]) {
+        expect(readUpdateSources(['https://api.github.com', bad]), isNull, reason: '$bad');
+      }
+    });
+
     test('parseCatalog reads it, and a file without it keeps the built-in list', () {
       const base = '{"schema":1,"issued":5,"apps":[]';
-      expect(parseCatalog('$base,"updateSources":["https://m.example/gh"]}')!.updateSources, ['https://m.example/gh']);
+      expect(parseCatalog('$base,"updateSources":["https://m.example/gh"]}')!.updateSources, [const UpdateSource('https://m.example/gh')]);
       expect(parseCatalog('$base,"updateSources":["ftp://x"]}')!.updateSources, isNull);
       expect(parseCatalog('$base}')!.updateSources, isNull);
+    });
+  });
+
+  group('a pinned source', () {
+    final pin = 'ef84b5b21486b9399a34208fff8e8c290bf85b5deb1f11afab3e24865c613f0e';
+    late HttpServer server;
+    late String url;
+
+    setUp(() async {
+      final ctx = SecurityContext()
+        ..useCertificateChain('test/fixtures/tls/cert.pem')
+        ..usePrivateKey('test/fixtures/tls/key.pem');
+      server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
+      url = 'https://127.0.0.1:${server.port}';
+      server.listen((req) {
+        final path = req.uri.path;
+        if (path == '/gh/repos/$_repo/releases/latest') {
+          req.response.write(jsonEncode(_release('$url/gh')));
+        } else if (path == '/gh/asset/opendash-release.json') {
+          req.response.write(jsonEncode({'version': '0.2.1', 'build': 2041, 'apk': 'o.apk', 'sha256': 'ab' * 32}));
+        } else {
+          req.response.statusCode = 404;
+        }
+        req.response.close();
+      });
+    });
+
+    tearDown(() => server.close(force: true));
+
+    test('answers through its certificate alone, and its release carries the pin', () async {
+      final r = await fetchLatest(_LocalOnly(),
+          repo: _repo, jsonAsset: 'opendash-release.json', sources: [UpdateSource('$url/gh', certSha256: pin)]);
+      final rel = (r as ReleaseFound).release;
+      expect(rel.apkUrl, '$url/gh/asset/o.apk');
+      expect(rel.certSha256, pin);
+    });
+
+    test('a certificate with another hash is refused, and the next source is asked', () async {
+      final c = pinnedClient('00' * 32);
+      addTearDown(c.close);
+      await expectLater(c.get(Uri.parse('$url/gh/repos/$_repo/releases/latest')), throwsA(isA<HandshakeException>()));
+      int? answeredBy;
+      final r = await fetchLatest(_client({_mirror: 200}),
+          repo: _repo,
+          jsonAsset: 'opendash-release.json',
+          sources: [UpdateSource('$url/gh', certSha256: '00' * 32), const UpdateSource(_mirror)],
+          answered: (i) => answeredBy = i);
+      expect((r as ReleaseFound).release.certSha256, isNull);
+      expect(answeredBy, 1);
+    });
+
+    test('without a pin, the self-signed server is not trusted', () async {
+      final r = await fetchLatest(_LocalOnly(),
+          repo: _repo, jsonAsset: 'opendash-release.json', sources: [UpdateSource('$url/gh')]);
+      expect(r, isNot(isA<ReleaseFound>()));
+    });
+
+    test('a pinned release downloads through the pin', () async {
+      final dir = await Directory.systemTemp.createTemp('pinned');
+      addTearDown(() => dir.delete(recursive: true));
+      final r = Release(version: '1', build: 1, sha256: '', apkUrl: '$url/gh/asset/opendash-release.json', apkName: 'x.apk', certSha256: pin);
+      final path = await download(_LocalOnly(), r, dir, (_, _) {});
+      expect(File(path).readAsStringSync(), contains('2041'));
     });
   });
 
@@ -155,7 +246,7 @@ void main() {
       final p = await prefs();
       final lines = <String>[];
       await checkRelease(p, _client({_gh: 503, kMirrorBase: 200}), repo: _repo, jsonAsset: 'opendash-release.json', log: lines.add);
-      expect(p.lastUpdateSource(kBuiltInSources), kMirrorBase);
+      expect(p.lastUpdateSource([_gh, kMirrorBase]), kMirrorBase);
       expect(lines.single, 'release check: answered by source 1 (built-in)');
       expect(lines.single, isNot(contains('http')), reason: 'never the URL');
       final seen = <String>[];
@@ -176,9 +267,21 @@ void main() {
 
     test('a changed list forgets the last source', () async {
       final p = await prefs();
-      await p.setLastUpdateSource(kBuiltInSources, kMirrorBase);
+      await p.setLastUpdateSource([_gh, kMirrorBase], kMirrorBase);
       expect(p.lastUpdateSource([_gh, 'https://other.example']), isNull);
       expect(p.lastUpdateSource([kMirrorBase, _gh]), isNull, reason: 'reordered is changed');
     });
   });
+}
+
+/// The real network, for this machine's own server only: nothing reaches
+/// the internet from a test.
+class _LocalOnly extends http.BaseClient {
+  final _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (request.url.host != '127.0.0.1') throw const SocketException('not in tests');
+    return _inner.send(request);
+  }
 }

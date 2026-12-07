@@ -2,10 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:xml/xml.dart';
 
 import '../scooter/catalog.dart';
+import '../scooter/catalog_format.dart' show UpdateSource;
+
+export '../scooter/catalog_format.dart' show UpdateSource;
 import '../state/prefs.dart';
 
 const kUserAgent = 'OpenDashCompanion';
@@ -24,6 +29,7 @@ class Release {
     this.published = '',
     this.url = '',
     this.prerelease = false,
+    this.certSha256,
   });
 
   final String version;
@@ -44,6 +50,10 @@ class Release {
 
   /// Marked a pre-release on GitHub: offered on the beta channel only.
   final bool prerelease;
+
+  /// The certificate the source that named this release is pinned to
+  /// ([UpdateSource.certSha256]): its files are fetched trusting only that.
+  final String? certSha256;
 }
 
 /// Prefer the release being installed. Without a known release, the list also
@@ -86,31 +96,50 @@ const kMirrorBase = String.fromEnvironment('UPDATE_MIRROR', defaultValue: 'https
 
 /// Where releases are looked up, in order, unless the signed catalogue names
 /// others (`updateSources`).
-const kBuiltInSources = [_github, kMirrorBase];
+const kBuiltInSources = [UpdateSource(_github), UpdateSource(kMirrorBase)];
 
 /// [lastGood] first when it is still listed, then the rest in list order.
-List<String> sourceOrder(List<String> sources, String? lastGood) => [
+List<T> sourceOrder<T>(List<T> sources, T? lastGood) => [
       if (lastGood != null && sources.contains(lastGood)) lastGood,
       for (final s in sources)
         if (s != lastGood) s,
     ];
 
-/// [checkRelease] with the catalogue's sources and the source that last
+/// A client that trusts only the server certificate whose DER SHA-256 is
+/// [certSha256]. Without trusted roots every certificate fails Android's
+/// own check, so the callback decides for all of them, a CA-signed one
+/// included, and the host name is not looked at.
+http.Client pinnedClient(String certSha256) {
+  final pin = certSha256.toLowerCase();
+  final io = HttpClient(context: SecurityContext(withTrustedRoots: false))
+    ..badCertificateCallback = (cert, host, port) => sha256.convert(cert.der).toString() == pin;
+  return IOClient(io);
+}
+
+/// [fetchLatest] with the catalogue's sources and the source that last
 /// answered, kept in [prefs]. [log] gets which source answered, by its place
 /// in the list, never its address.
 Future<ReleaseCheck> checkRelease(Prefs prefs, http.Client client,
     {required String repo, required String jsonAsset, bool beta = false, void Function(String line)? log}) async {
   final fromCatalogue = CompanionCatalog.current.updateSources;
   final sources = fromCatalogue ?? kBuiltInSources;
+  final key = [for (final s in sources) s.toJson()];
+  final last = prefs.lastUpdateSource(key);
   int? answered;
   final check = await fetchLatest(client,
-      repo: repo, jsonAsset: jsonAsset, beta: beta, sources: sources, lastGood: prefs.lastUpdateSource(sources), answered: (i) => answered = i);
+      repo: repo,
+      jsonAsset: jsonAsset,
+      beta: beta,
+      sources: sources,
+      lastGood: sources.where((s) => s.url == last).firstOrNull,
+      answered: (i) => answered = i);
+  final list = fromCatalogue == null ? 'built-in' : 'catalogue';
   final i = answered;
   if (i != null) {
-    await prefs.setLastUpdateSource(sources, sources[i]);
-    log?.call('release check: answered by source $i (${fromCatalogue == null ? 'built-in' : 'catalogue'})');
+    await prefs.setLastUpdateSource(key, sources[i].url);
+    log?.call('release check: answered by source $i ($list)');
   } else {
-    log?.call('release check: no source answered (${fromCatalogue == null ? 'built-in' : 'catalogue'})');
+    log?.call('release check: no source answered ($list)');
   }
   return check;
 }
@@ -127,15 +156,24 @@ Future<ReleaseCheck> fetchLatest(http.Client client,
     {required String repo,
     required String jsonAsset,
     bool beta = false,
-    List<String> sources = kBuiltInSources,
-    String? lastGood,
-    void Function(int index)? answered}) async {
+    List<UpdateSource> sources = kBuiltInSources,
+    UpdateSource? lastGood,
+    void Function(int index)? answered,
+    http.Client Function(String certSha256) pinned = pinnedClient}) async {
   var anyAnswered = false, all404 = true;
   CheckFailed? failure;
-  for (final base in sourceOrder(sources, lastGood)) {
-    final (status, check) = await _fromSource(client, base, repo, jsonAsset, beta);
+  for (final source in sourceOrder(sources, lastGood)) {
+    final pin = source.certSha256;
+    final c = pin == null ? client : pinned(pin);
+    final (int, ReleaseCheck) answer;
+    try {
+      answer = await _fromSource(c, source, repo, jsonAsset, beta);
+    } finally {
+      if (pin != null) c.close();
+    }
+    final (status, check) = answer;
     if (status == 200 && check is! CheckFailed) {
-      answered?.call(sources.indexOf(base));
+      answered?.call(sources.indexOf(source));
       if (check is ReleaseFound) return check;
       return _fallback(client, repo, jsonAsset, beta, check);
     }
@@ -157,7 +195,8 @@ Future<ReleaseCheck> _fallback(http.Client client, String repo, String jsonAsset
 }
 
 /// What [base] said (0: no answer) and what came of it.
-Future<(int, ReleaseCheck)> _fromSource(http.Client client, String base, String repo, String jsonAsset, bool beta) async {
+Future<(int, ReleaseCheck)> _fromSource(http.Client client, UpdateSource source, String repo, String jsonAsset, bool beta) async {
+  final base = source.url;
   final http.Response res;
   try {
     final path = beta ? 'releases?per_page=$kBetaListSize' : 'releases/latest';
@@ -176,11 +215,12 @@ Future<(int, ReleaseCheck)> _fromSource(http.Client client, String base, String 
     await _checked(() async {
       final gh = jsonDecode(res.body);
       final api = base == _github;
-      if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh, api: api);
+      final pin = source.certSha256;
+      if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh, api: api, pin: pin);
       if (beta && gh is List) {
         return _highest([
           for (final r in gh)
-            if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r, api: api),
+            if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r, api: api, pin: pin),
         ]);
       }
       return const CheckFailed('GitHub sent something unexpected.');
@@ -223,7 +263,7 @@ Future<http.Response> _get(http.Client client, String url) =>
 final _version = RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$');
 final _apkName = RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk$');
 
-Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset, {Map? gh, String? tag, bool api = true}) =>
+Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset, {Map? gh, String? tag, bool api = true, String? pin}) =>
     _checked(() async {
   final base = 'https://github.com/$repo/releases';
   final assets = <String, ({String url, int? id})>{};
@@ -278,6 +318,7 @@ Future<ReleaseCheck> _describe(http.Client client, String repo, String jsonAsset
         _ => '',
       },
       prerelease: gh == null ? tag != null && version.contains('-') : gh['prerelease'] == true,
+      certSha256: pin,
     ));
   }
   return const ReleaseMissing();
@@ -317,6 +358,18 @@ class DownloadCancelled implements Exception {
 /// file again truncates a partial transfer before the usual checksum check.
 Future<String> download(http.Client client, Release r, Directory dir, void Function(int sent, int total) onProgress,
     {Duration idleTimeout = const Duration(seconds: 30), bool Function()? isCancelled}) async {
+  final pin = r.certSha256;
+  if (pin == null) return _download(client, r, dir, onProgress, idleTimeout, isCancelled);
+  final pinned = pinnedClient(pin);
+  try {
+    return await _download(pinned, r, dir, onProgress, idleTimeout, isCancelled);
+  } finally {
+    pinned.close();
+  }
+}
+
+Future<String> _download(http.Client client, Release r, Directory dir, void Function(int sent, int total) onProgress,
+    Duration idleTimeout, bool Function()? isCancelled) async {
   await dir.create(recursive: true);
   final file = File('${dir.path}/${r.apkName.replaceAll('/', '_')}');
   Future<String> fetch(String url) {

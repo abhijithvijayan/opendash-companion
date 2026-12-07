@@ -101,7 +101,7 @@ class Prefs {
 
   /// The release source that last answered, while [sources] is the list it
   /// came from: a changed list starts again from its top.
-  String? lastUpdateSource(List<String> sources) {
+  String? lastUpdateSource(List<Object?> sources) {
     try {
       final m = jsonDecode(_p.getString('update_source') ?? '{}');
       if (m is! Map || jsonEncode(m['sources']) != jsonEncode(sources) || m['last'] is! String) return null;
@@ -111,7 +111,7 @@ class Prefs {
     }
   }
 
-  Future<void> setLastUpdateSource(List<String> sources, String source) =>
+  Future<void> setLastUpdateSource(List<Object?> sources, String source) =>
       _p.setString('update_source', jsonEncode({'sources': sources, 'last': source}));
 
   /// Send a new OpenDash to the scooter from the background, when OpenDash

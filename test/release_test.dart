@@ -14,7 +14,7 @@ final _checksum = 'a1' * 32;
 const _latest = 'https://api.github.com/repos/abhijithvijayan/opendash/releases/latest';
 
 /// GitHub alone, for what happens once every source has failed.
-const _githubOnly = ['https://api.github.com'];
+const _githubOnly = [UpdateSource('https://api.github.com')];
 
 Map<String, Object?> _github({bool withJson = true, bool withApk = true}) => {
       'tag_name': 'v0.2.1',

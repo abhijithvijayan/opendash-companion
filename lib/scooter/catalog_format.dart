@@ -102,7 +102,7 @@ class CatalogDoc {
 
   /// Where release checks look, in order, in place of the built-in list
   /// ([readUpdateSources]); null keeps the built-in one.
-  final List<String>? updateSources;
+  final List<UpdateSource>? updateSources;
 }
 
 /// The [flagged] entry that installed app [package] matches, signed by
@@ -271,15 +271,42 @@ Map<String, String> readLinks(Object? raw) => {
           if (raw[name] case final String url when httpsAddress(url)) name: url,
     };
 
-/// The catalogue's `updateSources`: used only when it is a non-empty list of
-/// https addresses, every one of them; anything else leaves the built-in list.
-List<String>? readUpdateSources(Object? raw) {
+/// A GitHub-API-compatible base URL, https only. With [certSha256] the
+/// server is trusted by that certificate alone (the SHA-256 of its DER,
+/// lowercase hex): self-signed is fine and the address may be an IP literal.
+/// Only the signed catalogue names such a source.
+class UpdateSource {
+  const UpdateSource(this.url, {this.certSha256});
+  final String url;
+  final String? certSha256;
+
+  Object toJson() => certSha256 == null ? url : {'url': url, 'certSha256': certSha256};
+
+  @override
+  bool operator ==(Object other) => other is UpdateSource && other.url == url && other.certSha256 == certSha256;
+
+  @override
+  int get hashCode => Object.hash(url, certSha256);
+}
+
+/// The catalogue's `updateSources`: each an https address, or `{url,
+/// certSha256}` for a server trusted by its certificate alone. Used only
+/// when it is a non-empty list every entry of which reads; anything else
+/// leaves the built-in list.
+List<UpdateSource>? readUpdateSources(Object? raw) {
   if (raw is! List || raw.isEmpty) return null;
-  final out = <String>[];
-  for (final s in raw) {
-    final u = s is String ? Uri.tryParse(s) : null;
+  final out = <UpdateSource>[];
+  for (final e in raw) {
+    final (url, pin) = switch (e) {
+      final String u => (u, null),
+      {'url': final String u, 'certSha256': final String c} when e.length == 2 => (u, c),
+      {'url': final String u} when e.length == 1 => (u, null),
+      _ => (null, null),
+    };
+    final u = url == null ? null : Uri.tryParse(url);
     if (u == null || u.scheme != 'https' || u.host.isEmpty || u.userInfo.isNotEmpty) return null;
-    out.add(s as String);
+    if (pin != null && !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(pin)) return null;
+    out.add(UpdateSource(url!, certSha256: pin?.toLowerCase()));
   }
   return List.unmodifiable(out);
 }
