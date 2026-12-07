@@ -96,7 +96,7 @@ const kOwnCompanion = "This is OpenDash Companion, the app you're using. It upda
 /// would be taken for it by name until OpenDash checks.
 const kOtaShieldPackage = 'com.hxmst.otablocker';
 const kNotOtaShield =
-    "This isn't OTA Shield from its developer. OpenDash trusts OTA Shield to keep firmware updates out, so a copy signed by anyone else isn't installed. Get it from Apps on the scooter.";
+    "This isn't OTA Shield from its developer. OpenDash trusts OTA Shield to keep firmware updates out, so a copy signed by anyone else isn't installed. Its own releases are on Codeberg (codeberg.org/pitzel/ota-shield).";
 
 const kScooterSoftware = "This is part of the scooter's own software, which can't be replaced from here.";
 
