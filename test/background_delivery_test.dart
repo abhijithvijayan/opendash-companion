@@ -127,7 +127,7 @@ void main() {
 
     FakeAdb scooter({String? accepts, String? staged}) => FakeAdb(answers: {
           'cat $kOpenDashInbox/accepts.json': accepts ?? _acceptsJson(),
-          if (staged != null) 'cat $kOpenDashInbox/incoming/opendash-release.json': staged,
+          'cat $kOpenDashInbox/incoming/opendash-release.json': ?staged,
         });
 
     test('stages the build exactly as the foreground does, then says so', () async {

@@ -8,7 +8,7 @@ import 'package:http/io_client.dart';
 import 'package:xml/xml.dart';
 
 import '../scooter/catalog.dart';
-import '../scooter/catalog_format.dart' show UpdateSource;
+import '../scooter/catalog_format.dart' show UpdateSource, readUpdateSources;
 
 export '../scooter/catalog_format.dart' show UpdateSource;
 import '../state/prefs.dart';
@@ -96,7 +96,23 @@ const kMirrorBase = String.fromEnvironment('UPDATE_MIRROR', defaultValue: 'https
 
 /// Where releases are looked up, in order, unless the signed catalogue names
 /// others (`updateSources`).
-const kBuiltInSources = [UpdateSource(_github), UpdateSource(kMirrorBase)];
+final kBuiltInSources = builtInSources(const String.fromEnvironment('UPDATE_IP_SOURCE'));
+
+/// GitHub, the mirror, and [ipSource] third when a build carries one: the
+/// catalogue's object form, `{"url": "https://<ip>/gh", "certSha256": …}`,
+/// pinned to its certificate. One that does not read is left out.
+List<UpdateSource> builtInSources(String ipSource) {
+  UpdateSource? ip;
+  if (ipSource.isNotEmpty) {
+    try {
+      final read = readUpdateSources([jsonDecode(ipSource)]);
+      if (read != null && read.single.certSha256 != null) ip = read.single;
+    } on FormatException {
+      ip = null;
+    }
+  }
+  return List.unmodifiable([const UpdateSource(_github), const UpdateSource(kMirrorBase), ?ip]);
+}
 
 /// [lastGood] first when it is still listed, then the rest in list order.
 List<T> sourceOrder<T>(List<T> sources, T? lastGood) => [
@@ -156,10 +172,11 @@ Future<ReleaseCheck> fetchLatest(http.Client client,
     {required String repo,
     required String jsonAsset,
     bool beta = false,
-    List<UpdateSource> sources = kBuiltInSources,
+    List<UpdateSource>? sources,
     UpdateSource? lastGood,
     void Function(int index)? answered,
     http.Client Function(String certSha256) pinned = pinnedClient}) async {
+  sources ??= kBuiltInSources;
   var anyAnswered = false, all404 = true;
   CheckFailed? failure;
   for (final source in sourceOrder(sources, lastGood)) {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
-import 'package:opendash_companion/scooter/catalog_bundled.g.dart';
 import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +46,19 @@ void main() {
   test('the built-in list is GitHub, then the mirror', () {
     expect(kBuiltInSources, [const UpdateSource(_gh), const UpdateSource(kMirrorBase)]);
     expect(kMirrorBase, 'https://opendash-releases.abhijithvijayan.workers.dev/gh');
+  });
+
+  test('a build may carry a pinned IP source, third', () {
+    final pin = 'cd' * 32;
+    expect(builtInSources('{"url":"https://198.51.100.7/gh","certSha256":"$pin"}'), [
+      const UpdateSource(_gh),
+      const UpdateSource(kMirrorBase),
+      UpdateSource('https://198.51.100.7/gh', certSha256: pin),
+    ]);
+    expect(builtInSources(''), hasLength(2), reason: 'absent by default');
+    for (final bad in ['{', '"https://198.51.100.7/gh"', '{"url":"https://198.51.100.7/gh"}', '{"url":"http://198.51.100.7/gh","certSha256":"$pin"}']) {
+      expect(builtInSources(bad), hasLength(2), reason: bad);
+    }
   });
 
   test('the last source that answered goes first, the rest in list order', () {
@@ -256,7 +267,7 @@ void main() {
 
     test("the catalogue's list replaces the built-in one, and the log says so", () async {
       CompanionCatalog.useBundledForTest('{"schema":1,"issued":5,"apps":[],"updateSources":["$_mirror"]}');
-      addTearDown(() => CompanionCatalog.useBundledForTest(kBundledCatalogJson));
+      addTearDown(() => CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync()));
       final p = await prefs();
       final seen = <String>[];
       final lines = <String>[];
