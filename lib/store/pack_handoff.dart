@@ -1,0 +1,123 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import '../adb/adb.dart';
+import '../scooter/ids.dart';
+import '../scooter/inbox_handoff.dart';
+import '../scooter/operations.dart';
+import '../theme_pack/core_data.dart';
+
+/// The limits OpenDash reads the inbox with (its `lib/state/pack_inbox.dart`).
+const kPictureMaxBytes = 8 * 1024 * 1024;
+const kSourceNameMax = 24;
+
+final _space = RegExp(r'^(local|[0-9a-f]{16})$');
+final _sha = RegExp(r'^[0-9a-f]{64}$');
+final _unsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F​-‏  ‪-‮⁠-⁩﻿]', unicode: true);
+
+String sha256Hex(List<int> bytes) => sha256.convert(bytes).toString();
+
+/// A source's name as OpenDash takes it: no hidden characters, at most 24.
+String cleanSourceName(String name) => String.fromCharCodes(name.replaceAll(_unsafe, '').trim().runes.take(kSourceNameMax));
+
+/// One `.odtheme` to send, and where OpenDash is to keep it: `local` for the
+/// rider's own, else the first 16 hex of the SHA-256 of its source's key.
+class PackFile {
+  PackFile(this.bytes, {required this.space, required String sourceName}) : sourceName = cleanSourceName(sourceName), sha = sha256Hex(bytes);
+  final Uint8List bytes;
+  final String space, sourceName, sha;
+
+  Map<String, Object?> get entry => {'sha256': sha, 'space': space, 'sourceName': sourceName};
+}
+
+/// Leaves [packs] in OpenDash's inbox, each file first, then
+/// `theme-pack-pending.json`, and asks OpenDash to look. [tryIt]: the one it
+/// starts a trial of once installed. A pending file OpenDash has not read
+/// yet keeps its packs behind these, up to its limit. OpenDash checks each
+/// again and is the only judge.
+Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt}) async {
+  if (packs.isEmpty || packs.length > PackCore.maxPacks) throw ArgumentError('1 to ${PackCore.maxPacks} packs');
+  for (final p in packs) {
+    if (!_space.hasMatch(p.space)) throw ArgumentError('space ${p.space}');
+    if (p.bytes.length > PackCore.maxBytes) throw ArgumentError('a pack is at most 3 MB');
+  }
+  if (tryIt != null && !packs.any((p) => p.sha == tryIt)) throw ArgumentError('try is not one of the packs');
+
+  const dir = 'theme-packs';
+  await _mkdir(adb, dir);
+  for (final p in packs) {
+    await stageInboxBytes(adb, '$dir/${p.sha}.odtheme', p.bytes);
+  }
+  final unread = await _unreadPending(adb);
+  final shas = {for (final p in packs) p.sha};
+  final entries = [
+    for (final p in packs) p.entry,
+    ...?unread?.packs.where((e) => !shas.contains(e['sha256'])),
+  ].take(PackCore.maxPacks).toList();
+  final kept = tryIt ?? unread?.tryIt;
+  await stageInboxFile(adb, 'theme-pack-pending.json', jsonEncode({
+    'v': 1,
+    'packs': entries,
+    'try': entries.any((e) => e['sha256'] == kept) ? kept : null,
+  }));
+  await askOpenDashToLook(adb);
+}
+
+/// The rider's own picture under built-in [theme] (`classic` or `apex`):
+/// [dash], [lock] or both, as JPEG, PNG or WebP; [extra] scrim on top of what
+/// OpenDash's check finds; shown under [side]'s palettes only.
+Future<void> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash, Uint8List? lock, double extra = 0, String side = 'both'}) async {
+  if (theme != 'classic' && theme != 'apex') throw ArgumentError('only Classic and Apex take a picture');
+  if (dash == null && lock == null) throw ArgumentError('no picture');
+  if (!extra.isFinite || extra < 0 || extra > 0.4) throw ArgumentError('extra is 0 to 0.4');
+  if (!const {'dark', 'light', 'both'}.contains(side)) throw ArgumentError('side $side');
+  for (final b in [?dash, ?lock]) {
+    if (b.length > kPictureMaxBytes) throw ArgumentError('a picture is at most 8 MB');
+  }
+
+  const dir = 'own-picture';
+  await _mkdir(adb, dir);
+  for (final b in {?dash, ?lock}) {
+    await stageInboxBytes(adb, '$dir/${sha256Hex(b)}.img', b);
+  }
+  await stageInboxFile(adb, 'own-picture-pending.json', jsonEncode({
+    'v': 1,
+    'theme': theme,
+    'dash': dash == null ? null : sha256Hex(dash),
+    'lock': lock == null ? null : sha256Hex(lock),
+    'extra': extra,
+    'side': side,
+  }));
+  await askOpenDashToLook(adb);
+}
+
+Future<void> _mkdir(Adb adb, String dir) async {
+  if ((await adb.shell('mkdir -p $kOpenDashInbox/$dir')).exitCode != 0) throw StateError('the scooter refused the folder');
+}
+
+/// The pending packs OpenDash has not taken yet, when they read.
+Future<({List<Map<String, Object?>> packs, String? tryIt})?> _unreadPending(Adb adb) async {
+  final dir = await Directory.systemTemp.createTemp('opendash-pending-');
+  try {
+    final local = File('${dir.path}/pending.json');
+    await adb.pull('$kOpenDashInbox/theme-pack-pending.json', local.path);
+    final j = jsonDecode(await local.readAsString());
+    if (j is! Map || j['v'] != 1 || j['packs'] is! List) return null;
+    final packs = <Map<String, Object?>>[];
+    for (final p in j['packs'] as List) {
+      if (p is! Map) return null;
+      final sha = p['sha256'], space = p['space'], name = p['sourceName'];
+      if (sha is! String || !_sha.hasMatch(sha) || space is! String || !_space.hasMatch(space) || name is! String) return null;
+      packs.add({'sha256': sha, 'space': space, 'sourceName': cleanSourceName(name)});
+    }
+    final t = j['try'];
+    return (packs: packs, tryIt: t is String ? t : null);
+  } catch (_) {
+    return null;
+  } finally {
+    await dir.delete(recursive: true).catchError((_) => dir);
+  }
+}
