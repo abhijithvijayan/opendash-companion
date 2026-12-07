@@ -1,0 +1,40 @@
+{
+ "format": 1,
+ "id": "dusk",
+ "version": 1,
+ "name": "Dusk",
+ "blurb": "Classic in the dark",
+ "credits": {
+  "author": "OpenDash",
+  "license": "CC0-1.0"
+ },
+ "appearance": "dark",
+ "palettes": [
+  {
+   "id": "night",
+   "light": false,
+   "colors": {
+    "ink": "#05070A",
+    "inkLift": "#0B0E13",
+    "bone": "#ECEEF1",
+    "ash": "#8A919C",
+    "slate": "#232932",
+    "eco": "#35D39E",
+    "normal": "#78AEFF",
+    "sport": "#FF7A1A",
+    "hyper": "#D65CFF",
+    "charging": "#4CE0D2",
+    "parked": "#6E7886",
+    "critical": "#FF3B4E",
+    "warning": "#FFC53D",
+    "diy": "#F0559A"
+   }
+  }
+ ],
+ "background": {
+  "color": "ink"
+ },
+ "dash": {
+  "base": "classic"
+ }
+}

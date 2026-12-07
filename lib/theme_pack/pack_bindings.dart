@@ -1,0 +1,108 @@
+// Copied from OpenDash's lib/theme_pack/pack_bindings.dart by tool/theme_pack_sync.dart. Do not edit.
+import 'pack_scenes.dart';
+
+enum BindKind { text, fraction }
+
+/// One readout a pack may draw, by name. Core formats it, colours its states
+/// and rebuilds it; a pack can only place it.
+class PackBinding {
+  const PackBinding(this.kind, this.faces, {this.widest, this.figure = false, this.stateColoured = false, this.onlyInside});
+  final BindKind kind;
+  final Set<PackFace> faces;
+
+  /// The widest reading, in the widest unit; null for free text (a name, a
+  /// title, an instruction), which core draws on one line with an ellipsis.
+  final String? widest;
+
+  /// Digits read on the move: held to the riding figure floor.
+  final bool figure;
+
+  /// Core may draw it in warning, critical or ash whatever the pack says.
+  final bool stateColoured;
+
+  /// The control a binding is drawn inside, and nowhere else: the kit has no
+  /// tap-less form of the trip or the temperatures.
+  final String? onlyInside;
+}
+
+const _dash = {PackFace.dash, PackFace.charging};
+const _charging = {PackFace.charging};
+const _lock = {PackFace.lock};
+
+PackBinding _t(String? widest, {Set<PackFace> faces = _dash, bool figure = false, bool state = false, String? inside}) =>
+    PackBinding(BindKind.text, faces, widest: widest, figure: figure, stateColoured: state, onlyInside: inside);
+PackBinding _f({Set<PackFace> faces = _dash}) => PackBinding(BindKind.fraction, faces);
+
+/// Every readout a pack may bind. Held to `readouts.dart` by
+/// `test/theme_pack/pack_bindings_test.dart`.
+final packBindings = <String, PackBinding>{
+  'hero.text': _t('199', figure: true, state: true),
+  'hero.unit': _t('KM/H'),
+  'hero.word': _t('PARK ASSIST', state: true),
+  'hero.dial': _f(),
+  'power.kw': _t('-99.9', figure: true),
+  'power.fraction': _f(),
+  'power.limitedWord': _t('LIMITED', state: true),
+  'mode.label': _t('CHARGING'),
+  'battery.soc': _t('100%', figure: true, state: true),
+  'battery.level': _f(),
+  'range.value': _t('1608', figure: true, state: true),
+  'range.unit': _t('KM'),
+  'range.word': _t('BY SCOOTER', state: true),
+  'clock': _t('88:88 PM', figure: true),
+  'ride.odo': _t('999 999', figure: true, state: true),
+  'ride.unit': _t('KM'),
+  'trip.value': _t('99999.9', figure: true, inside: 'trip'),
+  'trip.unit': _t('KM', inside: 'trip'),
+  'nav.instruction': _t(null),
+  'nav.distance': _t(null),
+  'nav.time': _t(null),
+  'nav.total': _t(null),
+  'media.title': _t(null),
+  'media.subtitle': _t(null),
+  'media.progress': _f(),
+  'temps.text': _t('-40°C', figure: true, state: true, inside: 'temps'),
+  'temps.unit': _t('°C', inside: 'temps'),
+  'temps.motor': _t('-40°C', state: true, inside: 'temps'),
+  'temps.controller': _t('-40°C', state: true, inside: 'temps'),
+  'temps.bms': _t('-40°C', state: true, inside: 'temps'),
+  'temps.pack': _t('-40°C', state: true, inside: 'temps'),
+  'motor.torque': _t('999', figure: true),
+  'motor.torqueFraction': _f(),
+  'motor.rpm': _t('99999', figure: true),
+  'motor.motorTemp': _t('-40°C', state: true),
+  'motor.controllerTemp': _t('-40°C', state: true),
+  'motor.bmsTemp': _t('-40°C', state: true),
+  'motor.packTemp': _t('-40°C', state: true),
+  'motor.tempUnit': _t('°C'),
+  'today.rideDistance': _t('99999.9'),
+  'today.distance': _t('99999.9'),
+  'today.top': _t('199'),
+  'today.average': _t('199'),
+  'today.used': _t('99.99'),
+  'today.regen': _t('99.99'),
+  'today.efficiency': _t('999.9'),
+  'today.distanceUnit': _t('KM'),
+  'today.speedUnit': _t('KM/H'),
+  'today.efficiencyUnit': _t('WH/KM'),
+  'charging.soc': _t('100', faces: _charging, figure: true, state: true),
+  'charging.tenth': _t('.9', faces: _charging),
+  'charging.level': _f(faces: _charging),
+  'charging.status': _t(null, faces: _charging, state: true),
+  'charging.to80At': _t('88:88 PM', faces: _charging),
+  'charging.fullAt': _t('88:88 PM', faces: _charging),
+  'charging.rateKw': _t('99.9', faces: _charging),
+  'charging.addedKwh': _t('99.99', faces: _charging),
+  'charging.started': _t('88:88 PM', faces: _charging),
+  'charging.packTemp': _t('-40°C', faces: _charging, state: true),
+  'charging.limit': _t('100%', faces: _charging),
+  'charging.tempUnit': _t('°C', faces: _charging),
+  'charging.distanceUnit': _t('KM', faces: _charging),
+  'lock.time': _t('88:88 PM', faces: _lock),
+  'lock.date': _t(null, faces: _lock),
+  'lock.soc': _t('100%', faces: _lock, state: true),
+  'lock.level': _f(faces: _lock),
+  'lock.range': _t('1608', faces: _lock, state: true),
+  'lock.unit': _t('KM', faces: _lock),
+  'lock.charge': _t(null, faces: _lock),
+};
