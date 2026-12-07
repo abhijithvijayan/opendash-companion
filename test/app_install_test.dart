@@ -45,6 +45,19 @@ void main() {
           reason: "signers that couldn't be read leave it to Android");
     });
 
+    test('OTA Shield signed by anyone but its developer: refused, whatever is on the scooter', () {
+      AppVerdict shield(List<String> certs, {String? pin = kSignerA}) => decideAppInstall(
+            pieces: [piece(kOtaShieldPackage, signers: certs)],
+            base: info(kOtaShieldPackage, certs: certs),
+            flagged: const [],
+            otaShieldSigner: pin,
+          );
+      final v = shield(const [kSignerB]);
+      expect((kindOf(v), (v as Refuse).message), (Refusal.notFromDeveloper, kNotOtaShield));
+      expect(shield(const [kSignerA]), isA<InstallApp>());
+      expect(shield(const [kSignerB], pin: null), isA<InstallApp>(), reason: 'no pin in the catalogue: left to OpenDash');
+    });
+
     test('a newer build on the scooter: asked a second time', () {
       final v = decide([piece(_pkg)], scooter: const ScooterCopy(installed: true, versionCode: 9, versionName: '2.0'));
       expect(v, isA<ConfirmDowngrade>().having((d) => d.installedVersion, 'installed', '2.0'));

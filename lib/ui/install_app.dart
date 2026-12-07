@@ -127,7 +127,13 @@ Future<_Read> _read(WidgetRef ref, String picked, Directory work) async {
   final adb = ref.read(adbProvider);
   final pkg = info?.packageName;
   final scooter = pkg == null ? ScooterCopy.none : await readScooterCopy(adb, pkg);
-  final verdict = decideAppInstall(pieces: file.pieces, base: info, flagged: CompanionCatalog.flagged, scooter: scooter);
+  final verdict = decideAppInstall(
+    pieces: file.pieces,
+    base: info,
+    flagged: CompanionCatalog.flagged,
+    scooter: scooter,
+    otaShieldSigner: CompanionCatalog.byPackage[kOtaShieldPackage]?.signer,
+  );
   final send = file.pieces.length > 1 ? piecesFor(file.pieces, await readAbis(adb)) : file.pieces;
   return (verdict: verdict, file: file, info: info, send: send, scooter: scooter);
 }
