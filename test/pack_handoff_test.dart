@@ -73,7 +73,7 @@ void main() {
   });
 
   test('a source name is cut to 24 characters and cleaned of hidden ones', () {
-    expect(PackFile(a, space: 'local', sourceName: 'A‮very long source name that goes on').sourceName, 'Avery long source name t');
+    expect(PackFile(a, space: 'local', sourceName: 'A\u202Every long source name that goes on').sourceName, 'Avery long source name t');
   });
 
   test('what OpenDash would refuse is never sent', () async {

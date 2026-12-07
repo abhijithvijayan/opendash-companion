@@ -16,7 +16,7 @@ const kSourceNameMax = 24;
 
 final _space = RegExp(r'^(local|[0-9a-f]{16})$');
 final _sha = RegExp(r'^[0-9a-f]{64}$');
-final _unsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F​-‏  ‪-‮⁠-⁩﻿]', unicode: true);
+final _unsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]', unicode: true);
 
 String sha256Hex(List<int> bytes) => sha256.convert(bytes).toString();
 
