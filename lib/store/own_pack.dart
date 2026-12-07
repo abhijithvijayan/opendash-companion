@@ -1,0 +1,157 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' show Color;
+
+import '../theme_pack/core_data.dart';
+import '../theme_pack/ground_check.dart';
+import '../theme_pack/pack_check.dart';
+import '../theme_pack/pack_format.dart';
+import '../theme_pack/palette_check.dart';
+import 'builtin_grounds.dart';
+import 'picture.dart';
+
+typedef PackChecked = ({Pack? pack, List<PackRefusal> refusals});
+typedef GroundChecked = ({List<PackRefusal> refusals, Map<String, double> scrims});
+
+/// An id for a pack named [name]: lower case, dashes, 3 to 24, starting with
+/// a letter and never a built-in theme's. Null when [name] has no letter or
+/// digit to make one from.
+String? packIdFrom(String name) {
+  var id = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+  if (id.isEmpty) return null;
+  if (!RegExp(r'^[a-z]').hasMatch(id) || PackCore.builtInIds.contains(id)) id = 'my-$id';
+  if (id.length < 3) id = '$id-theme';
+  if (id.length > 24) id = id.substring(0, 24).replaceAll(RegExp(r'-+$'), '');
+  return id;
+}
+
+String _hex(Color c) => '#${c.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+
+Map<String, String> _colors(PackColors c) => {
+      for (final r in PackColors.roles) r: _hex(c.role(r)!),
+      'diy': _hex(c.diy),
+      if (c.brand case final b?) 'brand': _hex(b),
+    };
+
+/// Classic's palette a picture for [side] (`dark` or `light`) goes under.
+PackPalette ownPalette(String side) => side == 'light' ? BuiltInGrounds.classicDay : BuiltInGrounds.classicNight;
+
+/// A pack of the rider's own: Classic's layout, Classic's night or day
+/// palette, and [png] under the dash, the lock or both.
+Uint8List ownPackBytes({
+  required String id,
+  required int version,
+  required String name,
+  required String side,
+  required Uint8List png,
+  required bool dash,
+  required bool lock,
+  String author = 'Me',
+}) {
+  final p = ownPalette(side);
+  return utf8.encode(jsonEncode({
+    'format': 1,
+    'id': id,
+    'version': version,
+    'name': name,
+    'blurb': 'My picture under Classic',
+    'credits': {'author': author, 'license': 'All rights reserved'},
+    'appearance': side,
+    'palettes': [
+      {'id': side == 'light' ? 'day' : 'night', 'light': p.light, 'colors': _colors(p.colors)},
+    ],
+    'assets': {
+      'picture': {'type': 'image/png', 'data': base64.encode(png)},
+    },
+    if (dash) 'background': {'image': 'picture'},
+    'dash': {'base': 'classic'},
+    if (lock) 'lock': {'background': {'image': 'picture'}},
+  }));
+}
+
+/// A picture under built-in [theme]'s dash and / or lock, for [side], as
+/// OpenDash will check it when it arrives.
+GroundChecked checkOwnPicture(String theme, String side, PackPicture picture, {required bool dash, required bool lock, double extra = 0}) {
+  final palettes = BuiltInGrounds.palettes(theme, side);
+  final refusals = <PackRefusal>[];
+  final scrims = <String, double>{};
+  if (dash) {
+    final r = checkGroundUnder(BuiltInGrounds.regions(theme), palettes, picture, where: 'picture', extra: extra);
+    refusals.addAll(r.refusals);
+    scrims.addAll({for (final e in r.scrims.entries) 'dash.${e.key}': e.value});
+  }
+  if (lock) {
+    final r = checkGroundUnder(PackCore.lockRegions, palettes, picture, where: 'lock', extra: extra, riding: false);
+    refusals.addAll(r.refusals);
+    scrims.addAll({for (final e in r.scrims.entries) 'lock.${e.key}': e.value});
+  }
+  return (refusals: refusals, scrims: scrims);
+}
+
+/// Whether OpenDash draws a pack with a layout of its own. Not yet (phase 2a
+/// takes Classic's layout only); turn on when it does.
+const kLayoutPacks = false;
+
+/// A `.odtheme` read and checked as OpenDash will on arrival: parsed, its
+/// pictures drawn as OpenDash draws them ([decode]), then checked. A pack
+/// for a newer OpenDash than [scooterBuild] is held back too.
+Future<PackChecked> checkPackBytes(List<int> bytes, {Future<PackPicture?> Function(Uint8List) decode = recodeCover, int? scooterBuild}) async {
+  final parsed = parsePack(bytes);
+  final pack = parsed.pack;
+  if (pack == null) return parsed;
+  PackChecked refuse(PackRule rule, String where, String message) => (pack: pack, refusals: [PackRefusal(rule, where, message)]);
+  final classicBase = switch (pack.dash) { PackBase(id: 'classic') => true, _ => false };
+  if (!kLayoutPacks && !classicBase) {
+    return refuse(PackRule.format, 'dash', 'It has a layout of its own, which OpenDash cannot draw yet.');
+  }
+  if (pack.minOpenDash case final min? when scooterBuild != null && scooterBuild < min) {
+    return refuse(PackRule.format, 'minOpenDash', 'It needs a newer OpenDash than the one on the scooter.');
+  }
+  final pictures = <String, PackPicture>{};
+  for (final MapEntry(:key, :value) in pack.assets.entries) {
+    final p = await decode(value.data);
+    if (p == null) return refuse(PackRule.picture, 'assets.$key', 'The picture "$key" could not be read.');
+    pictures[key] = p;
+  }
+  final checked = checkPackFully(pack, pictures: pictures);
+  if (checked.refusals.isNotEmpty) return (pack: pack, refusals: checked.refusals);
+  if (pack.lock?.background case final lockBg?) {
+    for (final p in pack.palettes) {
+      if ((p.light ? lockBg.light : lockBg.dark) case PackImage(:final asset)) {
+        final picture = pictures[asset];
+        if (picture == null) return refuse(PackRule.picture, 'assets.$asset', 'The picture was not decoded.');
+        final r = checkGroundUnder(PackCore.lockRegions, [p], picture, where: 'lock', riding: false);
+        if (r.refusals.isNotEmpty) return (pack: pack, refusals: r.refusals);
+      }
+    }
+  }
+  return (pack: pack, refusals: const <PackRefusal>[]);
+}
+
+const _areas = {
+  'speed': 'the speed dial',
+  'mode-ladder': 'the ride modes',
+  'widget-pages': 'the side panel',
+  'trip-strip': 'the trip row',
+  'power': 'the power band',
+  'hero': 'the speed',
+  'mode': 'the ride mode',
+  'panel': 'the side panel',
+  'card': 'the range card',
+  'keypad': 'the keypad',
+  'emergency': 'Emergency',
+  'way-out': 'the way out',
+  'heading': 'the heading',
+  'brightness': 'the brightness key',
+  'face': 'the lock face',
+};
+
+/// [r] in words a rider can act on.
+String plainRefusal(PackRefusal r) {
+  if (r.rule != PackRule.picture || !r.message.contains('scrim')) return r.message;
+  final parts = r.where.split('.');
+  final area = _areas[parts.last] ?? parts.last;
+  final screen = parts.first == 'lock' ? 'on the lock screen' : 'on the dashboard';
+  return 'Text would not be readable over ${area.startsWith('the') ? area : 'the $area'} $screen, even under the most scrim OpenDash adds. '
+      'Try a calmer part of the picture, zoom in, or the other side (dark or light).';
+}
