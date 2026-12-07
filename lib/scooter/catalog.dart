@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../releases/release.dart' show kBuiltInSources, kUserAgent, pinnedClient;
 import '../state/prefs.dart';
+import '../store/catalog_theme_keys.dart';
 import 'catalog_bundled.g.dart';
 import 'catalog_format.dart';
 import 'known_apps.dart';
@@ -16,6 +17,12 @@ import 'known_apps.dart';
 /// signed with [kCatalogPublicKey] and not older than the copy in use.
 abstract final class CompanionCatalog {
   static CatalogDoc _bundled = parseCatalog(kBundledCatalogJson)!;
+  static String _bundledJson = kBundledCatalogJson;
+  static CatalogThemeKeys _themeKeys = CatalogThemeKeys.parse(kBundledCatalogJson);
+
+  /// The theme store's keys of the list in use: recommended and flagged
+  /// sources, withdrawn packs.
+  static CatalogThemeKeys get themeKeys => _themeKeys;
 
   /// The verified fetched copy in use, null while the bundled one is.
   static CatalogDoc? _held;
@@ -252,6 +259,7 @@ abstract final class CompanionCatalog {
 
   static void _use(Prefs prefs, CatalogDoc? doc) {
     _held = doc;
+    _themeKeys = CatalogThemeKeys.parse(doc == null ? _bundledJson : prefs.catalogJson);
     _themes = _themesOf(doc ?? _bundled);
     _entries = _entriesOf(doc ?? _bundled);
     _byPackage = _known(_entries, prefs.rememberedApps);
@@ -311,6 +319,7 @@ abstract final class CompanionCatalog {
   @visibleForTesting
   static void useBundledForTest(String json) {
     _bundled = parseCatalog(json)!;
+    _bundledJson = json;
     resetForTest();
   }
 
@@ -321,6 +330,7 @@ abstract final class CompanionCatalog {
     _themes = _themesOf(_bundled);
     _entries = _entriesOf(_bundled);
     _byPackage = _known(_entries, const {});
+    _themeKeys = CatalogThemeKeys.parse(_bundledJson);
   }
 }
 

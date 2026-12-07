@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../releases/release.dart' show kUserAgent;
+import '../scooter/catalog_format.dart' show verifyCatalog;
+import '../theme_pack/core_data.dart';
+import 'pack_handoff.dart';
+import 'picture.dart';
+
+const kIndexMaxBytes = 512 * 1024, kSigMaxBytes = 1024, kPreviewMaxBytes = 512 * 1024;
+const kIndexMaxPacks = 200;
+const kSourceUrlMax = 2048;
+
+/// The official gallery, built in by the build that publishes it; empty
+/// until the gallery is published, and then the Sources screen leaves it out.
+const kGalleryUrl = String.fromEnvironment('GALLERY_URL');
+const kGalleryKey = String.fromEnvironment('GALLERY_KEY');
+
+/// The warning a source that is neither the gallery nor recommended gets
+/// once, when the first such source is added.
+const kSourceTrustWarning = 'OpenDash checks that a theme is readable and safe to ride with. '
+    'It cannot check what its pictures show. Add only sources you trust.';
+
+final _packId = RegExp(r'^[a-z][a-z0-9-]{2,23}$');
+final _shaHex = RegExp(r'^[0-9a-f]{64}$');
+
+/// [key] as standard base64 of its 32 raw bytes, from standard or URL-safe
+/// base64 with or without padding; null when it is not an Ed25519 public key.
+String? normalizeKey(String key) {
+  var k = key.trim().replaceAll('-', '+').replaceAll('_', '/');
+  if (k.isEmpty || k.length > 64) return null;
+  k = k.padRight((k.length + 3) ~/ 4 * 4, '=');
+  try {
+    final bytes = base64.decode(k);
+    return bytes.length == 32 ? base64.encode(bytes) : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Where OpenDash keeps a source's packs: the first 16 hex of the SHA-256 of
+/// its public key's bytes. [key] is normalized ([normalizeKey]).
+String spaceOf(String key) => sha256Hex(base64.decode(key)).substring(0, 16);
+
+/// An https address with a host and no user or password in it.
+bool sourceAddress(String url) {
+  if (url.length > kSourceUrlMax || url.contains(RegExp(r'\s'))) return false;
+  final u = Uri.tryParse(url);
+  return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty;
+}
+
+typedef SourceLink = ({String url, String key, String? name});
+
+/// A source as a rider is given it, in one of three forms:
+/// `opendash-source:?url=<index address>&key=<base64 key>&name=<name>`,
+/// the index's https address with `#key=<base64 key>&name=<name>` after it
+/// (the part after # never reaches the server), or the address and the key
+/// pasted apart ([key]). Null when there is no https address and key.
+SourceLink? parseSourceLink(String text, {String? key}) {
+  final t = text.trim();
+  final u = Uri.tryParse(t);
+  if (u == null) return null;
+  String? url, k = key, name;
+  if (u.scheme == 'opendash-source') {
+    final q = u.queryParameters;
+    url = q['url'];
+    k ??= q['key'];
+    name = q['name'];
+  } else if (u.scheme == 'https') {
+    final f = u.hasFragment ? Uri.splitQueryString(u.fragment) : const <String, String>{};
+    url = u.removeFragment().toString();
+    k ??= f['key'];
+    name = f['name'];
+  }
+  final nk = k == null ? null : normalizeKey(k);
+  if (url == null || !sourceAddress(url) || nk == null) return null;
+  final n = name == null ? null : cleanSourceName(name);
+  return (url: url, key: nk, name: n == null || n.isEmpty ? null : n);
+}
+
+/// [s] as a link to pass on ([parseSourceLink] reads it back).
+String sourceLinkOf({required String url, required String key, String? name}) =>
+    Uri(scheme: 'opendash-source', queryParameters: {'url': url, 'key': key, 'name': ?name}).toString();
+
+/// One pack a source offers. [url] and [preview] are absolute https.
+class IndexPack {
+  const IndexPack({
+    required this.id,
+    required this.version,
+    required this.name,
+    required this.blurb,
+    required this.sha256,
+    required this.bytes,
+    required this.url,
+    this.preview,
+    this.minOpenDash,
+  });
+  final String id, name, blurb, sha256, url;
+  final int version, bytes;
+  final String? preview;
+  final int? minOpenDash;
+}
+
+class SourceIndex {
+  const SourceIndex(this.name, this.issued, this.packs);
+  final String name;
+  final int issued;
+  final List<IndexPack> packs;
+}
+
+String? _text(Object? v, int max) {
+  if (v is! String) return null;
+  return cleanText(v.length > max * 4 ? v.substring(0, max * 4) : v, max);
+}
+
+String? _https(Object? v, Uri base) {
+  if (v is! String || v.isEmpty || v.length > kSourceUrlMax) return null;
+  try {
+    final r = base.resolve(v).toString();
+    return sourceAddress(r) ? r : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// `index.json` read from [base]: `{"format":1,"name","issued","packs":[{id,
+/// version, name, blurb, sha256, bytes, url, preview, minOpenDash}]}`. An
+/// entry that does not read is left out on its own; of two with one id, the
+/// higher version stays. Null for a file that is not an index, or one of a
+/// newer format.
+SourceIndex? parseIndex(String json, Uri base) {
+  final Object? j;
+  try {
+    j = jsonDecode(json);
+  } on FormatException {
+    return null;
+  }
+  if (j is! Map || j['format'] != 1 || j['issued'] is! int || (j['issued'] as int) < 0 || j['packs'] is! List) return null;
+  final byId = <String, IndexPack>{};
+  for (final e in (j['packs'] as List).take(kIndexMaxPacks)) {
+    if (e is! Map) continue;
+    final id = e['id'], version = e['version'], sha = e['sha256'], bytes = e['bytes'], min = e['minOpenDash'];
+    final name = _text(e['name'], 24), url = _https(e['url'], base);
+    if (id is! String || !_packId.hasMatch(id) || version is! int || version < 1) continue;
+    if (sha is! String || !_shaHex.hasMatch(sha) || bytes is! int || bytes < 1 || bytes > PackCore.maxBytes) continue;
+    if (name == null || name.isEmpty || url == null || (min != null && min is! int)) continue;
+    final p = IndexPack(
+      id: id,
+      version: version,
+      name: name,
+      blurb: _text(e['blurb'], 80) ?? '',
+      sha256: sha,
+      bytes: bytes,
+      url: url,
+      preview: _https(e['preview'], base),
+      minOpenDash: min as int?,
+    );
+    if ((byId[id]?.version ?? 0) < version) byId[id] = p;
+  }
+  return SourceIndex(_text(j['name'], 24) ?? '', j['issued'] as int, byId.values.toList());
+}
+
+/// At most [max] bytes of [url]; null for anything else, a failure or more.
+Future<Uint8List?> getCapped(http.Client client, String url, int max, {Duration timeout = const Duration(seconds: 30)}) async {
+  try {
+    final res = await client.send(http.Request('GET', Uri.parse(url))..headers['User-Agent'] = kUserAgent).timeout(timeout);
+    if (res.statusCode != 200 || (res.contentLength ?? 0) > max) return null;
+    final out = BytesBuilder(copy: false);
+    await for (final chunk in res.stream.timeout(timeout)) {
+      out.add(chunk);
+      if (out.length > max) return null;
+    }
+    return out.takeBytes();
+  } catch (_) {
+    return null;
+  }
+}
+
+sealed class IndexFetch {
+  const IndexFetch();
+}
+
+class IndexFetched extends IndexFetch {
+  const IndexFetched(this.index, this.json, this.sig);
+  final SourceIndex index;
+  final String json, sig;
+}
+
+class IndexRefused extends IndexFetch {
+  const IndexRefused(this.why);
+  final String why;
+}
+
+/// The source at [url] signed by [key], no older than [issuedFloor].
+Future<IndexFetch> fetchIndex(http.Client client, {required String url, required String key, int issuedFloor = 0}) async {
+  final body = await getCapped(client, url, kIndexMaxBytes);
+  final sig = await getCapped(client, '$url.sig', kSigMaxBytes);
+  if (body == null || sig == null) return const IndexRefused("The source didn't answer. Try again later.");
+  final String json, sigText;
+  try {
+    json = utf8.decode(body);
+    sigText = utf8.decode(sig);
+  } on FormatException {
+    return const IndexRefused("The source's list could not be read.");
+  }
+  if (!await verifyCatalog(body, sigText, key)) {
+    return const IndexRefused("The source's list is not signed with its key. It may have been changed by someone else.");
+  }
+  final index = parseIndex(json, Uri.parse(url));
+  if (index == null) return const IndexRefused("The source's list could not be read. This app may need an update.");
+  if (index.issued < issuedFloor) return const IndexRefused("The source sent an older list than the one seen before, so it was not taken.");
+  return IndexFetched(index, json, sigText);
+}
+
+/// [p]'s file, whole and as the index says it is; null otherwise.
+Future<Uint8List?> fetchPack(http.Client client, IndexPack p) async {
+  final bytes = await getCapped(client, p.url, p.bytes);
+  if (bytes == null || bytes.length != p.bytes || sha256Hex(bytes) != p.sha256) return null;
+  return bytes;
+}
+
+/// [p]'s preview picture, when it is one and not too big.
+Future<Uint8List?> fetchPreview(http.Client client, IndexPack p) async {
+  final url = p.preview;
+  if (url == null) return null;
+  final bytes = await getCapped(client, url, kPreviewMaxBytes);
+  return bytes != null && knownPicture(bytes) ? bytes : null;
+}

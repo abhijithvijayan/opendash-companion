@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import '../store/own_pack.dart';
 import '../store/pack_handoff.dart';
@@ -15,10 +16,22 @@ import 'theme_send.dart';
 /// A pack checked here, its file, and why it cannot go, if it cannot.
 typedef CheckedPack = ({Uint8List bytes, Pack? pack, List<String> refusals});
 
-/// Reads and checks [bytes] as a pack: OpenDash's check and the scooter's build.
+/// Reads and checks [bytes] as a pack: OpenDash's check, the scooter's build,
+/// and the catalogue's withdrawn packs in [space].
 Future<CheckedPack> checkPackFile(Uint8List bytes, {required String space, int? scooterBuild}) async {
   final r = await checkPackBytes(bytes, scooterBuild: scooterBuild);
-  return (bytes: bytes, pack: r.pack, refusals: [for (final x in r.refusals) _where(x)]);
+  final pack = r.pack;
+  final withdrawn = pack == null
+      ? null
+      : CompanionCatalog.themeKeys.withdrawnWhy(sha: sha256Hex(bytes), space: space, id: pack.id, version: pack.version);
+  return (
+    bytes: bytes,
+    pack: pack,
+    refusals: [
+      if (withdrawn != null) 'Withdrawn by OpenDash: $withdrawn',
+      for (final x in r.refusals) _where(x),
+    ],
+  );
 }
 
 String _where(PackRefusal r) {
