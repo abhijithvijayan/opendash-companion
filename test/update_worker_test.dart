@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/releases/update_worker.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/catalog_format.dart';
@@ -33,6 +34,8 @@ Future<http.Response> _handle(String u, int build) async {
       return http.Response('nope', 404);
 }
 
+const _sentinel = Release(version: '', build: -1, sha256: '', apkUrl: '', apkName: '');
+
 Future<Prefs> _prefs({bool notify = true}) async {
   SharedPreferences.setMockInitialValues({});
   final p = Prefs(await SharedPreferences.getInstance());
@@ -50,6 +53,22 @@ void main() {
     expect(prefs.lastNotifiedOpenDash, 2041);
     await runUpdateCheck(prefs: prefs, client: _client(), notify: (t, b) async => sent.add(t));
     expect(sent.length, 1);
+  });
+
+  test('the newest OpenDash found goes on to the delivery after the notices', () async {
+    final prefs = await _prefs();
+    final order = <String>[];
+    await runUpdateCheck(
+      prefs: prefs,
+      client: _client(),
+      notify: (t, b) async => order.add(t),
+      deliver: (r) async => order.add('deliver ${r?.build}'),
+    );
+    expect(order.last, 'deliver 2041');
+    final offline = MockClient((_) async => throw const SocketException('down'));
+    Release? got = _sentinel;
+    await runUpdateCheck(prefs: prefs, client: offline, notify: (_, _) async {}, deliver: (r) async => got = r);
+    expect(got, isNull, reason: 'a held build may still be delivered when the check fails');
   });
 
   test('notifyUpdates=false never notifies', () async {

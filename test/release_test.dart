@@ -13,6 +13,9 @@ const _manifest = 'opendash-release.json';
 final _checksum = 'a1' * 32;
 const _latest = 'https://api.github.com/repos/abhijithvijayan/opendash/releases/latest';
 
+/// GitHub alone, for what happens once every source has failed.
+const _githubOnly = [UpdateSource('https://api.github.com')];
+
 Map<String, Object?> _github({bool withJson = true, bool withApk = true}) => {
       'tag_name': 'v0.2.1',
       'html_url': 'https://github.com/abhijithvijayan/opendash/releases/tag/v0.2.1',
@@ -96,7 +99,7 @@ void main() {
         if (seen.last == _latest) return http.Response('', status);
         return http.Response(jsonEncode({..._json, 'sha256': _checksum}), 200);
       });
-      final result = await fetchLatest(client, repo: _repo, jsonAsset: _manifest);
+      final result = await fetchLatest(client, repo: _repo, jsonAsset: _manifest, sources: _githubOnly);
       final r = (result as ReleaseFound).release;
       expect(seen, [_latest, '$_base/latest/download/$_manifest']);
       expect(r.build, 2041);
@@ -122,7 +125,7 @@ void main() {
       }
       fail('Unexpected request: $u');
     });
-    final r = ((await fetchLatest(client, repo: _repo, jsonAsset: _manifest, beta: true)) as ReleaseFound).release;
+    final r = ((await fetchLatest(client, repo: _repo, jsonAsset: _manifest, beta: true, sources: _githubOnly)) as ReleaseFound).release;
     expect(r.build, 39951);
     expect(r.prerelease, isTrue);
     expect(r.apkUrl, '$_base/download/v0.4.0-beta.1/o.apk');
@@ -131,7 +134,7 @@ void main() {
   test('a malformed fallback or a manifest with an unsafe filename never produces an install offer', () async {
     for (final body in ['{', jsonEncode({..._json, 'apk': '../file.apk', 'sha256': _checksum})]) {
       final client = MockClient((req) async => req.url.host == 'api.github.com' ? http.Response('', 403) : http.Response(body, 200));
-      expect(await fetchLatest(client, repo: _repo, jsonAsset: _manifest), isA<CheckFailed>());
+      expect(await fetchLatest(client, repo: _repo, jsonAsset: _manifest, sources: _githubOnly), isA<CheckFailed>());
     }
   });
 

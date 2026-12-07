@@ -65,6 +65,7 @@ class CatalogDoc {
     this.flagged = const [],
     this.notices = const [],
     this.links = const {},
+    this.updateSources,
   });
 
   final int schema;
@@ -98,6 +99,10 @@ class CatalogDoc {
   /// Where the project posts its news, by name (`instagram`, `youtube`):
   /// only https addresses ([readLinks]). Empty for a file without them.
   final Map<String, String> links;
+
+  /// Where release checks look, in order, in place of the built-in list
+  /// ([readUpdateSources]); null keeps the built-in one.
+  final List<UpdateSource>? updateSources;
 }
 
 /// The [flagged] entry that installed app [package] matches, signed by
@@ -223,6 +228,7 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       // Checked one at a time where they are read: a bad one never costs the file.
       notices: notices is List ? List.unmodifiable(notices) : const [],
       links: readLinks(links),
+      updateSources: readUpdateSources(doc['updateSources']),
     );
   } on FormatException {
     return null;
@@ -264,6 +270,46 @@ Map<String, String> readLinks(Object? raw) => {
         for (final name in kFollowLinkNames)
           if (raw[name] case final String url when httpsAddress(url)) name: url,
     };
+
+/// A GitHub-API-compatible base URL, https only. With [certSha256] the
+/// server is trusted by that certificate alone (the SHA-256 of its DER,
+/// lowercase hex): self-signed is fine and the address may be an IP literal.
+/// Only the signed catalogue names such a source.
+class UpdateSource {
+  const UpdateSource(this.url, {this.certSha256});
+  final String url;
+  final String? certSha256;
+
+  Object toJson() => certSha256 == null ? url : {'url': url, 'certSha256': certSha256};
+
+  @override
+  bool operator ==(Object other) => other is UpdateSource && other.url == url && other.certSha256 == certSha256;
+
+  @override
+  int get hashCode => Object.hash(url, certSha256);
+}
+
+/// The catalogue's `updateSources`: each an https address, or `{url,
+/// certSha256}` for a server trusted by its certificate alone. Used only
+/// when it is a non-empty list every entry of which reads; anything else
+/// leaves the built-in list.
+List<UpdateSource>? readUpdateSources(Object? raw) {
+  if (raw is! List || raw.isEmpty) return null;
+  final out = <UpdateSource>[];
+  for (final e in raw) {
+    final (url, pin) = switch (e) {
+      final String u => (u, null),
+      {'url': final String u, 'certSha256': final String c} when e.length == 2 => (u, c),
+      {'url': final String u} when e.length == 1 => (u, null),
+      _ => (null, null),
+    };
+    final u = url == null ? null : Uri.tryParse(url);
+    if (u == null || u.scheme != 'https' || u.host.isEmpty || u.userInfo.isNotEmpty) return null;
+    if (pin != null && !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(pin)) return null;
+    out.add(UpdateSource(url!, certSha256: pin?.toLowerCase()));
+  }
+  return List.unmodifiable(out);
+}
 
 /// An https address a phone can open from a QR code: a host, no user or
 /// password in it, no spaces, and short enough to scan from the dash.

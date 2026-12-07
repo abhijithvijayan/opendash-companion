@@ -393,7 +393,6 @@ Operation sendToScooterOps(
   Duration idleTimeout = const Duration(seconds: 30),
 }) {
   late String path;
-  const inbox = '$kOpenDashInbox/incoming';
   return Operation(
     'Sending OpenDash ${r.version} to the scooter',
     [
@@ -401,49 +400,48 @@ Operation sendToScooterOps(
       _verify(r, () => path, inspect, kOpenDashCertSha256, kOpenDashPackage),
       (
         OpStep('send', 'Send it to the scooter'),
-        (step, changed) async {
-          await shellStep(adb, 'rm -rf $inbox && mkdir -p $inbox')(
-            step,
-            changed,
-          );
-          await adb.push(
-            path,
-            '$inbox/${r.apkName}.part',
-            onProgress: (sent, total) {
-              step.progress = total == 0 ? null : sent / total;
-              changed();
-            },
-          );
-          step.progress = null;
-          await shellStep(
-            adb,
-            'mv $inbox/${r.apkName}.part $inbox/${r.apkName}',
-          )(step, changed);
-          final json = File('${dir.path}/opendash-release.json');
-          await json.writeAsString(
-            jsonEncode({
-              'version': r.version,
-              'build': r.build,
-              'apk': r.apkName,
-              'sha256': r.sha256,
-              'notes': r.notes,
-              'published': r.published,
-              'manual': manual,
-            }),
-          );
-          await adb.push(json.path, '$inbox/opendash-release.json.part');
-          await shellStep(
-            adb,
-            'mv $inbox/opendash-release.json.part $inbox/opendash-release.json',
-          )(step, changed);
-          await askOpenDashToLook(adb);
-        },
+        (step, changed) => stageInInbox(adb, path, r, dir, manual: manual, step: step, changed: changed),
       ),
     ],
     cleanup: () => clearDownloads(dir),
     manual: _openDashByHand(r),
     remindsOfUpdates: true,
   );
+}
+
+/// The release file OpenDash reads beside an APK it is handed.
+Map<String, Object?> inboxReleaseJson(Release r, {required bool manual}) => {
+  'version': r.version,
+  'build': r.build,
+  'apk': r.apkName,
+  'sha256': r.sha256,
+  'notes': r.notes,
+  'published': r.published,
+  'manual': manual,
+};
+
+/// Leaves the checked APK at [apkPath] in OpenDash's inbox with its release
+/// file, and tells OpenDash to look. The foreground send and the background
+/// one do exactly this. [dir] holds the release file on its way.
+Future<void> stageInInbox(Adb adb, String apkPath, Release r, Directory dir,
+    {required bool manual, required OpStep step, required void Function() changed}) async {
+  const inbox = '$kOpenDashInbox/incoming';
+  await shellStep(adb, 'rm -rf $inbox && mkdir -p $inbox')(step, changed);
+  await adb.push(
+    apkPath,
+    '$inbox/${r.apkName}.part',
+    onProgress: (sent, total) {
+      step.progress = total == 0 ? null : sent / total;
+      changed();
+    },
+  );
+  step.progress = null;
+  await shellStep(adb, 'mv $inbox/${r.apkName}.part $inbox/${r.apkName}')(step, changed);
+  final json = File('${dir.path}/opendash-release.json');
+  await json.writeAsString(jsonEncode(inboxReleaseJson(r, manual: manual)));
+  await adb.push(json.path, '$inbox/opendash-release.json.part');
+  await shellStep(adb, 'mv $inbox/opendash-release.json.part $inbox/opendash-release.json')(step, changed);
+  await askOpenDashToLook(adb);
 }
 
 /// Download a companion release, check it against the companion's own key,

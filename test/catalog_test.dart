@@ -174,6 +174,68 @@ void main() {
     });
   });
 
+  group('when GitHub Pages does not answer', () {
+    const mirrorCatalog = 'https://opendash-releases.abhijithvijayan.workers.dev/catalog/v1/catalog.json';
+
+    test('the list is fetched from each mirroring update source, in order', () {
+      expect(CompanionCatalog.catalogLocations(null), [(kCatalogUrl, null), (mirrorCatalog, null)]);
+      final pin = 'ab' * 32;
+      expect(
+          CompanionCatalog.catalogLocations([
+            UpdateSource('https://[2001:db8::7]:8443/gh', certSha256: pin),
+            const UpdateSource('https://api.github.com'),
+            const UpdateSource(kMirrorBase),
+          ]),
+          [(kCatalogUrl, null), (mirrorCatalog, null), ('https://[2001:db8::7]:8443/catalog/v1/catalog.json', pin)]);
+    });
+
+    for (final status in [0, 403, 404, 429, 503]) {
+      test('Pages answering $status: the mirror\'s copy, checked the same way', () async {
+        final client = MockClient((r) async {
+          requests.add(r);
+          final u = r.url.toString();
+          if (u.startsWith(kCatalogUrl)) {
+            if (status == 0) throw const SocketException('blocked');
+            return http.Response('', status);
+          }
+          if (u == mirrorCatalog) return http.Response(fx('changed.json'), 200, headers: {'etag': '"m"'});
+          if (u == '$mirrorCatalog.sig') return http.Response(fx('changed.json.sig'), 200);
+          return http.Response('', 404);
+        });
+        expect((await refresh(client))?.issued, 8);
+        expect(prefs.catalogEtag, isNull, reason: "only the list's own address keeps an ETag");
+      });
+    }
+
+    test("a mirror's copy with a bad signature is not taken", () async {
+      final client = MockClient((r) async {
+        final u = r.url.toString();
+        if (u == mirrorCatalog) return http.Response(fx('changed.json'), 200);
+        if (u == '$mirrorCatalog.sig') return http.Response(fx('signed.json.sig'), 200);
+        return http.Response('', 503);
+      });
+      expect(await refresh(client), isNull);
+      expect(prefs.catalogJson, isNull);
+    });
+
+    test('a pinned source is asked through its own client', () async {
+      final pin = 'ab' * 32;
+      final pinnedCalls = <String>[];
+      CompanionCatalog.useBundledForTest(fx('changed.json').replaceFirst('{', '{"updateSources": [{"url": "https://203.0.113.5/gh", "certSha256": "$pin"}],'));
+      addTearDown(() => CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync()));
+      final down = MockClient((_) async => http.Response('', 503));
+      final pinned = MockClient((r) async {
+        pinnedCalls.add(r.url.toString());
+        return http.Response('', 503);
+      });
+      await CompanionCatalog.refresh(prefs, down, publicKey: key, pinned: (p) {
+        expect(p, pin);
+        return pinned;
+      });
+      expect(pinnedCalls, ['https://203.0.113.5/catalog/v1/catalog.json']);
+    });
+  });
+
   group('etag', () {
     test('is sent while the kept copy is in use, and a 304 keeps it', () async {
       final client = serve('changed');

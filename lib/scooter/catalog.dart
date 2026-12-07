@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../releases/release.dart' show kUserAgent;
+import '../releases/release.dart' show kBuiltInSources, kUserAgent, pinnedClient;
 import '../state/prefs.dart';
 import 'catalog_bundled.g.dart';
 import 'catalog_format.dart';
@@ -154,42 +154,71 @@ abstract final class CompanionCatalog {
     Prefs prefs,
     http.Client client, {
     String publicKey = kCatalogPublicKey,
+    http.Client Function(String certSha256) pinned = pinnedClient,
   }) async {
     // A build given no key keeps to the copy it carries.
     if (publicKey.isEmpty || _busy) return null;
     _busy = true;
     try {
-      return await _refresh(prefs, client, publicKey);
+      for (final (url, pin) in catalogLocations(current.updateSources)) {
+        final c = pin == null ? client : pinned(pin);
+        try {
+          final (answered, doc) = await _refresh(prefs, c, publicKey, url, primary: url == kCatalogUrl);
+          if (answered) return doc;
+        } finally {
+          if (pin != null) c.close();
+        }
+      }
+      return null;
     } finally {
       _busy = false;
     }
   }
 
-  static Future<CatalogDoc?> _refresh(Prefs prefs, http.Client client, String key) async {
+  /// Where the signed list is fetched from, in order: its own address, then
+  /// each update source that mirrors GitHub under `/gh` (the built-in ones,
+  /// then those the list in use names), at `/catalog/v1/catalog.json` on
+  /// the same server and with the same trust. A list fetched now does not
+  /// add places to fetch it from until the next time.
+  static List<(String, String?)> catalogLocations(List<UpdateSource>? fromCatalogue) {
+    final out = <(String, String?)>[(kCatalogUrl, null)];
+    for (final s in [...kBuiltInSources, ...?fromCatalogue]) {
+      final u = Uri.tryParse(s.url);
+      if (u == null || !u.path.endsWith('/gh')) continue;
+      final at = (u.replace(path: '/catalog/v1/catalog.json', query: null, fragment: null).toString(), s.certSha256);
+      if (!out.contains(at)) out.add(at);
+    }
+    return out;
+  }
+
+  /// Whether [url] answered for good (a copy taken, or a 304 for the one
+  /// kept), and the copy taken. Anything else passes to the next place.
+  static Future<(bool, CatalogDoc?)> _refresh(Prefs prefs, http.Client client, String key, String url, {required bool primary}) async {
     // The ETag stands for the kept copy only while that copy is in use. One
     // that no longer verifies would otherwise get a 304 for the same bytes,
-    // and the bundled copy forever.
-    final file = await _get(client, kCatalogUrl, _held == null ? null : prefs.catalogEtag);
-    if (file == null || file.statusCode != 200) return null;
-    final sigFile = await _get(client, '$kCatalogUrl.sig', null);
-    if (sigFile == null || sigFile.statusCode != 200) return null;
+    // and the bundled copy forever. Only the list's own address had it.
+    final file = await _get(client, url, _held == null || !primary ? null : prefs.catalogEtag);
+    if (file?.statusCode == 304) return (true, null);
+    if (file == null || file.statusCode != 200) return (false, null);
+    final sigFile = await _get(client, '$url.sig', null);
+    if (sigFile == null || sigFile.statusCode != 200) return (false, null);
     final String body, sig;
     try {
       body = utf8.decode(file.bodyBytes);
       sig = utf8.decode(sigFile.bodyBytes);
     } on FormatException {
-      return null;
+      return (false, null);
     }
     final doc = parseCatalog(body);
-    if (doc == null) return null;
-    if (!await verifyCatalog(file.bodyBytes, sig, key)) return null;
-    if (!notOlder(doc, max(_held?.issued ?? 0, _bundled.issued))) return null;
+    if (doc == null) return (false, null);
+    if (!await verifyCatalog(file.bodyBytes, sig, key)) return (false, null);
+    if (!notOlder(doc, max(_held?.issued ?? 0, _bundled.issued))) return (false, null);
     // The ETag last: a copy half stored must not be pinned by a 304.
     await prefs.setCatalogJson(body);
     await prefs.setCatalogSig(sig);
-    await prefs.setCatalogEtag(file.headers['etag']);
+    await prefs.setCatalogEtag(primary ? file.headers['etag'] : null);
     _use(prefs, doc);
-    return doc;
+    return (true, doc);
   }
 
   static Future<http.Response?> _get(http.Client client, String url, String? etag) async {

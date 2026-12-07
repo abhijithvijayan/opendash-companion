@@ -69,6 +69,25 @@ void main() {
     expect(t.widget<SwitchListTile>(toggle).value, isFalse);
   });
 
+  testWidgets('sending in the background is on by default and turns off', (t) async {
+    t.view.physicalSize = const Size(1080, 4000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = Prefs(await SharedPreferences.getInstance());
+    await t.pumpWidget(ProviderScope(
+      overrides: [prefsProvider.overrideWithValue(prefs)],
+      child: const MaterialApp(home: AboutScreen()),
+    ));
+    final toggle = find.byKey(const ValueKey('about-send-in-background'));
+    expect(t.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(find.textContaining("OpenDash's automatic updates are on"), findsOneWidget);
+    await t.tap(toggle);
+    await t.pump();
+    expect(t.widget<SwitchListTile>(toggle).value, isFalse);
+    expect(prefs.sendInBackground, isFalse);
+  });
+
   testWidgets('the licence page lists the Android libraries and the font', (tester) async {
     registerLicenses();
     final names = <String>{};

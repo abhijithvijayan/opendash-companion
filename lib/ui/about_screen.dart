@@ -53,14 +53,22 @@ class AboutScreen extends ConsumerWidget {
             icon: Icons.shield_outlined,
             title: 'Privacy',
             body:
-                'This app talks to your scooter and to GitHub. After installing OpenDash it also sends one anonymous install report: '
+                "This app talks to your scooter and to GitHub, or to the project's own mirror of GitHub's releases when GitHub doesn't answer. "
+                'After installing OpenDash it also sends one anonymous install report: '
                 'the same version and scooter model details OpenDash sends itself, with no identifier. '
-                'Turn off "Count this install" in OpenDash to stop it.',
+                'Turn off "Count this install" in OpenDash to stop it. '
+                'While it holds a new OpenDash it offers it to scooters on the same Wi-Fi, naming only that build.',
           ),
           const SectionLabel('Notifications'),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: _NotifyToggle(),
+            child: Column(
+              children: [
+                _NotifyToggle(),
+                const Divider(indent: 56),
+                const _SendToggle(),
+              ],
+            ),
           ),
           const SectionLabel('Project'),
           Card(
@@ -213,6 +221,35 @@ class AboutScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The background send (`deliverInBackground`): on by default, and only
+/// ever to an OpenDash whose own automatic updates are on.
+class _SendToggle extends ConsumerStatefulWidget {
+  const _SendToggle();
+
+  @override
+  ConsumerState<_SendToggle> createState() => _SendToggleState();
+}
+
+class _SendToggleState extends ConsumerState<_SendToggle> {
+  late bool _on = ref.read(prefsProvider).sendInBackground;
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      key: const ValueKey('about-send-in-background'),
+      secondary: const Icon(Icons.system_update_alt_rounded),
+      title: const Text('Send updates to my scooter'),
+      subtitle: const Text(
+          "From the background, when OpenDash's automatic updates are on; you install it on the dashboard"),
+      value: _on,
+      onChanged: (v) {
+        setState(() => _on = v);
+        ref.read(prefsProvider).setSendInBackground(v);
+      },
     );
   }
 }

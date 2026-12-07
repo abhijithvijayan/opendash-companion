@@ -34,6 +34,11 @@ class InstallFailure implements Exception {
 abstract class Adb {
   Future<ConnectOutcome> connect(String host);
 
+  /// [connect] with nobody watching: [ConnectOutcome.ok] only when the
+  /// scooter already allows this phone's key, and never anything that would
+  /// make it ask the rider to.
+  Future<ConnectOutcome> connectKnown(String host);
+
   /// How the last [connect] reached its outcome, for the app's log.
   String? get connectDetail;
 
@@ -67,6 +72,18 @@ class PigeonAdb implements Adb, AdbEvents {
   @override
   Future<ConnectOutcome> connect(String host) async {
     final reply = await api.connect(host, kAdbPort);
+    connectDetail = reply.detail;
+    return switch (reply.outcome) {
+      'ok' => ConnectOutcome.ok,
+      'unauthorized' => ConnectOutcome.unauthorized,
+      'busy' => ConnectOutcome.busy,
+      _ => ConnectOutcome.unreachable,
+    };
+  }
+
+  @override
+  Future<ConnectOutcome> connectKnown(String host) async {
+    final reply = await api.connectKnown(host, kAdbPort);
     connectDetail = reply.detail;
     return switch (reply.outcome) {
       'ok' => ConnectOutcome.ok,

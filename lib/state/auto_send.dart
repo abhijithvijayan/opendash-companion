@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../flows.dart';
+import '../releases/background.dart';
 import '../releases/release.dart';
 import '../scooter/operations.dart';
 import 'providers.dart';
@@ -11,16 +12,9 @@ import 'providers.dart';
 /// OpenDash checks for updates by itself, never a build skipped on either
 /// side or already sent, and a pre-release only to an OpenDash on the beta
 /// channel.
-bool shouldAutoSend(Release r, ScooterStatus s, {required int companionSkipped}) {
-  final accepts = s.accepts;
-  // A copy signed by another key can claim any build: nothing is sent to it.
-  final installed = s.trustedBuild;
-  if (accepts == null || !accepts.auto || installed == null) return false;
-  if (r.build <= installed) return false;
-  if (r.prerelease && accepts.beta != true) return false;
-  if (r.build == accepts.skipped || r.build == companionSkipped) return false;
-  return s.stagedBuild != r.build;
-}
+bool shouldAutoSend(Release r, ScooterStatus s, {required int companionSkipped}) =>
+    // A copy signed by another key can claim any build: nothing is sent to it.
+    acceptsUnasked(r, s.accepts, installed: s.trustedBuild, companionSkipped: companionSkipped, staged: s.stagedBuild);
 
 /// How long the app waits, once it would send an update by itself, for the
 /// rider to choose first: Install now, Send now, or Don't send.

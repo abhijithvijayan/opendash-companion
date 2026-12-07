@@ -11,7 +11,9 @@ import 'release.dart';
 
 /// Headless update check: fetch both apps' releases (on the beta channel
 /// when the rider turned it on here), notify about anything new, and
-/// remember what was announced. Plugins and the client are injected.
+/// remember what was announced. Then [deliver] gets the newest OpenDash
+/// found, if any, to take it to the scooter. Plugins and the client are
+/// injected.
 Future<bool> runUpdateCheck({
   required Prefs prefs,
   required http.Client client,
@@ -19,16 +21,21 @@ Future<bool> runUpdateCheck({
   Future<void> Function(String id, String title, String body)? notifyNotice,
   DateTime Function() now = DateTime.now,
   String catalogKey = kCatalogPublicKey,
+  Future<void> Function(Release? latest)? deliver,
 }) async {
   try {
     if (!prefs.notifyUpdates) return true;
 
+    // The kept catalogue may name other release sources.
+    try {
+      await CompanionCatalog.load(prefs, publicKey: catalogKey);
+    } catch (_) {}
     final installedOpenDash = CompanionCatalog.openDashBuild(prefs);
 
     final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
     // With nothing installed yet, the same notice brings back a rider who
     // left before installing: once per release, like an update.
-    final od = await fetchLatest(client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
+    final od = await checkRelease(prefs, client, repo: kOpenDashRepo, jsonAsset: 'opendash-release.json', beta: beta);
     final odNotice = decideNotice(
       latest: od is ReleaseFound ? od.release : null,
       installedBuild: installedOpenDash,
@@ -48,10 +55,11 @@ Future<bool> runUpdateCheck({
     if (kCompanionBuild == 0) {
       await _announceNewApps(prefs, client, notify, catalogKey);
       if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+      await deliver?.call(od is ReleaseFound ? od.release : null);
       return true;
     }
 
-    final co = await fetchLatest(client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
+    final co = await checkRelease(prefs, client, repo: kCompanionRepo, jsonAsset: 'companion-release.json', beta: beta);
     // A required update is announced even when the rider skipped it.
     final required = co is ReleaseFound && updateRequired(co.release, installedBuild: kCompanionBuild);
     final coNotice = decideNotice(
@@ -67,6 +75,7 @@ Future<bool> runUpdateCheck({
     }
     await _announceNewApps(prefs, client, notify, catalogKey);
     if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+    await deliver?.call(od is ReleaseFound ? od.release : null);
     return true;
   } catch (_) {
     return false;
