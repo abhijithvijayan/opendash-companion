@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import '../adb/adb.dart';
@@ -57,12 +58,16 @@ HandoffStep inboxHandoffStep(
 
 /// Leaves [payload] in OpenDash's inbox as [file], written aside and moved
 /// into place, so OpenDash never reads half of it.
-Future<void> stageInboxFile(Adb adb, String file, String payload) async {
+Future<void> stageInboxFile(Adb adb, String file, String payload) => stageInboxBytes(adb, file, utf8.encode(payload));
+
+/// [stageInboxFile] for bytes. [file] may name a folder of the inbox, which
+/// must be there.
+Future<void> stageInboxBytes(Adb adb, String file, List<int> bytes) async {
   final remote = '$kOpenDashInbox/$file';
   final dir = await Directory.systemTemp.createTemp('opendash-handoff-');
   try {
-    final local = File('${dir.path}/$file');
-    await local.writeAsString(payload);
+    final local = File('${dir.path}/${file.split('/').last}');
+    await local.writeAsBytes(bytes);
     await adb.push(local.path, '$remote.part');
     if ((await adb.shell('mv $remote.part $remote')).exitCode != 0) {
       await adb.shell('rm -f $remote.part');

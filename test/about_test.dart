@@ -88,7 +88,7 @@ void main() {
     expect(prefs.sendInBackground, isFalse);
   });
 
-  testWidgets('the licence page lists the Android libraries and the font', (tester) async {
+  testWidgets('the licence page lists the Android libraries and the fonts', (tester) async {
     registerLicenses();
     final names = <String>{};
     await tester.runAsync(() async {
@@ -96,6 +96,6 @@ void main() {
         names.addAll(e.packages);
       }
     });
-    expect(names, containsAll(['Archivo', 'Kadb', 'Bouncy Castle', 'spake2-java', 'curve25519-elisabeth']));
+    expect(names, containsAll(['Archivo', 'Barlow Condensed', 'Chakra Petch', 'Kadb', 'Bouncy Castle', 'spake2-java', 'curve25519-elisabeth']));
   });
 }

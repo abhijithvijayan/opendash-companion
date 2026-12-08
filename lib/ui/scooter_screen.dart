@@ -13,6 +13,7 @@ import 'actions.dart';
 import 'install_app.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
+import 'theme_store_card.dart';
 import 'report_actions.dart';
 import 'update_alerts.dart';
 import 'update_notices.dart';
@@ -393,6 +394,7 @@ class _Body extends ConsumerWidget {
             ),
           ],
           if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 10)],
+          if (installed) ...[const ThemeStoreCard(), const SizedBox(height: 10)],
           BetaUpdatesTile(status: status, handsOver: handsOver),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),

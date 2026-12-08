@@ -1,0 +1,708 @@
+// Copied from OpenDash's lib/theme_pack/pack_check.dart by tool/theme_pack_sync.dart. Do not edit.
+import 'dart:math' as math;
+
+import 'package:flutter/painting.dart';
+
+import 'color_maths.dart';
+import 'core_data.dart';
+import 'pack_format.dart';
+import 'pack_scenes.dart';
+import 'palette_check.dart';
+import 'picture_check.dart';
+
+typedef MeasureText = Size Function(String text, {required String family, required double size, required int weight, required bool tabular, double spacing, double? height});
+
+/// One line of [text] as the bundled face draws it.
+Size painterMeasure(String text, {required String family, required double size, required int weight, required bool tabular, double spacing = 0, double? height}) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        fontFamily: family,
+        fontSize: size,
+        fontWeight: FontWeight.values[(weight ~/ 100 - 1).clamp(0, 8)],
+        fontVariations: [FontVariation('wght', weight.toDouble())],
+        fontFeatures: [if (tabular) const FontFeature.tabularFigures()],
+        letterSpacing: spacing,
+        height: height,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  final s = painter.size;
+  painter.dispose();
+  return s;
+}
+
+/// Empty when the pack may be ridden with. Pure: no I/O, no provider.
+/// [pictures] are the pack's assets as OpenDash decoded them.
+List<PackRefusal> checkPack(Pack pack, {Map<String, PackPicture> pictures = const {}, MeasureText measure = painterMeasure}) =>
+    checkPackFully(pack, pictures: pictures, measure: measure).refusals;
+
+/// [checkPack], and the scrim each element needs over a picture.
+({List<PackRefusal> refusals, Map<String, double> scrims}) checkPackFully(Pack pack,
+    {Map<String, PackPicture> pictures = const {}, MeasureText measure = painterMeasure}) {
+  final c = _Check(pack, measure, pictures);
+  c.run();
+  return (refusals: c.result(), scrims: c.scrims);
+}
+
+/// An element where it lands on its face, with what holds it.
+class _Placed {
+  _Placed(this.e, this.rect, this.whens, this.container, {required this.page});
+  final PackElement e;
+  final Rect rect;
+  final List<PackWhen> whens;
+
+  /// Elements are held apart only from others in the same container.
+  final String container;
+
+  /// The page it is on, of a set of pages: two pages never show at once.
+  final String? page;
+  bool get inPages => page != null;
+
+  /// Read or touched: what nothing may be drawn over.
+  bool get read => e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackPages;
+
+  bool get solid => e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackPages;
+
+  /// Core's mode picker: shown only while the rider has opened it from the
+  /// badge, over whatever lies there, as it opens on every theme.
+  bool get opened => e is PackControl && (e as PackControl).name == 'modePicker';
+  /// What core's layers may not lie over; a control answers for what it holds.
+  bool get coreCovers => !container.contains('(control ') && (e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl);
+  bool shows(PackScene s) => whens.every(s.shows);
+}
+
+class _Check {
+  _Check(this.pack, this.measure, this.pictures);
+  final Pack pack;
+  final MeasureText measure;
+  final Map<String, PackPicture> pictures;
+  final scrims = <String, double>{};
+  final _pictureChecked = <String, bool>{};
+  final out = <PackRefusal>[];
+  final placedByFace = <PackFace, List<_Placed>>{};
+  final slotPlaced = <_Placed>[];
+
+  void refuse(PackRule rule, String where, String message, {PackScene? scene, String? palette}) =>
+      out.add(PackRefusal(rule, where, message, scene: scene, palette: palette));
+
+  /// One refusal per mistake, in the first scene it shows.
+  List<PackRefusal> result() {
+    final seen = <String>{};
+    return capRefusals([
+      for (final r in out)
+        if (seen.add('${r.rule.name}|${r.where}|${r.message}|${r.palette}')) r,
+    ]);
+  }
+
+  void run() {
+    for (final problem in pack.host.validate()) {
+      refuse(PackRule.badValue, 'host', 'Core cannot draw this: $problem.');
+    }
+    if (pack.dash case PackElements(:final elements)) {
+      _face(elements, PackFace.dash, PackCore.canvas, 'dash');
+    }
+    if (pack.charging case final charging?) {
+      _face(charging, PackFace.charging, PackCore.chargingCanvas.size, 'charging');
+    }
+    if (pack.lock case final lock?) {
+      _face(lock.elements, PackFace.lock, PackCore.lockFaceFor(pack.host.lockLayout).size, 'lock');
+    }
+    if (pack.host.stripClear && pack.host.statusStrip == 'bottom') _underClearStrip();
+    if (pack.host.stripOnCharging && pack.charging == null) {
+      refuse(PackRule.badValue, 'host.strip.onCharging', 'The strip stays along the bottom only on the pack\'s own charging face, and it has none.');
+    }
+    _slots();
+    for (final palette in pack.palettes) {
+      _palette(palette);
+      for (final MapEntry(key: face, value: placed) in placedByFace.entries) {
+        _colours(face, placed, palette);
+      }
+      _colours(PackFace.dash, slotPlaced, palette, band: !pack.host.stripClear);
+      _clearStrip(palette);
+      if (pack.dash case PackBase(id: 'classic')) _classic(palette);
+    }
+  }
+
+  /// What a pack puts in the strip's slots, each in its slot: checked as a
+  /// face's elements are, on every dash scene and, with the strip on the
+  /// charging face, there too. Core's lamps and keys make room for them.
+  void _slots() {
+    final h = pack.host;
+    final scenes = [for (final s in PackScene.values) if (s.face == PackFace.dash || (s.face == PackFace.charging && h.stripOnCharging)) s];
+    for (final MapEntry(key: name, value: list) in h.slots.entries) {
+      final room = PackCore.stripSlots[name]!;
+      final placed = _place(list, room.topLeft, const [], 'host.strip.slots.$name', room);
+      slotPlaced.addAll(placed);
+      for (final p in placed) {
+        _text(p);
+        _touch(p, slot: true);
+      }
+      for (final scene in scenes) {
+        final shown = [for (final p in placed) if (p.shows(scene)) p];
+        _overlaps(shown, scene);
+        for (final p in shown) {
+          if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor) _movingFloor(p, scene);
+        }
+      }
+    }
+  }
+
+  /// Under a clear strip only the ground lies: what core's icons are held
+  /// to. A shape, a picture or art there would change it unmeasured.
+  void _underClearStrip() {
+    final faces = {
+      'dash': pack.dash is PackElements ? (pack.dash as PackElements).elements : const <PackElement>[],
+      if (pack.host.stripOnCharging) 'charging': pack.charging ?? const <PackElement>[],
+    };
+    for (final list in faces.values) {
+      for (final e in list) {
+        if (e is PackArt) {
+          refuse(PackRule.underCore, e.path, 'Art moves under core\'s clear strip: a clear strip needs a still ground.');
+        } else if ((e is PackShape || e is PackImageElement) && e.rect.deflate(0.5).overlaps(PackCore.stripBand)) {
+          refuse(PackRule.underCore, e.path, 'Lies under core\'s clear strip (${PackCore.stripBand}), whose icons are held to the ground alone.');
+        }
+      }
+    }
+  }
+
+  /// Core's strip with no band of its own: its icons, words and clock are
+  /// held to the grounds under it as a pack's text is.
+  void _clearStrip(PackPalette p) {
+    if (!pack.host.stripClear) return;
+    const at = 'host.strip.clear';
+    final inks = [for (final MapEntry(:key, :value) in PackCore.stripInks.entries) ('core\'s $key', _role(p, key), value)];
+    for (final (name, ink, need) in inks) {
+      for (final (what, ground) in _groundUnder(PackFace.dash, PackCore.stripBand, p)) {
+        final got = contrast(ink, ground);
+        if (got + 1e-9 < need) refuse(PackRule.contrast, at, '$name in the strip on $what: ${got.toStringAsFixed(2)}:1, needs ${need.toStringAsFixed(1)}:1.', palette: p.id);
+      }
+    }
+    _overPictures(at, PackCore.stripBand, inks, _picturesUnder(PackFace.dash, p), p, parked: true, riding: true);
+  }
+
+  List<_Placed> _place(List<PackElement> list, Offset at, List<PackWhen> whens, String container, Rect room, {String? page}) {
+    final placed = <_Placed>[];
+    for (final e in list) {
+      final rect = e.rect.shift(at);
+      if (!room.inflate(0.5).contains(rect.topLeft) || !room.inflate(0.5).contains(rect.bottomRight)) {
+        refuse(PackRule.offCanvas, e.path, 'Reaches past ${container.isEmpty ? 'the face' : 'what holds it'}: $rect is not inside $room.');
+      }
+      final w = [...whens, ?e.when];
+      placed.add(_Placed(e, rect, w, container, page: page));
+      switch (e) {
+        case PackControl():
+          for (final (key, inner) in [('child', e.child), ('childOpen', e.childOpen), ('figure', e.figure), ('reset', e.reset)]) {
+            placed.addAll(_place(inner, rect.topLeft, w, '${e.path}.$key', rect, page: page));
+          }
+        case PackPages():
+          // Core draws the dots in a row of touch cells at the foot.
+          final pageRoom = Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom - PackCore.touchMin);
+          for (final (i, page) in e.pages.indexed) {
+            placed.addAll(_place(page, rect.topLeft, w, '${e.path}[$i]', pageRoom, page: '${e.path}[$i]'));
+          }
+        default:
+      }
+    }
+    return placed;
+  }
+
+  void _face(List<PackElement> elements, PackFace face, Size room, String name) {
+    final placed = _place(elements, Offset.zero, const [], '', Offset.zero & room);
+    placedByFace[face] = placed;
+    final arts = [for (final (i, e) in elements.indexed) if (e is PackArt) (i, e)];
+    for (final (_, extra) in arts.skip(1)) {
+      refuse(PackRule.cap, extra.path, 'At most one art on a face.');
+    }
+    for (final (i, art) in arts.take(1)) {
+      if (i != 0) refuse(PackRule.cap, art.path, 'Art lies under everything: it is the first element of its face.');
+      if ((art.rect.left).abs() > 0.5 || (art.rect.top).abs() > 0.5 || (art.rect.width - room.width).abs() > 0.5 || (art.rect.height - room.height).abs() > 0.5) {
+        refuse(PackRule.cap, art.path, 'Art fills its whole face.');
+      }
+    }
+    for (final p in placed) {
+      _text(p);
+      _touch(p);
+    }
+    final scenes = _scenes(face);
+    _drawnOver(placed, scenes);
+    for (final scene in scenes) {
+      final present = [for (final p in placed) if (p.shows(scene)) p];
+      final shown = [for (final p in present) if (!_faded(p, scene)) p];
+      _underCore(shown, scene);
+      _overlaps(shown, scene);
+      for (final p in shown) {
+        if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor) _movingFloor(p, scene);
+      }
+      if (face == PackFace.dash) _mustHaves(present, scene, name);
+    }
+    if (face == PackFace.dash) {
+      final reach = PackCore.alertReach(stripAtBottom: pack.host.statusStrip == 'bottom');
+      for (final p in placed) {
+        if (_isMustHave(p) && p.rect.deflate(0.5).overlaps(reach)) {
+          refuse(PackRule.mustHave, p.e.path, 'Lies where core\'s banner and call bar reach ($reach), which fades it: a must-have stays in view.');
+        }
+      }
+    }
+  }
+
+  static List<PackScene> _scenes(PackFace face) => [for (final s in PackScene.values) if (s.face == face) s];
+
+  /// Whether the two are ever on screen at once.
+  static bool _together(_Placed a, _Placed b, List<PackScene> scenes) =>
+      !(a.page != null && b.page != null && a.page != b.page) && !_otherModes(a, b) && scenes.any((s) => a.shows(s) && b.shows(s));
+
+  /// Elements are drawn in the order given, so a shape or a picture listed
+  /// after a readout, a gauge or a control it reaches would lie over it.
+  void _drawnOver(List<_Placed> placed, List<PackScene> scenes) {
+    for (final (j, d) in placed.indexed) {
+      if (d.e is! PackShape && d.e is! PackImageElement) continue;
+      for (final s in placed.take(j)) {
+        // The open mode picker lies over what is listed before it, never under what comes after.
+        if (!s.read || d.container.startsWith(s.e.path)) continue;
+        if (!d.rect.deflate(0.5).overlaps(s.rect.deflate(0.5)) || !_together(s, d, scenes)) continue;
+        if (_inHole(s, d) || _frames(d, s.rect)) continue;
+        refuse(PackRule.overlap, d.e.path, 'Is drawn over ${s.e.path}: list what decorates before what it lies under.');
+      }
+    }
+  }
+
+  /// An outline with [r] wholly inside it.
+  static bool _frames(_Placed d, Rect r) {
+    final e = d.e;
+    if (e is! PackShape || e.fill != null || !const {'rect', 'rrect', 'circle'}.contains(e.shape)) return false;
+    final inside = d.rect.deflate(e.strokeWidth);
+    return e.shape == 'circle' ? _inEllipse(inside, r) : inside.contains(r.topLeft) && inside.contains(r.bottomRight);
+  }
+
+  static bool _inEllipse(Rect ellipse, Rect r) {
+    if (ellipse.width <= 0 || ellipse.height <= 0) return false;
+    bool inside(Offset o) {
+      final x = (o.dx - ellipse.center.dx) / (ellipse.width / 2), y = (o.dy - ellipse.center.dy) / (ellipse.height / 2);
+      return x * x + y * y <= 1;
+    }
+
+    return inside(r.topLeft) && inside(r.topRight) && inside(r.bottomLeft) && inside(r.bottomRight);
+  }
+
+  /// Whether [below]'s fill is all that shows under [r]: a shape covers
+  /// what it fills, not its rect.
+  static bool _fills(_Placed below, Rect r) {
+    final e = below.e;
+    final overlap = below.rect.intersect(r);
+    final most = overlap.width > 0 && overlap.height > 0 && overlap.width * overlap.height >= 0.95 * r.width * r.height && below.rect.contains(r.center);
+    return switch (e) {
+      PackControl() => most,
+      PackShape(shape: 'rect') => most,
+      // A corner's arc cuts in about three tenths of its radius.
+      PackShape(shape: 'rrect', :final radius) => most && below.rect.deflate(radius * 0.3).inflate(0.5).contains(r.topLeft) &&
+          below.rect.deflate(radius * 0.3).inflate(0.5).contains(r.bottomRight),
+      PackShape(shape: 'circle') => _inEllipse(below.rect, r),
+      _ => false,
+    };
+  }
+
+  /// Whether [r] reaches the band a path gauge's line is drawn in: within
+  /// half its thickness (and its round caps) of a segment.
+  static bool _onPath(PackGauge g, Offset at, Rect r) {
+    final pts = [for (final p in g.points) p + at];
+    final reach = r.inflate(g.thickness / 2);
+    for (var i = 0; i + 1 < pts.length; i++) {
+      final a = pts[i], b = pts[i + 1];
+      // Walk the segment finely: its stroke is in reach wherever a point is.
+      final steps = ((b - a).distance / 2).ceil().clamp(1, 4000);
+      for (var k = 0; k <= steps; k++) {
+        if (reach.contains(Offset.lerp(a, b, k / steps)!)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// While a banner or the call bar is up, what lies in its reach is faded out.
+  bool _faded(_Placed p, PackScene s) =>
+      (s.alert || s.call) && p.rect.deflate(0.5).overlaps(PackCore.alertReach(stripAtBottom: pack.host.statusStrip == 'bottom'));
+
+  void _underCore(List<_Placed> shown, PackScene scene) {
+    final layers = scene.face == PackFace.lock
+        ? const <CoreLayer>[]
+        : PackCore.standing(
+            stripAtBottom: pack.host.statusStrip == 'bottom',
+            telltales: pack.host.telltales,
+            quickControls: pack.host.quickControls,
+            nav: pack.host.nav,
+            appsEntry: pack.host.appsEntry,
+            scene: scene,
+            stripOnCharging: pack.host.stripOnCharging,
+          );
+    for (final p in shown) {
+      if (!p.coreCovers) continue;
+      for (final l in layers) {
+        if (p.rect.deflate(1.5).overlaps(l.rect)) {
+          refuse(PackRule.underCore, p.e.path, 'Lies under core\'s ${l.name} (${l.rect}).', scene: scene);
+        }
+      }
+    }
+  }
+
+  void _overlaps(List<_Placed> shown, PackScene scene) {
+    final solid = [for (final p in shown) if (p.solid) p];
+    for (var i = 0; i < solid.length; i++) {
+      for (var j = i + 1; j < solid.length; j++) {
+        final a = solid[i], b = solid[j];
+        if (a.container != b.container || a.opened || b.opened) continue;
+        if (_otherModes(a, b)) continue;
+        if (_inHole(a, b) || _inHole(b, a)) continue;
+        if (a.rect.deflate(0.5).overlaps(b.rect.deflate(0.5))) {
+          refuse(PackRule.overlap, b.e.path, 'Lies over ${a.e.path}.', scene: scene);
+        }
+      }
+    }
+  }
+
+  static bool _otherModes(_Placed a, _Placed b) {
+    final ma = {for (final w in a.whens) if (w.mode != null) w.mode}, mb = {for (final w in b.whens) if (w.mode != null) w.mode};
+    return ma.isNotEmpty && mb.isNotEmpty && ma.intersection(mb).isEmpty;
+  }
+
+  /// A readout inside a dial's opening is not on its ring; one beside a
+  /// path gauge's line is not on the line.
+  static bool _inHole(_Placed ring, _Placed other) {
+    final g = ring.e;
+    if (g is PackGauge && g.kind == 'path') return !_onPath(g, ring.rect.topLeft, other.rect);
+    if (g is! PackGauge || g.kind != 'arc') return false;
+    final hole = ring.rect.deflate(g.thickness);
+    return hole.contains(other.rect.topLeft) && hole.contains(other.rect.bottomRight);
+  }
+
+  (String text, String family, double size, int weight, bool tabular, bool free, double spacing, double? height)? _drawn(PackElement e) => switch (e) {
+        PackReadout(:final bind, :final family, :final size, :final weight, :final tabular, :final spacing, :final lineHeight) => (
+            (packBindings[bind]!.widest ?? 'Ag').toUpperCase(),
+            family,
+            size,
+            weight,
+            tabular,
+            packBindings[bind]!.widest == null,
+            spacing,
+            lineHeight,
+          ),
+        PackLabel(:final text, :final family, :final size, :final weight, :final spacing, :final lineHeight) => (text, family, size, weight, false, false, spacing, lineHeight),
+        _ => null,
+      };
+
+  void _text(_Placed p) {
+    final e = p.e;
+    if (e is PackControl && (e.style['labelSize'] as double? ?? PackCore.textFloor) < PackCore.textFloor) {
+      final s = e.style['labelSize']! as double;
+      refuse(PackRule.textFloor, e.path, 'A label of ${s.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)}.');
+    }
+    final d = _drawn(e);
+    if (d == null) return;
+    final (text, family, size, weight, tabular, free, spacing, height) = d;
+    if (size < PackCore.textFloor) {
+      refuse(PackRule.textFloor, e.path, 'Text of ${size.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)} anywhere.');
+      return;
+    }
+    final s = measure(text, family: family, size: size, weight: weight, tabular: tabular, spacing: spacing, height: height);
+    if (s.height > p.rect.height + 0.5 || (!free && s.width > p.rect.width + 0.5)) {
+      refuse(PackRule.textFit, e.path,
+          '"$text" at ${size.toStringAsFixed(0)} px takes ${s.width.ceil()}x${s.height.ceil()}; the rect is ${p.rect.width.floor()}x${p.rect.height.floor()}.');
+    }
+  }
+
+  static double? _drawnSize(PackElement e) => switch (e) {
+        PackReadout(:final size) || PackLabel(:final size) => size,
+        _ => null,
+      };
+
+  void _movingFloor(_Placed p, PackScene scene) {
+    if (!scene.moving) return;
+    final e = p.e;
+    final (double size, bool figure)? d = switch (e) {
+      PackReadout(:final bind, :final size) => (size, packBindings[bind]!.figure),
+      PackLabel(:final size) => (size, false),
+      _ => null,
+    };
+    if (d == null) return;
+    final floor = d.$2 ? PackCore.ridingValue : PackCore.ridingLabel;
+    if (d.$1 < floor) {
+      refuse(PackRule.textFloor, e.path, 'Shown on the move at ${d.$1.toStringAsFixed(0)} px; a ${d.$2 ? 'figure' : 'word'} there is at least ${floor.toStringAsFixed(0)}.',
+          scene: scene);
+    }
+  }
+
+  void _touch(_Placed p, {bool slot = false}) {
+    final e = p.e;
+    if (e is! PackControl) return;
+    final floor = slot ? PackCore.slotTouch : PackCore.controlFloors[e.name]!;
+    void hold(Rect r, String what) {
+      if (r.width + 0.5 < floor.width || r.height + 0.5 < floor.height) {
+        refuse(PackRule.touchFloor, e.path,
+            '$what is ${r.width.floor()}x${r.height.floor()}; a ${e.name} takes a touch in at least ${floor.width.toStringAsFixed(0)}x${floor.height.toStringAsFixed(0)}.');
+      }
+    }
+
+    hold(p.rect, 'The control');
+    if (e.name == 'trip') {
+      for (final (part, list) in [('The figure', e.figure), ('The reset', e.reset)]) {
+        if (list.isEmpty) continue;
+        hold(list.map((x) => x.rect).reduce((a, b) => a.expandToInclude(b)), part);
+      }
+    }
+  }
+
+  static bool _isMustHave(_Placed p) => switch (p.e) {
+        PackReadout(:final bind) => const {'hero.text', 'hero.unit', 'mode.label', 'battery.soc'}.contains(bind),
+        PackControl(:final name) => name == 'modeBadge',
+        _ => false,
+      };
+
+  void _mustHaves(List<_Placed> shown, PackScene scene, String face) {
+    // One shown in a single mode is missing in the others.
+    final top = [for (final p in shown) if (!p.inPages && p.whens.every((w) => w.mode == null)) p];
+    bool has(String bind, {double min = 0}) => top.any((p) => p.e is PackReadout && (p.e as PackReadout).bind == bind && (p.e as PackReadout).size >= min);
+    final missing = [
+      if (!has('hero.text', min: PackCore.ridingValue)) 'the speed (hero.text, at ${PackCore.ridingValue.toStringAsFixed(0)} px or more)',
+      if (!has('hero.unit')) 'its unit (hero.unit)',
+      if (!has('mode.label') && !top.any((p) => p.e is PackControl && (p.e as PackControl).name == 'modeBadge')) 'the mode (mode.label or a modeBadge)',
+      if (!has('battery.soc')) 'the battery (battery.soc)',
+    ];
+    if (missing.isNotEmpty) {
+      refuse(PackRule.mustHave, face, 'Not shown here in every mode, outside pages: ${missing.join(', ')}.', scene: scene);
+    }
+  }
+
+  void _palette(PackPalette p) {
+    final at = 'palettes[${p.id}]';
+    for (final g in modeGaps(p.colors)) {
+      refuse(PackRule.palette, at, 'Two colours a rider could take for each other (${g.replaceAll('~', ' and ')}): $g.', palette: p.id);
+    }
+    for (final g in [...readabilityGaps(p.colors), ...hueGaps(p.colors), ...extrasGaps(p.colors)]) {
+      refuse(PackRule.palette, at, g, palette: p.id);
+    }
+  }
+
+  Color _role(PackPalette p, String name) => p.colors.role(name) ?? p.colors.bone;
+
+  /// Drawn in the accent the dash wears now. `brand` in a palette without
+  /// one is that too, as `PaletteRole.brand` falls back.
+  static bool _live(String c, PackPalette p) => c == 'accent' || c == 'mode' || (c == 'brand' && p.colors.brand == null);
+
+  /// A fill as the grounds it can be: one colour, or each accent by name.
+  List<(String, Color, String?)> _fillGrounds(String what, String fill, PackPalette p) => _live(fill, p)
+      ? [for (final a in p.colors.accents.entries) ('$what in ${a.key}', a.value, a.key)]
+      : [(what, _role(p, fill), null)];
+
+  /// Where the face's ground lies, in the face's own coordinates: a lock
+  /// face is a part of the screen its background fills.
+  Rect _room(PackFace face) {
+    final lock = PackCore.lockFaceFor(pack.host.lockLayout);
+    return face == PackFace.lock ? Rect.fromLTWH(-lock.left, -lock.top, PackCore.canvas.width, PackCore.canvas.height) : Offset.zero & PackCore.canvas;
+  }
+
+  static const _accentRoles = {'eco', 'normal', 'sport', 'hyper', 'diy', 'charging', 'parked'};
+
+  /// Every colour [e] can be drawn in, and the contrast each needs.
+  List<(String, Color, double)> _inks(PackElement e, PackPalette p) {
+    List<(String, Color)> named(String c) => _live(c, p) ? [for (final a in p.colors.accents.entries) (a.key, a.value)] : [(c, _role(p, c))];
+    double floor(String c, double size) => (_live(c, p) || _accentRoles.contains(c)) && size >= 24 ? PackCore.gaugeContrast : PackCore.textContrast;
+    const states = ['ash', 'warning', 'critical'];
+    return switch (e) {
+      PackReadout(:final color, :final size, :final bind) => [
+          for (final (n, c) in named(color)) (n, c, floor(color, size)),
+          if (packBindings[bind]!.stateColoured)
+            for (final s in states) (s, _role(p, s), PackCore.textContrast),
+        ],
+      PackLabel(:final color, :final size) => [for (final (n, c) in named(color)) (n, c, floor(color, size))],
+      PackGauge(:final fill, :final fillByLevel, :final zones) => [
+          for (final f in {fill, for (final z in zones) z.fill})
+            for (final (n, c) in named(f)) (n, c, PackCore.gaugeContrast),
+          if (fillByLevel)
+            for (final s in const ['warning', 'critical']) (s, _role(p, s), PackCore.gaugeContrast),
+        ],
+      PackControl(:final style) when style['foreground'] is String => [
+          for (final (n, c) in named(style['foreground']! as String)) (n, c, PackCore.textContrast),
+        ],
+      _ => const [],
+    };
+  }
+
+  /// The colours of the face's ground under [r], by what laid them.
+  List<(String, Color)> _groundUnder(PackFace face, Rect r, PackPalette p) {
+    final room = _room(face);
+    final grounds = face == PackFace.lock
+        ? [?pack.lock?.background]
+        : pack.backgrounds;
+    if (grounds.isEmpty) return [('the ground (ink)', p.colors.ink)];
+    return [
+      for (final bg in grounds)
+        ...switch (p.light ? bg.light : bg.dark) {
+          PackSolid(:final color) => [('the ground ($color)', _role(p, color))],
+          PackGradient g => [for (final c in _gradientUnder(g, r, room, p)) ('the gradient', c)],
+          // Pictures are measured by the picture check.
+          PackImage() => const <(String, Color)>[],
+        },
+    ];
+  }
+
+  List<Color> _gradientUnder(PackGradient g, Rect r, Rect room, PackPalette p) {
+    Offset at(String name) {
+      final (x, y) = switch (name) {
+        'topLeft' => (-1.0, -1.0),
+        'topCenter' => (0.0, -1.0),
+        'topRight' => (1.0, -1.0),
+        'centerLeft' => (-1.0, 0.0),
+        'center' => (0.0, 0.0),
+        'centerRight' => (1.0, 0.0),
+        'bottomLeft' => (-1.0, 1.0),
+        'bottomCenter' => (0.0, 1.0),
+        _ => (1.0, 1.0),
+      };
+      return room.center + Offset(x * room.width / 2, y * room.height / 2);
+    }
+
+    final b = at(g.begin), e = at(g.end);
+    final axis = e - b;
+    final len2 = axis.dx * axis.dx + axis.dy * axis.dy;
+    double t(Offset o) => len2 == 0 ? 0 : (((o - b).dx * axis.dx + (o - b).dy * axis.dy) / len2).clamp(0.0, 1.0);
+    final ts = [t(r.topLeft), t(r.topRight), t(r.bottomLeft), t(r.bottomRight)];
+    final lo = ts.reduce((a, b) => a < b ? a : b), hi = ts.reduce((a, b) => a > b ? a : b);
+    final colors = [for (final c in g.colors) _role(p, c)];
+    final stops = g.stops ?? [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)];
+    Color colourAt(double x) {
+      if (x <= stops.first) return colors.first;
+      for (var i = 1; i < stops.length; i++) {
+        if (x <= stops[i]) {
+          final span = stops[i] - stops[i - 1];
+          return Color.lerp(colors[i - 1], colors[i], span == 0 ? 1 : (x - stops[i - 1]) / span)!;
+        }
+      }
+      return colors.last;
+    }
+
+    return [colourAt(lo), colourAt(hi), for (var i = 0; i < stops.length; i++) if (stops[i] > lo && stops[i] < hi) colors[i]];
+  }
+
+  /// [band]: the elements lie on core's strip, the palette's ink.
+  void _colours(PackFace face, List<_Placed> placed, PackPalette p, {bool band = false}) {
+    final scenes = _scenes(face);
+    for (final (i, el) in placed.indexed) {
+      final inks = _inks(el.e, p);
+      if (inks.isEmpty) continue;
+      var grounds = band
+          ? [('the strip (ink)', p.colors.ink, null as String?)]
+          : [for (final (what, c) in _groundUnder(face, el.rect, p)) (what, c, null as String?)];
+      var pics = band ? const <(String, PackPicture, Rect)>[] : _picturesUnder(face, p);
+      for (final below in placed.take(i)) {
+        if (!below.rect.overlaps(el.rect) || !_together(below, el, scenes)) continue;
+        if (below.e case final PackImageElement image) {
+          if (_picture(image.asset) case final pic?) pics = [...pics, ('the picture "${image.asset}"', pic, pictureRect(image, below.rect, pic))];
+          continue;
+        }
+        final fill = switch (below.e) {
+          PackShape(:final fill?) => fill,
+          PackControl(:final style) when style['fill'] is String => style['fill']! as String,
+          _ => null,
+        };
+        if (fill == null) continue;
+        final laid = _fillGrounds(below.e.path, fill, p);
+        // One that is not always there with the element is one more ground, never the only one.
+        final always = below.whens.every((w) => el.whens.any((x) => '$x' == '$w'));
+        if (always && _fills(below, el.rect)) {
+          grounds = laid;
+          pics = const [];
+        } else {
+          grounds = [...grounds, ...laid];
+        }
+      }
+      final dash = face == PackFace.dash;
+      _overPictures(el.e.path, el.rect, inks, pics, p,
+          parked: !dash || scenes.any((s) => !s.moving && el.shows(s)), riding: dash && scenes.any((s) => s.moving && el.shows(s)));
+      final accents = p.colors.accents;
+      for (final (name, ink, need) in inks) {
+        for (final (what, ground, accent) in grounds) {
+          // An accent is only ever seen on the same accent.
+          if (accent != null && accents.containsKey(name) && accent != name) continue;
+          final got = contrast(ink, ground);
+          if (got + 1e-9 < need) {
+            refuse(PackRule.contrast, el.e.path, '$name on $what: ${got.toStringAsFixed(2)}:1, needs ${need.toStringAsFixed(1)}:1.', palette: p.id);
+          }
+        }
+      }
+    }
+  }
+
+  /// A usable picture, or null with the reason given once.
+  PackPicture? _picture(String asset) {
+    final p = pictures[asset];
+    final ok = _pictureChecked.putIfAbsent(asset, () {
+      final at = 'assets.$asset';
+      if (p == null) {
+        refuse(PackRule.picture, at, 'The picture was not decoded, so nothing under it can be measured.');
+        return false;
+      }
+      if (p.width < 1 || p.height < 1 || p.width > PackCore.canvas.width || p.height > PackCore.canvas.height) {
+        refuse(PackRule.picture, at, 'A picture is at most 1280x768; this is ${p.width}x${p.height}.');
+        return false;
+      }
+      if (p.rgba.length != p.width * p.height * 4) {
+        refuse(PackRule.picture, at, 'The picture\'s pixels do not match its size.');
+        return false;
+      }
+      return true;
+    });
+    return ok ? p : null;
+  }
+
+  /// The pictures of the face's grounds, as (name, picture, the room it fills).
+  List<(String, PackPicture, Rect)> _picturesUnder(PackFace face, PackPalette p) {
+    final room = _room(face);
+    final grounds = face == PackFace.lock ? [?pack.lock?.background] : pack.backgrounds;
+    return [
+      for (final bg in grounds)
+        if ((p.light ? bg.light : bg.dark) case PackImage(:final asset))
+          if (_picture(asset) case final pic?) ('the picture "$asset"', pic, room),
+    ];
+  }
+
+  /// [inks] over [pics]: the scrim each needs, or a refusal past 60 %.
+  void _overPictures(String path, Rect rect, List<(String, Color, double)> inks, List<(String, PackPicture, Rect)> pics, PackPalette p,
+      {required bool parked, required bool riding}) {
+    for (final (what, pic, room) in pics) {
+      if (!rect.overlaps(room)) continue;
+      for (final (name, ink, need) in inks) {
+        double? worst = 0;
+        for (final moving in [if (parked) false, if (riding) true]) {
+          final s = scrimFor(pic, rect, room: room, ink: p.colors.ink, foreground: ink, floor: need, riding: moving);
+          worst = s == null || worst == null ? null : math.max(worst, s);
+        }
+        if (worst == null) {
+          refuse(PackRule.picture, path, '$name over $what does not reach ${need.toStringAsFixed(1)}:1 even under a 60 % scrim.', palette: p.id);
+        } else {
+          scrims[path] = math.max(scrims[path] ?? 0, worst);
+        }
+      }
+    }
+  }
+
+  /// A recolour over Classic: each of Classic's regions stands in for an element.
+  void _classic(PackPalette p) {
+    final c = p.colors;
+    final weakest = c.stockModes.values.reduce((a, b) => contrast(a, c.ink) <= contrast(b, c.ink) ? a : b);
+    for (final region in PackCore.classicProtected) {
+      final path = 'classic.${region.id}';
+      final inks = region.kind == 'text'
+          ? [('ash', c.ash, PackCore.textContrast)]
+          : [('the weakest mode accent', weakest, PackCore.gaugeContrast)];
+      for (final (name, ink, need) in inks) {
+        for (final (what, ground) in _groundUnder(PackFace.dash, region.rect, p)) {
+          final got = contrast(ink, ground);
+          if (got + 1e-9 < need) refuse(PackRule.contrast, path, '$name on $what: ${got.toStringAsFixed(2)}:1, needs ${need.toStringAsFixed(1)}:1.', palette: p.id);
+        }
+      }
+      _overPictures(path, region.rect, inks, _picturesUnder(PackFace.dash, p), p, parked: true, riding: true);
+    }
+  }
+}

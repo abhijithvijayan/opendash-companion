@@ -8,6 +8,8 @@ void registerLicenses() {
   LicenseRegistry.addLicense(() async* {
     final apache = await rootBundle.loadString('assets/licenses/apache-2.0.txt');
     yield LicenseEntryWithLineBreaks(['Archivo'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(['Barlow Condensed'], await rootBundle.loadString('assets/fonts/OFL-BarlowCondensed.txt'));
+    yield LicenseEntryWithLineBreaks(['Chakra Petch'], await rootBundle.loadString('assets/fonts/OFL-ChakraPetch.txt'));
     yield LicenseEntryWithLineBreaks([
       'Kadb',
       'Okio',

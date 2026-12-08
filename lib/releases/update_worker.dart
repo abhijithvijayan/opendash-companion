@@ -8,6 +8,8 @@ import 'notify.dart';
 import '../scooter/notices.dart';
 import '../state/notices.dart' show noticeScooter;
 import 'release.dart';
+import '../store/store_book.dart';
+import '../store/theme_updates.dart';
 
 /// Headless update check: fetch both apps' releases (on the beta channel
 /// when the rider turned it on here), notify about anything new, and
@@ -55,6 +57,7 @@ Future<bool> runUpdateCheck({
     if (kCompanionBuild == 0) {
       await _announceNewApps(prefs, client, notify, catalogKey);
       if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+      await _themeUpdates(prefs, client, notify);
       await deliver?.call(od is ReleaseFound ? od.release : null);
       return true;
     }
@@ -75,6 +78,7 @@ Future<bool> runUpdateCheck({
     }
     await _announceNewApps(prefs, client, notify, catalogKey);
     if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
+    await _themeUpdates(prefs, client, notify);
     await deliver?.call(od is ReleaseFound ? od.release : null);
     return true;
   } catch (_) {
@@ -107,6 +111,14 @@ Future<void> _announceNewApps(
     }
     await prefs.setSeenItemIds(seen);
     if (seedBuild != null) await prefs.setSeededAtBuild(seedBuild);
+  } catch (_) {}
+}
+
+/// New versions of themes this app sent, from the rider's sources, told
+/// once each. Whatever goes wrong here touches nothing else.
+Future<void> _themeUpdates(Prefs prefs, http.Client client, Future<void> Function(String title, String body) notify) async {
+  try {
+    await announceThemeUpdates(StoreBook(prefs), client, CompanionCatalog.themeKeys, notify);
   } catch (_) {}
 }
 
