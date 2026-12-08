@@ -73,6 +73,15 @@ void main() {
       expect([p.id, p.version, p.url, p.preview, p.minOpenDash], ['dusk', 3, 'https://themes.example.org/v1/dusk-3.odtheme', 'https://themes.example.org/v1/dusk.png', 60000]);
     });
 
+    test('a beta entry is marked; one of an unknown channel is left out', () {
+      final i = parseIndex(jsonEncode({'format': 1, 'name': 'g', 'issued': 1, 'packs': [
+        {...entry(), 'channel': 'beta'},
+        {...entry(), 'id': 'odd', 'channel': 'nightly'},
+      ]}), Uri.parse(index))!;
+      expect(i.packs.single.id, 'dusk');
+      expect(i.packs.single.beta, isTrue);
+    });
+
     test('an entry that does not read is left out on its own; of one id the higher version stays', () {
       final i = parseIndex(jsonEncode({
         'format': 1,

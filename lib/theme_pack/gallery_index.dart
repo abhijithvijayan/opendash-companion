@@ -22,6 +22,7 @@ class GalleryEntry {
     required this.preview,
     this.previewSha256,
     required this.minOpenDash,
+    this.beta = false,
     required this.kind,
   });
 
@@ -30,6 +31,9 @@ class GalleryEntry {
   /// `dark`, `light` or `both`; `both` when the index does not say.
   final String appearance;
   final int version, bytes, minOpenDash;
+
+  /// Shown only to riders on OpenDash's beta channel.
+  final bool beta;
 
   /// Relative to the index, or an https address; null for none.
   final String? preview;
@@ -123,6 +127,9 @@ GalleryEntry? _entry(Object? e) {
   if (appearance is! String || !const {'dark', 'light', 'both'}.contains(appearance)) return null;
   final name = _text(e['name'], 24);
   if (name == null || name.isEmpty) return null;
+  // A channel this reader does not know is never taken for stable.
+  final channel = e['channel'] ?? 'stable';
+  if (channel != 'stable' && channel != 'beta') return null;
   return GalleryEntry(
     id: id,
     version: version,
@@ -137,6 +144,7 @@ GalleryEntry? _entry(Object? e) {
     previewSha256: previewSha is String && _sha.hasMatch(previewSha) ? previewSha : null,
     minOpenDash: min,
     kind: kind,
+    beta: channel == 'beta',
   );
 }
 
