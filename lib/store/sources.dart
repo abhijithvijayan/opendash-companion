@@ -17,8 +17,8 @@ const kSourceUrlMax = 2048;
 
 /// The official gallery, built in by the build that publishes it; empty
 /// until the gallery is published, and then the Sources screen leaves it out.
-const kGalleryUrl = String.fromEnvironment('GALLERY_URL');
-const kGalleryKey = String.fromEnvironment('GALLERY_KEY');
+const kGalleryUrl = String.fromEnvironment('GALLERY_URL', defaultValue: 'https://abhijithvijayan.github.io/opendash-themes/themes/v1/index.json');
+const kGalleryKey = String.fromEnvironment('GALLERY_KEY', defaultValue: 'T9OCKOx82z9bl87vwpSic6yQPlp8OdBWdaZzHdX2ZUU=');
 
 /// The warning a source that is neither the gallery nor recommended gets
 /// once, when the first such source is added.

@@ -180,8 +180,10 @@ void main() {
     testWidgets('a source is added from its link after the one warning, and its theme sent into its own space', (t) async {
       final adb = await connected(t, client: client);
       await toSources(t);
-      expect(find.text('No sources yet.'), findsOneWidget);
-      expect(find.textContaining('gallery'), findsNothing, reason: 'no gallery is built into this build');
+      // The gallery is built in: it is the one source before any is added.
+      expect(find.text('No sources yet.'), findsNothing);
+      expect(find.text('OpenDash gallery'), findsWidgets);
+      expect(find.byKey(const ValueKey('source-$kGalleryUrl')), findsOneWidget);
       await tapOn(t, find.byKey(const ValueKey('add-source')));
       await t.enterText(find.byKey(const ValueKey('source-link')), sourceLinkOf(url: indexUrl, key: key, name: 'Dusk Themes'));
       await tapOn(t, find.byKey(const ValueKey('source-add')));
@@ -234,7 +236,8 @@ void main() {
       await tapOn(t, find.byKey(const ValueKey('remove-source')));
       await tapOn(t, find.byKey(const ValueKey('forget-themes')));
       await tapOn(t, find.byKey(const ValueKey('confirm-remove')));
-      expect(find.text('No sources yet.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('source-$indexUrl')), findsNothing);
+      expect(find.byKey(const ValueKey('source-$kGalleryUrl')), findsOneWidget, reason: 'the gallery stays');
       final container = ProviderScope.containerOf(t.element(find.byType(Scaffold).last));
       expect(container.read(storeBookProvider).sentTo('10.1.1.5'), isEmpty);
     });
