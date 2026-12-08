@@ -12,11 +12,10 @@ import '../store/store_book.dart';
 import '../store/theme_updates.dart';
 import 'providers.dart';
 
-/// The first OpenDash build taken to read theme packs and the rider's own
-/// picture from this app (0.7.0-beta.1, OpenDash's scripts/build-number.sh).
-/// A guess until OpenDash ships them: an older one is sent to only after
-/// the rider is told it may not take them.
-const kOpenDashPackBuild = 69951;
+/// The first OpenDash build that reads theme packs and the rider's own
+/// picture from this app: 0.6.0-beta.10 (OpenDash's scripts/build-number.sh).
+/// An older one is sent to only after the rider is told it may not take them.
+const kOpenDashPackBuild = 59960;
 
 final storeBookProvider = Provider<StoreBook>((ref) => StoreBook(ref.read(prefsProvider)));
 
