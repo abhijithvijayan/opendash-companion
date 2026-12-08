@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
-import 'core_data.dart';
 import 'pack_check.dart';
 import 'pack_format.dart';
 
@@ -47,3 +46,37 @@ double? scrimFor(PackPicture picture, Rect rect,
 /// Per element path, the scrim the installer must store under it. Meant for
 /// a pack [checkPack] passed.
 Map<String, double> scrimsFor(Pack pack, Map<String, PackPicture> pictures) => checkPackFully(pack, pictures: pictures).scrims;
+
+/// The room a picture of the pack is made for, at install, and what is
+/// measured under: the panel, to cover, when a ground uses it; otherwise
+/// the rect and the fit of the first element that shows it. A picture is
+/// made once: a second element of another shape stretches it to its rect.
+({Size size, String fit}) pictureRoom(Pack pack, String asset) {
+  const panel = (size: Size(1280, 768), fit: 'cover');
+  bool grounds(PackBackground b) => [b.dark, b.light].any((g) => g is PackImage && g.asset == asset);
+  if (pack.backgrounds.any(grounds) || (pack.lock?.background != null && grounds(pack.lock!.background!))) return panel;
+  PackImageElement? first(List<PackElement> list) {
+    for (final e in list) {
+      final found = switch (e) {
+        PackImageElement() when e.asset == asset => e,
+        PackControl() => first(e.inner.toList()),
+        PackPages(:final pages) => pages.map(first).nonNulls.firstOrNull,
+        _ => null,
+      };
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  final e = first([if (pack.dash case PackElements(:final elements)) ...elements, ...?pack.charging, ...?pack.lock?.elements]);
+  if (e == null) return panel;
+  return (size: Size(e.rect.width.ceilToDouble(), e.rect.height.ceilToDouble()), fit: e.fit);
+}
+
+/// Where a picture element's pixels land in [rect]: all of it, or for
+/// `contain` the picture's own shape, centred.
+Rect pictureRect(PackImageElement e, Rect rect, PackPicture picture) {
+  if (e.fit != 'contain') return rect;
+  final fitted = applyBoxFit(BoxFit.contain, Size(picture.width.toDouble(), picture.height.toDouble()), rect.size).destination;
+  return Alignment.center.inscribe(fitted, rect);
+}

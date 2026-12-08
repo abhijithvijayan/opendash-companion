@@ -435,7 +435,7 @@
        "rect": [
         0,
         56,
-        240,
+        256,
         80
        ],
        "when": "mediaHasTrack"

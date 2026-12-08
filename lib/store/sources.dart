@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../releases/release.dart' show kUserAgent;
 import '../scooter/catalog_format.dart' show verifyCatalog;
 import '../theme_pack/core_data.dart';
+import '../theme_pack/gallery_index.dart' show galleryKinds;
 import 'pack_handoff.dart';
 import 'picture.dart';
 
@@ -127,7 +128,7 @@ String? _https(Object? v, Uri base) {
 }
 
 /// `index.json` read from [base]: `{"format":1,"name","issued","packs":[{id,
-/// version, name, blurb, sha256, bytes, url, preview, minOpenDash}]}`. An
+/// version, name, blurb, sha256, bytes, url, preview, minOpenDash, kind}]}`. An
 /// entry that does not read is left out on its own; of two with one id, the
 /// higher version stays. Null for a file that is not an index, or one of a
 /// newer format.
@@ -142,6 +143,10 @@ SourceIndex? parseIndex(String json, Uri base) {
   final byId = <String, IndexPack>{};
   for (final e in (j['packs'] as List).take(kIndexMaxPacks)) {
     if (e is! Map) continue;
+    // `hosted` and `linked` read alike (the gallery serves its own copy of
+    // both); any other kind (`paid` is reserved) is skipped, never an error.
+    final kind = e['kind'] ?? 'hosted';
+    if (kind is! String || !galleryKinds.contains(kind)) continue;
     final id = e['id'], version = e['version'], sha = e['sha256'], bytes = e['bytes'], min = e['minOpenDash'];
     final name = _text(e['name'], 24), url = _https(e['url'], base);
     if (id is! String || !_packId.hasMatch(id) || version is! int || version < 1) continue;

@@ -101,7 +101,13 @@ class SourcesNotifier extends Notifier<SourcesState> {
     final f = r as IndexFetched;
     final name = link.name ?? (f.index.name.isNotEmpty ? f.index.name : Uri.parse(link.url).host);
     final s = StoredSource(
-        url: link.url, key: link.key, name: cleanSourceName(name), issued: f.index.issued, indexJson: f.json, addedAt: DateTime.now().millisecondsSinceEpoch);
+        url: link.url,
+        key: link.key,
+        name: cleanSourceName(name),
+        issued: f.index.issued,
+        indexJson: f.json,
+        indexSig: f.sig,
+        addedAt: DateTime.now().millisecondsSinceEpoch);
     await _save([...state.sources, s]);
     return null;
   }

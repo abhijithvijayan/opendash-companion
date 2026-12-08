@@ -279,7 +279,8 @@ class _SourcePacksScreenState extends ConsumerState<SourcePacksScreen> {
       if (!mounted) return;
       if (bytes == null) return _say("${p.name} didn't arrive whole, or isn't the file the source lists. Try again later.");
       final space = spaceOf(s.key);
-      final checked = await checkPackFile(bytes, space: space, scooterBuild: ref.read(connectionProvider).status?.trustedBuild);
+      final gallery = isGallery(s);
+      final checked = await checkPackFile(bytes, space: space, scooterBuild: ref.read(connectionProvider).status?.trustedBuild, fromGallery: gallery);
       if (!mounted) return;
       final pack = checked.pack;
       final refusals = [
@@ -298,7 +299,11 @@ class _SourcePacksScreenState extends ConsumerState<SourcePacksScreen> {
         return;
       }
       final file = PackFile(bytes, space: space, sourceName: s.name);
-      await sendPacks(context, ref, [(file: file, id: pack.id, version: pack.version, name: pack.name)], tryIt: file.sha);
+      // A gallery pack goes with the gallery's signed index: the scooter
+      // checks the signature and only then calls the pack the gallery's.
+      final json = s.indexJson, sig = s.indexSig;
+      await sendPacks(context, ref, [(file: file, id: pack.id, version: pack.version, name: pack.name)],
+          tryIt: file.sha, galleryIndex: gallery && json != null && sig != null ? (json: json, sig: sig) : null);
     } finally {
       if (mounted) setState(() => _busy = null);
     }

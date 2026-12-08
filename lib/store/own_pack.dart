@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
-import '../theme_pack/core_data.dart';
 import '../theme_pack/ground_check.dart';
 import '../theme_pack/pack_check.dart';
 import '../theme_pack/pack_format.dart';
@@ -90,21 +89,30 @@ GroundChecked checkOwnPicture(String theme, String side, PackPicture picture,
   return (refusals: refusals, scrims: scrims);
 }
 
-/// Whether OpenDash draws a pack with a layout of its own. Not yet (phase 2a
-/// takes Classic's layout only); turn on when it does.
-const kLayoutPacks = false;
+/// Whether OpenDash draws a pack with a layout of its own: since its phase 3.
+/// A pack on another pack's layout (`dash.base` other than Classic) still
+/// waits for a newer OpenDash.
+const kLayoutPacks = true;
 
 /// A `.odtheme` read and checked as OpenDash will on arrival: parsed, its
 /// pictures drawn as OpenDash draws them ([decode]), then checked. A pack
 /// for a newer OpenDash than [scooterBuild] is held back too.
-Future<PackChecked> checkPackBytes(List<int> bytes, {Future<PackPicture?> Function(Uint8List) decode = recodeCover, int? scooterBuild}) async {
-  final parsed = parsePack(bytes);
+///
+/// [fromGallery]: the pack's hash is in the gallery's verified index, so it
+/// may take the id of a built-in theme that moved to the gallery, as
+/// OpenDash allows for such a pack.
+Future<PackChecked> checkPackBytes(List<int> bytes,
+    {Future<PackPicture?> Function(Uint8List) decode = recodeCover, int? scooterBuild, bool fromGallery = false}) async {
+  final parsed = parsePack(bytes, fromGallery: fromGallery);
   final pack = parsed.pack;
   if (pack == null) return parsed;
   PackChecked refuse(PackRule rule, String where, String message) => (pack: pack, refusals: [PackRefusal(rule, where, message)]);
   final classicBase = switch (pack.dash) { PackBase(id: 'classic') => true, _ => false };
   if (!kLayoutPacks && !classicBase) {
     return refuse(PackRule.format, 'dash', 'It has a layout of its own, which OpenDash cannot draw yet.');
+  }
+  if (pack.dash case PackBase(:final id) when id != 'classic') {
+    return refuse(PackRule.format, 'dash', "It is drawn on another theme's layout, which OpenDash cannot draw yet.");
   }
   if (pack.minOpenDash case final min? when scooterBuild != null && scooterBuild < min) {
     return refuse(PackRule.format, 'minOpenDash', 'It needs a newer OpenDash than the one on the scooter.');

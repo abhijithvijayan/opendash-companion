@@ -9,7 +9,7 @@ class PackWhen {
   /// For `mode:<name>`: the mode's name as the scooter says it (ECO, NORMAL, SPORT, HYPER, DIY).
   final String? mode;
 
-  static const kinds = {'parked', 'riding', 'navActive', 'mediaHasTrack', 'charging'};
+  static const kinds = {'parked', 'riding', 'navActive', 'navIdle', 'mediaHasTrack', 'charging'};
   static const modes = {'ECO', 'NORMAL', 'SPORT', 'HYPER', 'DIY'};
 
   /// Null when [text] is not one of the closed set.
@@ -55,6 +55,7 @@ enum PackScene {
         'parked' => face == PackFace.dash && !moving,
         'riding' => moving,
         'navActive' => nav,
+        'navIdle' => face == PackFace.dash && !nav,
         'mediaHasTrack' => media,
         'charging' => face == PackFace.charging,
         'mode' => face == PackFace.dash,

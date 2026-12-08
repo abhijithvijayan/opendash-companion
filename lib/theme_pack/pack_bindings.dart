@@ -37,6 +37,7 @@ PackBinding _f({Set<PackFace> faces = _dash}) => PackBinding(BindKind.fraction, 
 /// `test/theme_pack/pack_bindings_test.dart`.
 final packBindings = <String, PackBinding>{
   'hero.text': _t('199', figure: true, state: true),
+  'hero.speed': _t('199', figure: true, state: true),
   'hero.unit': _t('KM/H'),
   'hero.word': _t('PARK ASSIST', state: true),
   'hero.dial': _f(),
@@ -61,6 +62,7 @@ final packBindings = <String, PackBinding>{
   'media.title': _t(null),
   'media.subtitle': _t(null),
   'media.progress': _f(),
+  'media.connected': _t('NO PHONE', state: true),
   'temps.text': _t('-40°C', figure: true, state: true, inside: 'temps'),
   'temps.unit': _t('°C', inside: 'temps'),
   'temps.motor': _t('-40°C', state: true, inside: 'temps'),
@@ -89,6 +91,7 @@ final packBindings = <String, PackBinding>{
   'charging.tenth': _t('.9', faces: _charging),
   'charging.level': _f(faces: _charging),
   'charging.status': _t(null, faces: _charging, state: true),
+  'charging.stale': _t('NO DATA', faces: _charging, state: true),
   'charging.to80At': _t('88:88 PM', faces: _charging),
   'charging.fullAt': _t('88:88 PM', faces: _charging),
   'charging.rateKw': _t('99.9', faces: _charging),

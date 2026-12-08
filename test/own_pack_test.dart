@@ -65,9 +65,24 @@ void main() {
       expect(r.pack!.name, 'Dusk');
     });
 
-    test('one with a layout of its own is held back: OpenDash cannot draw one yet', () async {
+    test('one with a layout of its own passes: OpenDash draws layouts', () async {
       final r = await checkPackBytes(File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync(), decode: decodesAs(flat(8, 10, 14)));
+      expect(r.refusals, isEmpty);
+    });
+
+    test("one on another pack's layout is held back: OpenDash cannot draw one yet", () async {
+      final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
+      j['dash'] = {'base': 'someone-else'};
+      final r = await checkPackBytes(utf8.encode(jsonEncode(j)));
       expect(r.refusals.single.rule, PackRule.format);
+    });
+
+    test("a built-in theme's id that moved to the gallery passes only as a gallery pack", () async {
+      final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
+      j['id'] = 'cockpit';
+      final bytes = utf8.encode(jsonEncode(j));
+      expect((await checkPackBytes(bytes)).pack, isNull);
+      expect((await checkPackBytes(bytes, fromGallery: true)).refusals, isEmpty);
     });
 
     test('its pictures are measured as OpenDash would draw them', () async {

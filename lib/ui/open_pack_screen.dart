@@ -8,7 +8,6 @@ import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import '../store/own_pack.dart';
 import '../store/pack_handoff.dart';
-import '../theme_pack/core_data.dart';
 import '../theme_pack/pack_format.dart';
 import 'pick.dart';
 import 'theme_send.dart';
@@ -18,8 +17,8 @@ typedef CheckedPack = ({Uint8List bytes, Pack? pack, List<String> refusals});
 
 /// Reads and checks [bytes] as a pack: OpenDash's check, the scooter's build,
 /// and the catalogue's withdrawn packs in [space].
-Future<CheckedPack> checkPackFile(Uint8List bytes, {required String space, int? scooterBuild}) async {
-  final r = await checkPackBytes(bytes, scooterBuild: scooterBuild);
+Future<CheckedPack> checkPackFile(Uint8List bytes, {required String space, int? scooterBuild, bool fromGallery = false}) async {
+  final r = await checkPackBytes(bytes, scooterBuild: scooterBuild, fromGallery: fromGallery);
   final pack = r.pack;
   final withdrawn = pack == null
       ? null

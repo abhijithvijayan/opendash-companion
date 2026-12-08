@@ -103,10 +103,12 @@ void main() {
   testWidgets('a theme file that does not pass says why and offers no Send', (t) async {
     await connected(t);
     await t.scrollUntilVisible(find.byKey(const ValueKey('theme-store')), 300, scrollable: find.byType(Scrollable).first);
-    await open(t, OpenPackScreen(initial: File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync()));
+    final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
+    j['dash'] = {'base': 'someone-else'};
+    await open(t, OpenPackScreen(initial: Uint8List.fromList(utf8.encode(jsonEncode(j)))));
     await t.scrollUntilVisible(find.byKey(const ValueKey('pack-refusals')), 200, scrollable: find.byType(Scrollable).last);
     expect(find.byKey(const ValueKey('pack-refusals')), findsOneWidget);
-    expect(find.textContaining('layout of its own'), findsOneWidget);
+    expect(find.textContaining("another theme's layout"), findsOneWidget);
     expect(find.byKey(const ValueKey('send-pack')), findsNothing);
   });
 

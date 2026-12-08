@@ -22,21 +22,30 @@ class SentPack {
 /// A source the rider added: its index address and pinned key, and the
 /// newest verified index seen from it.
 class StoredSource {
-  const StoredSource({required this.url, required this.key, required this.name, this.issued = 0, this.indexJson, this.addedAt = 0});
+  const StoredSource({required this.url, required this.key, required this.name, this.issued = 0, this.indexJson, this.indexSig, this.addedAt = 0});
   final String url, key, name;
   final int issued, addedAt;
 
-  /// The last index taken, verified when taken.
+  /// The last index taken, verified when taken, and its signature: the
+  /// gallery's pair goes to the scooter with a gallery pack, which proves
+  /// there that the pack is the gallery's.
   final String? indexJson;
+  final String? indexSig;
 
   /// One source per address and key: the same address with another key is
   /// another source.
   String get sourceId => '$key $url';
 
-  StoredSource copyWith({String? name, int? issued, String? indexJson}) =>
-      StoredSource(url: url, key: key, name: name ?? this.name, issued: issued ?? this.issued, indexJson: indexJson ?? this.indexJson, addedAt: addedAt);
+  StoredSource copyWith({String? name, int? issued, String? indexJson, String? indexSig}) => StoredSource(
+      url: url,
+      key: key,
+      name: name ?? this.name,
+      issued: issued ?? this.issued,
+      indexJson: indexJson ?? this.indexJson,
+      indexSig: indexSig ?? this.indexSig,
+      addedAt: addedAt);
 
-  Map<String, Object?> toJson() => {'url': url, 'key': key, 'name': name, 'issued': issued, 'index': indexJson, 'addedAt': addedAt};
+  Map<String, Object?> toJson() => {'url': url, 'key': key, 'name': name, 'issued': issued, 'index': indexJson, 'sig': ?indexSig, 'addedAt': addedAt};
 
   static StoredSource? fromJson(Object? j) => switch (j) {
         {'url': String url, 'key': String key, 'name': String name} => StoredSource(
@@ -45,6 +54,7 @@ class StoredSource {
             name: name,
             issued: j['issued'] is int ? j['issued'] as int : 0,
             indexJson: j['index'] is String ? j['index'] as String : null,
+            indexSig: j['sig'] is String ? j['sig'] as String : null,
             addedAt: j['addedAt'] is int ? j['addedAt'] as int : 0,
           ),
         _ => null,

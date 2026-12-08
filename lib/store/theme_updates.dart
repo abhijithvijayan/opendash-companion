@@ -39,7 +39,7 @@ SourceIndex? keptIndex(StoredSource s) => s.indexJson == null ? null : parseInde
 Future<(StoredSource, String?)> refreshSource(http.Client client, StoredSource s) async {
   final r = await fetchIndex(client, url: s.url, key: s.key, issuedFloor: s.issued);
   return switch (r) {
-    IndexFetched(:final index, :final json) => (s.copyWith(issued: index.issued, indexJson: json), null),
+    IndexFetched(:final index, :final json, :final sig) => (s.copyWith(issued: index.issued, indexJson: json, indexSig: sig), null),
     IndexRefused(:final why) => (s, why),
   };
 }

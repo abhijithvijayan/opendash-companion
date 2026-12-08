@@ -130,4 +130,15 @@ void main() {
       expect(adb.log, isEmpty);
     });
   });
+
+  test("a gallery pack goes with the gallery's index and signature, before the pending file", () async {
+    final adb = FakeAdb();
+    await packHandoff(adb, [PackFile(a, space: '0123456789abcdef', sourceName: 'OpenDash gallery')], tryIt: sha(a), galleryIndex: (json: '{"format":1}', sig: 'c2ln'));
+    final s = steps(adb);
+    expect(s.indexOf('push $inbox/theme-packs/index.json.part'), greaterThan(s.indexOf('push $inbox/theme-packs/${sha(a)}.odtheme.part')));
+    expect(s.indexOf('push $inbox/theme-packs/index.json.sig.part'), lessThan(s.indexOf('push $inbox/theme-pack-pending.json.part')));
+    expect(utf8.decode(adb.pushedBytes['$inbox/theme-packs/index.json.part']!), '{"format":1}');
+    expect(utf8.decode(adb.pushedBytes['$inbox/theme-packs/index.json.sig.part']!), 'c2ln');
+    expect(() => packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours')], galleryIndex: (json: 'x' * (kGalleryIndexMaxBytes + 1), sig: '')), throwsArgumentError);
+  });
 }

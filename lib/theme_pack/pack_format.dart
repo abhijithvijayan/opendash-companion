@@ -9,6 +9,10 @@ import 'pack_bindings.dart';
 import 'pack_scenes.dart';
 import 'palette_check.dart';
 
+export 'core_data.dart' show PackCore;
+export 'pack_bindings.dart' show packBindings;
+export 'pack_scenes.dart' show PackFace;
+
 enum PackRule {
   tooBig,
   unreadable,
@@ -107,6 +111,49 @@ class PackBackground {
   final PackGround dark, light;
 }
 
+/// Themes that share one layout, shown together in the picker (`ThemeFamily`).
+class PackFamily {
+  const PackFamily(this.id, this.name, this.blurb);
+  final String id, name, blurb;
+}
+
+/// `LockStyle`'s look, as names: the keys, the slots, the type, Emergency
+/// and the way out. Where the keys stand stays core's.
+class PackLockLook {
+  const PackLockLook({
+    this.keyShape = 'round',
+    this.slantedSlots = false,
+    this.fontFamily,
+    this.accent,
+    this.buttonRadius,
+    this.filledButtons = false,
+    this.upperCase = false,
+    this.emergencyHeight = 56,
+  });
+  final String keyShape;
+  final bool slantedSlots, filledButtons, upperCase;
+  final String? fontFamily, accent;
+  final double? buttonRadius;
+  final double emergencyHeight;
+}
+
+/// `SettingsStyle`, as names.
+class PackSettingsLook {
+  const PackSettingsLook({this.fontFamily, this.upperCase = false, this.accent = 'bone', this.header = 'ash', this.radius, this.slanted = false, this.filled = false});
+  final String? fontFamily;
+  final bool upperCase, slanted, filled;
+  final String accent, header;
+  final double? radius;
+}
+
+/// `VolumeLook`'s meter, as names: where it stands on the dash.
+class PackVolumeLook {
+  const PackVolumeLook(this.at, {this.fontFamily, this.accent, this.onCharging = false});
+  final Offset at;
+  final String? fontFamily, accent;
+  final bool onCharging;
+}
+
 /// `HostChoices`, as names.
 class PackHost {
   const PackHost({
@@ -120,6 +167,19 @@ class PackHost {
     this.shadeFamily,
     this.shadeAccent,
     this.settingsKey = false,
+    this.slots = const {},
+    this.stripClear = false,
+    this.stripOnCharging = false,
+    this.lockLayout = 'side',
+    this.lockPalette,
+    this.lockLook = const PackLockLook(),
+    this.settings = const PackSettingsLook(),
+    this.chromeFamily,
+    this.chromeUpperCase = false,
+    this.volume,
+    this.badgeTop,
+    this.badgeOnCharging = false,
+    this.noticeAt,
   });
   final String statusStrip, quickControls, telltales, nav;
   final Set<String> appsEntry;
@@ -127,15 +187,43 @@ class PackHost {
   final double shadeRadius;
   final String? shadeFamily, shadeAccent;
 
+  /// `strip.slots`: slot name (`leading`, `centre`) to what is drawn there,
+  /// rects relative to the slot (`PackCore.stripSlots`).
+  final Map<String, List<PackElement>> slots;
+  final bool stripClear, stripOnCharging;
+
+  /// `lock.layout`, and `lock.palette`: one of the pack's palettes by id.
+  final String lockLayout;
+  final String? lockPalette;
+
+  /// The rest of `host.lock`, and `host.settings`, `host.chrome`,
+  /// `host.volume`, `host.badge`, `host.noticeAt`: core's own choices,
+  /// each read in a range `HostChoices.validate()` already allows.
+  final PackLockLook lockLook;
+  final PackSettingsLook settings;
+  final String? chromeFamily;
+  final bool chromeUpperCase;
+  final PackVolumeLook? volume;
+  final double? badgeTop;
+  final bool badgeOnCharging;
+  final Offset? noticeAt;
+
   static const strips = {'top', 'bottom'};
   static const pulls = {'rightEdge', 'topPull', 'topRightPull'};
   static const entries = {'swipeUp', 'clusterKey'};
   static const anchors = {'belowStatus', 'inStatus', 'statusLeft'};
   static const navs = {'bar', 'cluster'};
+  static const lockLayouts = {'side', 'centre'};
+
+  /// `PaletteRole` by name: what a host choice may colour with. Never the
+  /// warning or fault colour, which are core's.
+  static const roles = {'ink', 'inkLift', 'bone', 'ash', 'slate', 'eco', 'normal', 'sport', 'hyper', 'charging', 'parked', 'brand'};
 
   /// The rules of `HostChoices.validate()` this subset can break, held equal by a test.
   List<String> validate() => [
         if (appsEntry.isEmpty) 'no way into Apps',
+        if (statusStrip != 'bottom' && (slots.isNotEmpty || stripClear || stripOnCharging))
+          'the strip\'s slots, a clear strip and the strip on the charging face need the status strip at the bottom',
         if (statusStrip == 'bottom' && quickControls != 'rightEdge') 'quick controls pulled from the top need the status strip at the top',
         if (statusStrip == 'bottom' && telltales != 'belowStatus') 'tell-tales in a bottom strip would sit at the edge furthest from the road',
         if (shade && quickControls == 'topRightPull') 'a quick shade has no room in the panel pulled from the top-right',
@@ -172,19 +260,29 @@ sealed class PackElement {
 
 class PackReadout extends PackElement {
   const PackReadout(super.path, super.rect, super.when, super.entrance,
-      {required this.bind, required this.size, required this.family, required this.weight, required this.color, required this.align, required this.tabular});
+      {required this.bind, required this.size, required this.family, required this.weight, required this.color, required this.align, required this.tabular, this.spacing = 0, this.lineHeight, this.upperCase = false});
   final String bind, family, color, align;
   final double size;
   final int weight;
   final bool tabular;
+
+  /// The reading in capitals (`km/h` as `KM/H`); the widest is measured so.
+  final bool upperCase;
+
+  /// Letter spacing in design pixels, and the line's height as a multiple
+  /// of the size (null: the face's own), as the check measures them.
+  final double spacing;
+  final double? lineHeight;
 }
 
 class PackLabel extends PackElement {
   const PackLabel(super.path, super.rect, super.when, super.entrance,
-      {required this.text, required this.size, required this.family, required this.weight, required this.color, required this.align});
+      {required this.text, required this.size, required this.family, required this.weight, required this.color, required this.align, this.spacing = 0, this.lineHeight});
   final String text, family, color, align;
   final double size;
   final int weight;
+  final double spacing;
+  final double? lineHeight;
 }
 
 class PackGauge extends PackElement {
@@ -198,14 +296,44 @@ class PackGauge extends PackElement {
       required this.start,
       required this.sweep,
       required this.axis,
-      required this.count});
+      required this.count,
+      this.zones = const [],
+      this.gap = 4,
+      this.lean = 0,
+      this.points = const []});
 
-  /// arc, bar or segments.
+  /// arc, bar, segments or path.
   final String kind, bind, fill, axis;
   final String? track;
   final bool fillByLevel;
   final double thickness, start, sweep;
   final int count;
+
+  /// From where along the gauge (0 to 1) the fill takes another colour:
+  /// the colour of the gauge's place, never of its value.
+  final List<PackZone> zones;
+
+  /// Segments: the room between two, and how far each leans (a share of its
+  /// height, as a slanted cut).
+  final double gap, lean;
+
+  /// A path gauge: the line it fills along, in its rect.
+  final List<Offset> points;
+
+  /// The fill at [at] along the gauge: the last zone it has reached.
+  String fillAt(double at) {
+    var f = fill;
+    for (final z in zones) {
+      if (at + 1e-9 >= z.from) f = z.fill;
+    }
+    return f;
+  }
+}
+
+class PackZone {
+  const PackZone(this.from, this.fill);
+  final double from;
+  final String fill;
 }
 
 class PackShape extends PackElement {
@@ -278,7 +406,8 @@ class Pack {
   final String id, name, blurb, appearance;
   final PackCredits credits;
   final int? minOpenDash;
-  final String? family, preview;
+  final PackFamily? family;
+  final String? preview;
   final bool baseable, ownPicture;
   final List<PackPalette> palettes;
   final Map<String, PackAsset> assets;
@@ -291,7 +420,13 @@ class Pack {
 
 /// Reads a pack file. Never throws: a file that cannot be ridden with comes
 /// back with no pack and the reasons.
-({Pack? pack, List<PackRefusal> refusals}) parsePack(List<int> bytes) {
+///
+/// [bundled]: a pack shipped inside OpenDash, the only kind that may take a
+/// built-in theme's plain id (`apex`), as the code theme it replaces.
+/// [fromGallery]: a pack whose hash a verified gallery index lists, which
+/// may take the id of a built-in theme that moved to the gallery
+/// ([PackCore.galleryIds]).
+({Pack? pack, List<PackRefusal> refusals}) parsePack(List<int> bytes, {bool bundled = false, bool fromGallery = false}) {
   if (bytes.length > PackCore.maxBytes) {
     return (pack: null, refusals: [const PackRefusal(PackRule.tooBig, 'file', 'A pack may be at most 3 MB.')]);
   }
@@ -310,7 +445,7 @@ class Pack {
   } on FormatException {
     return (pack: null, refusals: [const PackRefusal(PackRule.unreadable, 'file', 'The file is not JSON.')]);
   }
-  final r = _Reader();
+  final r = _Reader(bundled: bundled, fromGallery: fromGallery);
   Pack? pack;
   try {
     pack = r.pack(json);
@@ -361,17 +496,21 @@ const _roles = PackColors.roles;
 const _signals = {'critical', 'warning'};
 const _alignments = {'topLeft', 'topCenter', 'topRight', 'centerLeft', 'center', 'centerRight', 'bottomLeft', 'bottomCenter', 'bottomRight'};
 const _wrapping = {'modeBadge', 'temps', 'shortcutKey', 'chargeLimitKey', 'volumeKey'};
-const _styleKeys = {'fill', 'foreground', 'border', 'radius', 'fontFamily', 'labelSize', 'upperCase', 'onGround'};
+const _styleKeys = {'fill', 'foreground', 'border', 'radius', 'fontFamily', 'labelSize', 'upperCase', 'onGround', 'primary', 'rowShape'};
+const _primaryKeys = {'fill', 'foreground', 'border', 'radius'};
 const _common = {'kind', 'rect', 'when', 'entrance'};
 
 const _newer = 'needs a newer OpenDash';
 
 class _Reader {
+  _Reader({this.bundled = false, this.fromGallery = false});
+  final bool bundled, fromGallery;
   final refusals = <PackRefusal>[];
   Set<String> extras = {};
   Set<String> assetKeys = {};
   bool complete = false;
   final usedAssets = <(String, String)>[];
+  Set<String> paletteIds = {};
 
   void refuse(PackRule rule, String where, String message) => refusals.add(PackRefusal(rule, where, message));
   void bad(String where, String message) => refuse(PackRule.badValue, where, message);
@@ -515,6 +654,15 @@ class _Reader {
     return Rect.fromLTWH(n[0], n[1], n[2], n[3]);
   }
 
+  /// [x, y] on the canvas.
+  Offset? point(Object? v, String where) {
+    if (v is! List || v.length != 2 || v.any((n) => n is! num || !n.isFinite || n < 0 || n > 1280)) {
+      bad(where, 'A point is [x, y] on the canvas.');
+      return null;
+    }
+    return Offset((v[0] as num).toDouble(), (v[1] as num).toDouble());
+  }
+
   String? asset(Map<String, dynamic> m, String key, String where, {bool required = false}) {
     final v = str(m, key, where, required: required, max: 24);
     if (v != null) usedAssets.add((v, _join(where, key)));
@@ -540,14 +688,23 @@ class _Reader {
     if (refusals.any((r) => r.rule == PackRule.unknownKey)) throw _Stop();
 
     final id = str(m, 'id', '', required: true, max: 24, pattern: _id);
-    if (id != null && PackCore.builtInIds.contains(id)) bad('id', '"$id" is a built-in theme\'s.');
+    if (id != null && PackCore.builtInIds.contains(id) && !bundled && !(fromGallery && PackCore.galleryIds.contains(id))) bad('id', '"$id" is a built-in theme\'s.');
     final version = integer(m, 'version', '', required: true, min: 1);
     final name = str(m, 'name', '', required: true, max: 24);
     final blurb = str(m, 'blurb', '', max: 80) ?? '';
     final credits = _credits(m['credits']);
     final minOpenDash = integer(m, 'minOpenDash', '');
     final appearance = str(m, 'appearance', '', required: true, oneOf: const {'dark', 'light', 'both'});
-    final family = str(m, 'family', '', max: 24, pattern: _id);
+    PackFamily? family;
+    if (m['family'] != null) {
+      final fm = map(m['family'], 'family', const {'id', 'name', 'blurb'}, required: const {'id', 'name'});
+      if (fm != null) {
+        final fid = str(fm, 'id', 'family', required: true, max: 24, pattern: _id);
+        final fname = str(fm, 'name', 'family', required: true, max: 24);
+        final fblurb = str(fm, 'blurb', 'family', max: 80) ?? '';
+        if (fid != null && fname != null) family = PackFamily(fid, fname, fblurb);
+      }
+    }
     final baseable = boolean(m, 'baseable', '') ?? false;
     final ownPicture = boolean(m, 'ownPicture', '') ?? false;
 
@@ -765,6 +922,7 @@ class _Reader {
       ));
     }
     extras = {...extras, ...?extraNames};
+    paletteIds = ids;
     complete = out.length == l.length;
     return out;
   }
@@ -831,8 +989,101 @@ class _Reader {
 
   PackHost? _host(Object? v) {
     if (v == null) return null;
-    final m = map(v, 'host', const {'statusStrip', 'quickControls', 'appsEntry', 'telltales', 'nav', 'shade', 'settingsKey'});
+    final m = map(v, 'host', const {'statusStrip', 'quickControls', 'appsEntry', 'telltales', 'nav', 'shade', 'settingsKey', 'strip', 'lock', 'settings', 'chrome', 'volume', 'badge', 'noticeAt'});
     if (m == null) return null;
+    final slots = <String, List<PackElement>>{};
+    var clear = false, onCharging = false;
+    if (m['strip'] != null) {
+      final sm = map(m['strip'], 'host.strip', const {'slots', 'clear', 'onCharging'});
+      if (sm != null) {
+        clear = boolean(sm, 'clear', 'host.strip') ?? false;
+        onCharging = boolean(sm, 'onCharging', 'host.strip') ?? false;
+        if (sm['slots'] != null) {
+          final slm = map(sm['slots'], 'host.strip.slots', PackCore.stripSlots.keys.toSet());
+          if (slm != null) {
+            for (final name in PackCore.stripSlots.keys) {
+              if (slm[name] != null) slots[name] = _face(slm[name], 'host.strip.slots.$name', PackFace.dash, slot: true);
+            }
+          }
+        }
+      }
+    }
+    var lockLayout = 'side';
+    String? lockPalette;
+    var lockLook = const PackLockLook();
+    if (m['lock'] != null) {
+      const at = 'host.lock';
+      final lm = map(m['lock'], at, const {
+        'layout', 'palette', 'keyShape', 'slantedSlots', 'fontFamily', 'accent', 'buttonRadius', 'filledButtons', 'upperCase', 'emergencyHeight', //
+      });
+      if (lm != null) {
+        lockLayout = str(lm, 'layout', at, oneOf: PackHost.lockLayouts) ?? 'side';
+        lockPalette = str(lm, 'palette', at, max: 24);
+        if (lockPalette != null && complete && !paletteIds.contains(lockPalette)) {
+          bad('host.lock.palette', '"$lockPalette" is not one of the pack\'s palettes.');
+        }
+        lockLook = PackLockLook(
+          keyShape: str(lm, 'keyShape', at, oneOf: const {'round', 'square'}) ?? 'round',
+          slantedSlots: boolean(lm, 'slantedSlots', at) ?? false,
+          fontFamily: str(lm, 'fontFamily', at, oneOf: PackCore.families.toSet()),
+          accent: str(lm, 'accent', at, oneOf: PackHost.roles),
+          buttonRadius: number(lm, 'buttonRadius', at, max: 64),
+          filledButtons: boolean(lm, 'filledButtons', at) ?? false,
+          upperCase: boolean(lm, 'upperCase', at) ?? false,
+          emergencyHeight: number(lm, 'emergencyHeight', at, min: 56, max: 112) ?? 56,
+        );
+      }
+    }
+    var settings = const PackSettingsLook();
+    if (m['settings'] != null) {
+      const at = 'host.settings';
+      final sm = map(m['settings'], at, const {'fontFamily', 'upperCase', 'accent', 'header', 'radius', 'slanted', 'filled'});
+      if (sm != null) {
+        settings = PackSettingsLook(
+          fontFamily: str(sm, 'fontFamily', at, oneOf: PackCore.families.toSet()),
+          upperCase: boolean(sm, 'upperCase', at) ?? false,
+          accent: str(sm, 'accent', at, oneOf: PackHost.roles) ?? 'bone',
+          header: str(sm, 'header', at, oneOf: PackHost.roles) ?? 'ash',
+          radius: number(sm, 'radius', at, max: 64),
+          slanted: boolean(sm, 'slanted', at) ?? false,
+          filled: boolean(sm, 'filled', at) ?? false,
+        );
+      }
+    }
+    String? chromeFamily;
+    var chromeUpper = false;
+    if (m['chrome'] != null) {
+      final cm = map(m['chrome'], 'host.chrome', const {'fontFamily', 'upperCase'});
+      if (cm != null) {
+        chromeFamily = str(cm, 'fontFamily', 'host.chrome', oneOf: PackCore.families.toSet());
+        chromeUpper = boolean(cm, 'upperCase', 'host.chrome') ?? false;
+      }
+    }
+    PackVolumeLook? volume;
+    if (m['volume'] != null) {
+      const at = 'host.volume';
+      final vm = map(m['volume'], at, const {'at', 'fontFamily', 'accent', 'onCharging'}, required: const {'at'});
+      final o = vm == null ? null : point(vm['at'], '$at.at');
+      // The meter lies on the dashboard, under the strip: `VolumeLook`'s rule.
+      if (o != null && (o.dx < 0 || o.dx + PackCore.volumeMeter.width > 1280 || o.dy < 72 || o.dy + PackCore.volumeMeter.height > 768)) {
+        bad('$at.at', 'The volume meter (${PackCore.volumeMeter.width.toInt()}x${PackCore.volumeMeter.height.toInt()}) lies on the dashboard, under the status strip.');
+      } else if (vm != null && o != null) {
+        volume = PackVolumeLook(o,
+            fontFamily: str(vm, 'fontFamily', at, oneOf: PackCore.families.toSet()),
+            accent: str(vm, 'accent', at, oneOf: PackHost.roles),
+            onCharging: boolean(vm, 'onCharging', at) ?? false);
+      }
+    }
+    double? badgeTop;
+    var badgeOnCharging = false;
+    if (m['badge'] != null) {
+      final bm = map(m['badge'], 'host.badge', const {'top', 'onCharging'}, required: const {'top'});
+      if (bm != null) {
+        badgeTop = number(bm, 'top', 'host.badge', required: true, min: 72, max: 768 - 40);
+        badgeOnCharging = boolean(bm, 'onCharging', 'host.badge') ?? false;
+      }
+    }
+    final noticeAt = m['noticeAt'] == null ? null : point(m['noticeAt'], 'host.noticeAt');
     final entries = <String>{};
     if (list(m, 'appsEntry', 'host', max: 2) case final l?) {
       for (final (i, e) in l.indexed) {
@@ -862,6 +1113,19 @@ class _Reader {
       shadeFamily: shadeFamily,
       shadeAccent: shadeAccent,
       settingsKey: boolean(m, 'settingsKey', 'host') ?? false,
+      slots: slots,
+      stripClear: clear,
+      stripOnCharging: onCharging,
+      lockLayout: lockLayout,
+      lockPalette: lockPalette,
+      lockLook: lockLook,
+      settings: settings,
+      chromeFamily: chromeFamily,
+      chromeUpperCase: chromeUpper,
+      volume: volume,
+      badgeTop: badgeTop,
+      badgeOnCharging: badgeOnCharging,
+      noticeAt: noticeAt,
     );
   }
 
@@ -885,16 +1149,17 @@ class _Reader {
   }
 
   /// A face's element list, with its caps.
-  List<PackElement> _face(Object? v, String at, PackFace face) {
+  List<PackElement> _face(Object? v, String at, PackFace face, {bool slot = false}) {
     if (v is! List) {
       bad(at, 'Expected a list of elements.');
       return const [];
     }
-    final ctx = _Face(face);
+    final ctx = _Face(face)..slot = slot;
     final out = _elements(v, at, ctx, _Nest.top);
-    final faceName = at.split('.').first;
-    if (ctx.count > PackCore.maxElements) {
-      refuse(PackRule.cap, faceName, 'At most ${PackCore.maxElements} elements on a face; this has ${ctx.count}.');
+    final faceName = slot ? at : at.split('.').first;
+    final cap = slot ? PackCore.maxSlotElements : PackCore.maxElements;
+    if (ctx.count > cap) {
+      refuse(PackRule.cap, faceName, 'At most $cap elements ${slot ? 'in a slot' : 'on a face'}; this has ${ctx.count}.');
     }
     if (ctx.labels > PackCore.maxLabels) {
       refuse(PackRule.cap, '$faceName: labels', 'At most ${PackCore.maxLabels} labels on a face; this has ${ctx.labels}.');
@@ -914,13 +1179,13 @@ class _Reader {
       return null;
     }
     final kind = v['kind'];
-    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'shape', 'image', 'control', 'pages', 'art'};
+    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'shape', 'image', 'control', 'pages', 'art'};
     if (kind is! String || !kinds.contains(kind)) {
       refuse(PackRule.unknownKind, at0, '"$kind" is not an element this OpenDash knows: the pack $_newer.');
       return null;
     }
     final desc = switch (kind) {
-      'readout' || 'arc' || 'bar' || 'segments' => '$kind ${v['bind']}',
+      'readout' || 'arc' || 'bar' || 'segments' || 'path' => '$kind ${v['bind']}',
       'label' => 'label "${v['text']}"',
       'shape' => 'shape ${v['shape']}',
       'control' => 'control ${v['name']}',
@@ -941,14 +1206,23 @@ class _Reader {
       bad(at, 'Art goes only on the face itself.');
       return null;
     }
+    if (ctx.slot && !const {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'control'}.contains(kind)) {
+      bad(at, 'A strip slot holds readouts, gauges and the strip\'s keys only.');
+      return null;
+    }
+    if (ctx.slot && kind == 'control' && !PackCore.slotControls.contains(v['name'])) {
+      bad(at, 'A strip slot holds only the strip\'s keys: ${PackCore.slotControls.join(', ')}.');
+      return null;
+    }
     final allowed = {
       ..._common,
       ...switch (kind) {
-        'readout' => const {'bind', 'size', 'family', 'weight', 'color', 'align', 'tabular'},
-        'label' => const {'text', 'size', 'family', 'weight', 'color', 'align'},
-        'arc' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'start', 'sweep'},
-        'bar' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis'},
-        'segments' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis', 'count'},
+        'readout' => const {'bind', 'size', 'family', 'weight', 'color', 'align', 'tabular', 'spacing', 'lineHeight', 'upperCase'},
+        'label' => const {'text', 'size', 'family', 'weight', 'color', 'align', 'spacing', 'lineHeight'},
+        'arc' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'start', 'sweep', 'zones'},
+        'bar' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis', 'zones'},
+        'segments' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis', 'count', 'zones', 'gap', 'lean'},
+        'path' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'points', 'zones'},
         'shape' => const {'shape', 'fill', 'stroke', 'strokeWidth', 'radius', 'points'},
         'image' => const {'asset', 'fit', 'opacity'},
         'control' => const {'name', 'style', 'child', 'childOpen', 'figure', 'reset'},
@@ -964,7 +1238,7 @@ class _Reader {
     if (m['when'] != null) {
       final w = m['when'];
       when = w is String ? PackWhen.parse(w) : null;
-      if (when == null) bad(_join(at, 'when'), '"$w" is not one of parked, riding, navActive, mediaHasTrack, charging, mode:<MODE>.');
+      if (when == null) bad(_join(at, 'when'), '"$w" is not one of parked, riding, navActive, navIdle, mediaHasTrack, charging, mode:<MODE>.');
     }
     final entrance = str(m, 'entrance', at, oneOf: const {'none', 'fade', 'sweep'}) ?? 'none';
     if (refusals.where((r) => r.rule == PackRule.unknownKey).length > unknownBefore) return null;
@@ -980,7 +1254,12 @@ class _Reader {
         bad(_join(at, 'bind'), want == BindKind.text ? '"$b" is a gauge\'s 0 to 1, not text.' : '"$b" is text, not a gauge\'s 0 to 1.');
         return null;
       }
-      if (!binding.faces.contains(ctx.face)) {
+      if (ctx.slot) {
+        if (!binding.faces.contains(PackFace.dash) && !(binding.faces.contains(PackFace.charging) && when?.kind == 'charging')) {
+          bad(_join(at, 'bind'), '"$b" is shown in the strip only on the charging face: give it "when": "charging".');
+          return null;
+        }
+      } else if (!binding.faces.contains(ctx.face)) {
         bad(_join(at, 'bind'), '"$b" is not shown on the ${ctx.face.name} face.');
         return null;
       }
@@ -1000,6 +1279,29 @@ class _Reader {
     }
 
     String align() => str(m, 'align', at, oneOf: const {'left', 'center', 'right'}) ?? 'left';
+    double spacing() => number(m, 'spacing', at, min: -10, max: 20) ?? 0;
+    double? lineHeight() => number(m, 'lineHeight', at, min: 0.8, max: 2);
+
+    /// Points [x, y] inside the element's rect, 2 or 3 at least.
+    List<Offset> points(int least) {
+      final out = <Offset>[];
+      if (list(m, 'points', at, max: PackCore.maxPolyPoints, required: true) case final pl?) {
+        for (final (i, p) in pl.indexed) {
+          if (p is! List || p.length != 2 || p.any((n) => n is! num || !n.isFinite)) {
+            bad('$at.points[$i]', 'A point is [x, y] inside the element\'s rect.');
+            continue;
+          }
+          final o = Offset((p[0] as num).toDouble(), (p[1] as num).toDouble());
+          if (rect != null && !(Offset.zero & rect.size).inflate(0.01).contains(o)) {
+            bad('$at.points[$i]', 'A point is [x, y] inside the element\'s rect.');
+            continue;
+          }
+          out.add(o);
+        }
+        if (pl.length < least) bad(_join(at, 'points'), 'At least $least points, up to ${PackCore.maxPolyPoints}.');
+      }
+      return out;
+    }
 
     switch (kind) {
       case 'readout':
@@ -1007,8 +1309,10 @@ class _Reader {
         final s = size(), f = family(), w = weight(), a = align();
         final c = colour(m, 'color', at, required: true);
         final tab = boolean(m, 'tabular', at) ?? true;
+        final sp = spacing(), lh = lineHeight(), upper = boolean(m, 'upperCase', at) ?? false;
         if (b == null || c == null || rect == null) return null;
-        return PackReadout(at, rect, when, entrance, bind: b, size: s, family: f, weight: w, color: c, align: a, tabular: tab);
+        return PackReadout(at, rect, when, entrance,
+            bind: b, size: s, family: f, weight: w, color: c, align: a, tabular: tab, spacing: sp, lineHeight: lh, upperCase: upper);
       case 'label':
         ctx.labels++;
         final t = m['text'];
@@ -1028,11 +1332,11 @@ class _Reader {
           refuse(PackRule.label, _join(at, 'text'), 'The label "$t" has a digit; a label may not, so it never reads as a figure.');
           return null;
         }
-        final s = size(), f = family(), w = weight(), a = align();
+        final s = size(), f = family(), w = weight(), a = align(), sp = spacing(), lh = lineHeight();
         final c = colour(m, 'color', at, required: true);
         if (c == null || rect == null) return null;
-        return PackLabel(at, rect, when, entrance, text: t, size: s, family: f, weight: w, color: c, align: a);
-      case 'arc' || 'bar' || 'segments':
+        return PackLabel(at, rect, when, entrance, text: t, size: s, family: f, weight: w, color: c, align: a, spacing: sp, lineHeight: lh);
+      case 'arc' || 'bar' || 'segments' || 'path':
         final b = bind(BindKind.fraction);
         final track = colour(m, 'track', at);
         final byLevel = boolean(m, 'fillByLevel', at) ?? false;
@@ -1042,9 +1346,40 @@ class _Reader {
         final sweep = number(m, 'sweep', at, min: 1, max: 360) ?? 270;
         final axis = str(m, 'axis', at, oneOf: const {'horizontal', 'vertical'}) ?? 'horizontal';
         final count = integer(m, 'count', at, min: 2, max: 40) ?? 10;
+        final gap = number(m, 'gap', at, max: 40) ?? 4;
+        final lean = number(m, 'lean', at, max: 0.45) ?? 0;
+        final pts = kind == 'path' ? points(2) : const <Offset>[];
+        final zones = <PackZone>[];
+        if (list(m, 'zones', at, max: 4) case final zl?) {
+          var last = 0.0;
+          for (final (i, z) in zl.indexed) {
+            final zat = '$at.zones[$i]';
+            final zm = map(z, zat, const {'from', 'fill'}, required: const {'from', 'fill'});
+            if (zm == null) continue;
+            final from = number(zm, 'from', zat, required: true, max: 1);
+            final zf = colour(zm, 'fill', zat, required: true);
+            if (from != null && from <= last && i > 0) bad(_join(zat, 'from'), 'Zones go along the gauge: each starts after the one before.');
+            if (from != null) last = from;
+            if (from != null && zf != null) zones.add(PackZone(from, zf));
+          }
+          if (byLevel && zones.isNotEmpty) bad(_join(at, 'zones'), 'A gauge filled by its level has no zones: the level\'s colour is core\'s.');
+        }
         if (b == null || rect == null) return null;
         return PackGauge(at, rect, when, entrance,
-            kind: kind, bind: b, track: track, fill: fill, fillByLevel: byLevel, thickness: thickness, start: start, sweep: sweep, axis: axis, count: count);
+            kind: kind,
+            bind: b,
+            track: track,
+            fill: fill,
+            fillByLevel: byLevel,
+            thickness: thickness,
+            start: start,
+            sweep: sweep,
+            axis: axis,
+            count: count,
+            zones: zones,
+            gap: gap,
+            lean: lean,
+            points: pts);
       case 'shape':
         final shape = str(m, 'shape', at, required: true, oneOf: const {'rect', 'rrect', 'circle', 'line', 'poly'});
         final fill = colour(m, 'fill', at), stroke = colour(m, 'stroke', at);
@@ -1097,6 +1432,26 @@ class _Reader {
             if (str(sm, 'fontFamily', _join(at, 'style'), oneOf: PackCore.families.toSet()) case final f?) style['fontFamily'] = f;
             for (final k in const ['upperCase', 'onGround']) {
               if (boolean(sm, k, _join(at, 'style')) case final b?) style[k] = b;
+            }
+            if (sm['rowShape'] != null) {
+              if (name != 'modePicker') {
+                bad(_join(at, 'style.rowShape'), 'Only the mode picker has rows.');
+              } else if (str(sm, 'rowShape', _join(at, 'style'), oneOf: const {'rounded', 'slanted'}) case final r?) {
+                style['rowShape'] = r;
+              }
+            }
+            if (sm['primary'] != null) {
+              final pat = _join(at, 'style.primary');
+              if (name != 'mediaTransport') {
+                bad(pat, 'Only the media keys have a primary key.');
+              } else if (map(sm['primary'], pat, _primaryKeys) case final pm?) {
+                final primary = <String, Object>{};
+                for (final k in const ['fill', 'foreground', 'border']) {
+                  if (colour(pm, k, pat) case final c?) primary[k] = c;
+                }
+                if (number(pm, 'radius', pat, max: 400) case final r?) primary['radius'] = r;
+                style['primary'] = primary;
+              }
             }
           }
         }
@@ -1163,6 +1518,9 @@ class _Face {
   final PackFace face;
   int count = 0;
   int labels = 0;
+
+  /// A slot of the status strip, which holds less than a face.
+  bool slot = false;
 }
 
 String _join(String where, String key) => where.isEmpty ? key : '$where.$key';

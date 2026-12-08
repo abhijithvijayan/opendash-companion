@@ -14,6 +14,9 @@ import '../theme_pack/core_data.dart';
 const kPictureMaxBytes = 8 * 1024 * 1024;
 const kSourceNameMax = 24;
 
+/// What OpenDash reads of a gallery index handed over (its `gallery_index.dart`).
+const kGalleryIndexMaxBytes = 512 * 1024, kGallerySigMaxBytes = 1024;
+
 final _space = RegExp(r'^(local|[0-9a-f]{16})$');
 final _sha = RegExp(r'^[0-9a-f]{64}$');
 final _unsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]', unicode: true);
@@ -40,19 +43,29 @@ class PackFile {
 /// `theme-pack-pending.json`, and asks OpenDash to look. [tryIt]: the one it
 /// starts a trial of once installed. A pending file OpenDash has not read
 /// yet keeps its packs behind these, up to its limit. OpenDash checks each
-/// again and is the only judge.
-Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt}) async {
+/// again and is the only judge. [galleryIndex]: the gallery's verified
+/// index and its signature, sent with a gallery pack (`theme-packs/
+/// index.json` and `index.json.sig`): OpenDash verifies them with its own
+/// key, and only then takes the pack as the gallery's.
+Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt, ({String json, String sig})? galleryIndex}) async {
   if (packs.isEmpty || packs.length > PackCore.maxPacks) throw ArgumentError('1 to ${PackCore.maxPacks} packs');
   for (final p in packs) {
     if (!_space.hasMatch(p.space)) throw ArgumentError('space ${p.space}');
     if (p.bytes.length > PackCore.maxBytes) throw ArgumentError('a pack is at most 3 MB');
   }
   if (tryIt != null && !packs.any((p) => p.sha == tryIt)) throw ArgumentError('try is not one of the packs');
+  if (galleryIndex != null && (utf8.encode(galleryIndex.json).length > kGalleryIndexMaxBytes || utf8.encode(galleryIndex.sig).length > kGallerySigMaxBytes)) {
+    throw ArgumentError('the gallery index is too big');
+  }
 
   const dir = 'theme-packs';
   await _mkdir(adb, dir);
   for (final p in packs) {
     await stageInboxBytes(adb, '$dir/${p.sha}.odtheme', p.bytes);
+  }
+  if (galleryIndex != null) {
+    await stageInboxBytes(adb, '$dir/index.json', Uint8List.fromList(utf8.encode(galleryIndex.json)));
+    await stageInboxBytes(adb, '$dir/index.json.sig', Uint8List.fromList(utf8.encode(galleryIndex.sig)));
   }
   final unread = await _unreadPending(adb);
   final shas = {for (final p in packs) p.sha};

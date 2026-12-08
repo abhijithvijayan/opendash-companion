@@ -36,7 +36,9 @@ typedef OutgoingPack = ({PackFile file, String id, int version, String name});
 
 /// Sends [packs] to the connected scooter on the progress screen, then
 /// keeps what was sent. [tryIt]: the one OpenDash tries first.
-Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> packs, {String? tryIt, Future<void> Function()? afterwards}) async {
+/// [galleryIndex]: the gallery's index and signature, sent with a gallery pack.
+Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> packs,
+    {String? tryIt, Future<void> Function()? afterwards, ({String json, String sig})? galleryIndex}) async {
   if (!await _canSend(context, ref) || !context.mounted) return;
   final adb = ref.read(adbProvider);
   final scooter = ref.read(scooterKeyProvider);
@@ -53,7 +55,7 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
           OpStep('send', 'Send to the scooter'),
           (step, changed) async {
             try {
-              await packHandoff(adb, [for (final p in packs) p.file], tryIt: tryIt);
+              await packHandoff(adb, [for (final p in packs) p.file], tryIt: tryIt, galleryIndex: galleryIndex);
             } catch (_) {
               throw const StepError("Couldn't leave the theme on the scooter. Check the connection and try again.");
             }

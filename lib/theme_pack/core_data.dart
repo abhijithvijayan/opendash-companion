@@ -45,24 +45,32 @@ abstract final class PackCore {
       maxPolyPoints = 32,
       maxThirdParty = 16,
       maxPacks = 12,
+      maxSlotElements = 8,
       maxInstalledBytes = 40 * 1024 * 1024;
 
   static const families = ['Archivo', 'Barlow Condensed', 'Chakra Petch'];
+
+  /// `VolumeLook.meterSize`.
+  static const volumeMeter = Size(120, 196);
   static const builtInIds = {'classic', 'apex', 'pulse', 'ember', 'blades', 'ribbon', 'terrain', 'cockpit'};
+
+  /// Built-in themes leaving the app for the gallery (spec §9): the gallery
+  /// may publish a pack under one of these ids, and nobody else.
+  static const galleryIds = {'cockpit'};
 
   /// The least room each of core's controls takes a touch in.
   static const controlFloors = <String, Size>{
     'modeBadge': Size(touchMin, touchMin),
-    // Five rows of at least touchMin.
-    'modePicker': Size(touchMin, 5 * touchMin),
+    // Five rows of at least touchMin, 8 apart.
+    'modePicker': Size(touchMin, 5 * touchMin + 4 * 8),
     'trip': Size(touchMin, touchControl),
     'temps': Size(touchMin, touchMin),
     'appsKey': Size(touchMin, touchMin),
     'settingsKey': Size(touchMin, touchMin),
     'trunkKey': Size(touchMin, touchMin),
     'shortcutKey': Size(touchMin, touchMin),
-    // Previous, play / pause, next.
-    'mediaTransport': Size(3 * touchMin, touchMin),
+    // Previous, play / pause, next, 8 apart.
+    'mediaTransport': Size(3 * touchMin + 2 * 8, touchMin),
     'navClose': Size(touchMin, touchControl),
     // Drawn, never tapped.
     'turnArrow': Size.zero,
@@ -70,8 +78,31 @@ abstract final class PackCore {
     'chargeLimitKey': Size(touchMin, touchMin),
   };
 
+  /// `StripStyle.rectOf`: the slots of the bottom strip, on the canvas.
+  static const stripSlots = <String, Rect>{
+    'leading': Rect.fromLTWH(24, 696, 216, 72),
+    'centre': Rect.fromLTWH(480, 696, 320, 72),
+  };
+
+  /// `StripStyle.band`.
+  static const stripBand = Rect.fromLTWH(0, 696, 1280, 72);
+
+  /// `StripStyle.slotControls`, and the least room each takes a touch in
+  /// there: the strip's height, never under the trip's floor.
+  static const slotControls = {'appsKey', 'settingsKey', 'trunkKey', 'shortcutKey'};
+  static const slotTouch = Size(touchMin, touchControl);
+
+  /// The colours core draws the strip's icons, words and clock in, with the
+  /// contrast each is held to over a ground it does not band.
+  static const stripInks = {'bone': textContrast, 'ash': textContrast, 'warning': textContrast, 'critical': textContrast};
+
   /// `LockStyle().faceRect`: where a lock face is drawn.
   static const lockFace = Rect.fromLTRB(96, 88, 676, 592);
+
+  /// `LockStyle(layout: LockLayout.centre).faceRect`: the band under the keys.
+  static const lockFaceCentre = Rect.fromLTRB(96, 672, 1144, 752);
+
+  static Rect lockFaceFor(String layout) => layout == 'centre' ? lockFaceCentre : lockFace;
 
   /// The charging face has the whole canvas; core's strip stays at the top.
   static const chargingCanvas = Rect.fromLTWH(0, 0, 1280, 768);
@@ -92,9 +123,10 @@ abstract final class PackCore {
     required String nav,
     required Set<String> appsEntry,
     required PackScene scene,
+    bool stripOnCharging = false,
   }) {
     final dash = scene.face == PackFace.dash;
-    final bottom = stripAtBottom && dash;
+    final bottom = stripAtBottom && (dash || (scene.face == PackFace.charging && stripOnCharging));
     return [
       if (bottom) ...[const CoreLayer('turn signals and tell-tales', _top), const CoreLayer('status strip', _bottom)]
       else const CoreLayer('status strip', _top),
@@ -125,6 +157,19 @@ abstract final class PackCore {
     CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
     CoreRegion('face', Rect.fromLTRB(96, 88, 676, 592), 'text'),
   ];
+
+  /// [lockRegions] with the keys in the middle: Emergency left of them, the
+  /// way out and Lock handlebar right of them, the face in a band under.
+  static const lockRegionsCentre = <CoreRegion>[
+    CoreRegion('keypad', Rect.fromLTWH(452, 160, 376, 496), 'text'),
+    CoreRegion('emergency', Rect.fromLTRB(96, 544, 247, 656), 'text'),
+    CoreRegion('way-out', Rect.fromLTRB(852, 160, 1184, 656), 'text'),
+    CoreRegion('heading', Rect.fromLTRB(452, 40, 828, 96), 'text'),
+    CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
+    CoreRegion('face', lockFaceCentre, 'text'),
+  ];
+
+  static List<CoreRegion> lockRegionsFor(String layout) => layout == 'centre' ? lockRegionsCentre : lockRegions;
 
   /// `ClassicTheme().protectedRegions`.
   static const classicProtected = <CoreRegion>[

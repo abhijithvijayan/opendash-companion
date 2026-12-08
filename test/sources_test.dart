@@ -92,6 +92,22 @@ void main() {
       expect([for (final p in i.packs) '${p.id}@${p.version}'], ['dusk@5']);
     });
 
+    test('hosted and linked entries read alike; paid and unknown kinds are skipped, not an error', () {
+      final i = parseIndex(jsonEncode({
+        'format': 1,
+        'name': 'OpenDash gallery',
+        'issued': 2,
+        'packs': [
+          {...entry(id: 'hosted'), 'kind': 'hosted'},
+          {...entry(id: 'linked'), 'kind': 'linked'},
+          {...entry(id: 'paid'), 'kind': 'paid'},
+          {...entry(id: 'later'), 'kind': 'something-new'},
+          entry(id: 'nokind'),
+        ],
+      }), Uri.parse(index))!;
+      expect([for (final p in i.packs) p.id], ['hosted', 'linked', 'nokind']);
+    });
+
     test('a newer format, or not an index, is refused', () {
       expect(parseIndex(jsonEncode({'format': 2, 'name': 'x', 'issued': 1, 'packs': []}), Uri.parse(index)), isNull);
       expect(parseIndex('[]', Uri.parse(index)), isNull);
