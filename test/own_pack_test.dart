@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/store/own_pack.dart';
 import 'package:opendash_companion/theme_pack/pack_format.dart';
@@ -66,6 +66,18 @@ void main() {
     });
 
     test('one with a layout of its own passes: OpenDash draws layouts', () async {
+      // Text is measured in the faces OpenDash bundles, as on the phone.
+      for (final (family, files) in const [
+        ('Archivo', ['Archivo-Variable.ttf']),
+        ('Barlow Condensed', ['BarlowCondensed-Regular.ttf', 'BarlowCondensed-SemiBold.ttf']),
+        ('Chakra Petch', ['ChakraPetch-Bold.ttf']),
+      ]) {
+        final loader = FontLoader(family);
+        for (final f in files) {
+          loader.addFont(Future.value(ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync())));
+        }
+        await loader.load();
+      }
       final r = await checkPackBytes(File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync(), decode: decodesAs(flat(8, 10, 14)));
       expect(r.refusals, isEmpty);
     });
