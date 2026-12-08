@@ -9,7 +9,30 @@ class PackWhen {
   /// For `mode:<name>`: the mode's name as the scooter says it (ECO, NORMAL, SPORT, HYPER, DIY).
   final String? mode;
 
-  static const kinds = {'parked', 'riding', 'navActive', 'navIdle', 'mediaHasTrack', 'charging'};
+  static const kinds = {
+    'parked', 'riding', 'navActive', 'navIdle', 'mediaHasTrack', 'charging', //
+    'batteryAside', 'batteryAsideOff', 'tempsAll', 'tempsOne', 'chargeBelow80', 'chargeTimed', 'chargeFull', 'chargeIdle', 'lockCharging', 'shortcutSet', 'shortcutNone', 'heroSpeed', 'heroLetter', 'todayRated', 'todayUnrated',
+  };
+
+  /// Conditions of which only one holds at a time, in every scene: two
+  /// elements that wait for different ones of a set are never drawn
+  /// together. The battery aside shows while the pack's pages are off their
+  /// `battery` page; the temperatures are one figure or all four, by the
+  /// rider's tap; a charge is under 80 % with both times known, timed to
+  /// full, full, or neither; the rider has a shortcut key or none; the
+  /// speed reads a number (`heroSpeed`) or a letter, P, R or H; today's
+  /// efficiency is known (`todayRated`) or not yet.
+  static const exclusive = [
+    {'batteryAside', 'batteryAsideOff'},
+    {'tempsAll', 'tempsOne'},
+    {'chargeBelow80', 'chargeTimed', 'chargeFull', 'chargeIdle'},
+    {'shortcutSet', 'shortcutNone'},
+    {'heroSpeed', 'heroLetter'},
+    {'todayRated', 'todayUnrated'},
+  ];
+
+  /// Whether [a] and [b] can never hold together.
+  static bool apart(PackWhen a, PackWhen b) => a.kind != b.kind && exclusive.any((set) => set.contains(a.kind) && set.contains(b.kind));
   static const modes = {'ECO', 'NORMAL', 'SPORT', 'HYPER', 'DIY'};
 
   /// Null when [text] is not one of the closed set.
@@ -59,6 +82,10 @@ enum PackScene {
         'mediaHasTrack' => media,
         'charging' => face == PackFace.charging,
         'mode' => face == PackFace.dash,
+        'batteryAside' || 'batteryAsideOff' || 'tempsAll' || 'tempsOne' || 'heroSpeed' || 'heroLetter' || 'todayRated' || 'todayUnrated' => face == PackFace.dash,
+        'chargeBelow80' || 'chargeTimed' || 'chargeFull' || 'chargeIdle' => face == PackFace.charging,
+        'lockCharging' => face == PackFace.lock,
+        'shortcutSet' || 'shortcutNone' => face != PackFace.lock,
         _ => false,
       };
 }

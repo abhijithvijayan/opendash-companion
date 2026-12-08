@@ -98,11 +98,15 @@ class IndexPack {
     required this.url,
     this.preview,
     this.minOpenDash,
+    this.beta = false,
   });
   final String id, name, blurb, sha256, url;
   final int version, bytes;
   final String? preview;
   final int? minOpenDash;
+
+  /// For riders on OpenDash's beta channel.
+  final bool beta;
 }
 
 class SourceIndex {
@@ -152,6 +156,9 @@ SourceIndex? parseIndex(String json, Uri base) {
     if (id is! String || !_packId.hasMatch(id) || version is! int || version < 1) continue;
     if (sha is! String || !_shaHex.hasMatch(sha) || bytes is! int || bytes < 1 || bytes > PackCore.maxBytes) continue;
     if (name == null || name.isEmpty || url == null || (min != null && min is! int)) continue;
+    // A channel this app does not know is never taken for stable.
+    final channel = e['channel'] ?? 'stable';
+    if (channel != 'stable' && channel != 'beta') continue;
     final p = IndexPack(
       id: id,
       version: version,
@@ -162,6 +169,7 @@ SourceIndex? parseIndex(String json, Uri base) {
       url: url,
       preview: _https(e['preview'], base),
       minOpenDash: min as int?,
+      beta: channel == 'beta',
     );
     if ((byId[id]?.version ?? 0) < version) byId[id] = p;
   }

@@ -102,7 +102,9 @@ abstract final class PackCore {
   /// `LockStyle(layout: LockLayout.centre).faceRect`: the band under the keys.
   static const lockFaceCentre = Rect.fromLTRB(96, 672, 1144, 752);
 
-  static Rect lockFaceFor(String layout) => layout == 'centre' ? lockFaceCentre : lockFace;
+  /// [faceLeft]: `LockStyle.faceLeft`, the side layout's left edge.
+  static Rect lockFaceFor(String layout, {double faceLeft = 96}) =>
+      layout == 'centre' ? lockFaceCentre : Rect.fromLTRB(faceLeft, lockFace.top, lockFace.right, lockFace.bottom);
 
   /// The charging face has the whole canvas; core's strip stays at the top.
   static const chargingCanvas = Rect.fromLTWH(0, 0, 1280, 768);
@@ -169,7 +171,21 @@ abstract final class PackCore {
     CoreRegion('face', lockFaceCentre, 'text'),
   ];
 
-  static List<CoreRegion> lockRegionsFor(String layout) => layout == 'centre' ? lockRegionsCentre : lockRegions;
+  /// With [faceLeft], the face and Emergency start there and the way out
+  /// follows Emergency, as `LockStyle.emergencyRoom` moves them.
+  static List<CoreRegion> lockRegionsFor(String layout, {double faceLeft = 96}) => layout == 'centre'
+      ? lockRegionsCentre
+      : faceLeft == 96
+          ? lockRegions
+          : [
+              for (final r in lockRegions)
+                switch (r.id) {
+                  'emergency' => CoreRegion(r.id, Rect.fromLTRB(faceLeft, r.rect.top, faceLeft + r.rect.width, r.rect.bottom), r.kind),
+                  'way-out' => CoreRegion(r.id, Rect.fromLTRB(faceLeft + 151, r.rect.top, r.rect.right, r.rect.bottom), r.kind),
+                  'face' => CoreRegion(r.id, Rect.fromLTRB(faceLeft, r.rect.top, r.rect.right, r.rect.bottom), r.kind),
+                  _ => r,
+                },
+            ];
 
   /// `ClassicTheme().protectedRegions`.
   static const classicProtected = <CoreRegion>[

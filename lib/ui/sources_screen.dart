@@ -324,7 +324,12 @@ class _SourcePacksScreenState extends ConsumerState<SourcePacksScreen> {
     final book = ref.read(storeBookProvider);
     final sent = scooter == null ? const <String, SentPack>{} : book.sentTo(scooter);
     final build = ref.watch(connectionProvider).status?.trustedBuild;
-    final packs = [for (final p in index?.packs ?? const <IndexPack>[]) if (keys.withdrawnEntry(p, space) == null) p];
+    // A beta theme only to a rider on the beta channel, as on the scooter.
+    final beta = ref.watch(betaChannelProvider);
+    final packs = [
+      for (final p in index?.packs ?? const <IndexPack>[])
+        if (keys.withdrawnEntry(p, space) == null && (beta || !p.beta)) p,
+    ];
     final gallery = isGallery(s);
     return Scaffold(
       appBar: AppBar(title: Text(gallery ? 'OpenDash gallery' : s.name), actions: [
@@ -389,7 +394,7 @@ class _PackCard extends ConsumerWidget {
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(pack.name, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+              Expanded(child: Text(pack.beta ? '${pack.name} · Beta' : pack.name, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
               if (update) Chip(key: const ValueKey('pack-update'), label: Text('Update: v${pack.version}')),
               if (current) Text('Sent', style: t.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
             ]),

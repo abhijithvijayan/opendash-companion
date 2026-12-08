@@ -28,7 +28,7 @@ Size painterMeasure(String text, {required String family, required double size, 
       ),
     ),
     textDirection: TextDirection.ltr,
-    maxLines: 1,
+    maxLines: text.contains('\n') ? null : 1,
   )..layout();
   final s = painter.size;
   painter.dispose();
@@ -63,15 +63,20 @@ class _Placed {
   bool get inPages => page != null;
 
   /// Read or touched: what nothing may be drawn over.
-  bool get read => e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackPages;
+  bool get read => e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackPages || e is PackGlyph || e is PackBlock;
 
-  bool get solid => e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackPages;
+  bool get solid => read;
 
   /// Core's mode picker: shown only while the rider has opened it from the
   /// badge, over whatever lies there, as it opens on every theme.
   bool get opened => e is PackControl && (e as PackControl).name == 'modePicker';
   /// What core's layers may not lie over; a control answers for what it holds.
-  bool get coreCovers => !container.contains('(control ') && (e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl);
+  bool get coreCovers =>
+      !container.contains('(control ') && (e is PackReadout || e is PackLabel || e is PackGauge || e is PackControl || e is PackGlyph || e is PackBlock);
+
+  /// Never on screen with [o]: each waits for a different one of a set of
+  /// conditions of which one holds at a time.
+  bool apartFrom(_Placed o) => whens.any((a) => o.whens.any((b) => PackWhen.apart(a, b)));
   bool shows(PackScene s) => whens.every(s.shows);
 }
 
@@ -85,6 +90,11 @@ class _Check {
   final out = <PackRefusal>[];
   final placedByFace = <PackFace, List<_Placed>>{};
   final slotPlaced = <_Placed>[];
+
+  /// Whether this pack is let off [w]: a bundled pack only, by its id.
+  bool waived(PackWaiver w) => pack.bundled && waiversOf(pack.id).contains(w);
+
+  Rect get _lockFace => PackCore.lockFaceFor(pack.host.lockLayout, faceLeft: pack.host.lockLook.faceLeft);
 
   void refuse(PackRule rule, String where, String message, {PackScene? scene, String? palette}) =>
       out.add(PackRefusal(rule, where, message, scene: scene, palette: palette));
@@ -109,7 +119,7 @@ class _Check {
       _face(charging, PackFace.charging, PackCore.chargingCanvas.size, 'charging');
     }
     if (pack.lock case final lock?) {
-      _face(lock.elements, PackFace.lock, PackCore.lockFaceFor(pack.host.lockLayout).size, 'lock');
+      _face(lock.elements, PackFace.lock, _lockFace.size, 'lock');
     }
     if (pack.host.stripClear && pack.host.statusStrip == 'bottom') _underClearStrip();
     if (pack.host.stripOnCharging && pack.charging == null) {
@@ -191,13 +201,16 @@ class _Check {
       if (!room.inflate(0.5).contains(rect.topLeft) || !room.inflate(0.5).contains(rect.bottomRight)) {
         refuse(PackRule.offCanvas, e.path, 'Reaches past ${container.isEmpty ? 'the face' : 'what holds it'}: $rect is not inside $room.');
       }
-      final w = [...whens, ?e.when];
+      final w = [...whens, ...e.whens];
       placed.add(_Placed(e, rect, w, container, page: page));
       switch (e) {
         case PackControl():
           for (final (key, inner) in [('child', e.child), ('childOpen', e.childOpen), ('figure', e.figure), ('reset', e.reset)]) {
             placed.addAll(_place(inner, rect.topLeft, w, '${e.path}.$key', rect, page: page));
           }
+        case PackGroup():
+          // Held apart from everything else on the face, as if each stood there itself.
+          placed.addAll(_place(e.children, rect.topLeft, w, container, rect, page: page));
         case PackPages():
           // Core draws the dots in a row of touch cells at the foot.
           final pageRoom = Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom - PackCore.touchMin);
@@ -226,7 +239,14 @@ class _Check {
     for (final p in placed) {
       _text(p);
       _touch(p);
+      if (p.e case final PackBlock b) {
+        final floor = PackBlock.floors[b.name]!;
+        if (p.rect.width + 0.5 < floor.width || p.rect.height + 0.5 < floor.height) {
+          refuse(PackRule.textFit, b.path, 'Core draws ${b.name} in at least ${floor.width.toInt()}x${floor.height.toInt()}; the rect is ${p.rect.width.floor()}x${p.rect.height.floor()}.');
+        }
+      }
     }
+    if (face == PackFace.dash) _aside(placed);
     final scenes = _scenes(face);
     _drawnOver(placed, scenes);
     for (final scene in scenes) {
@@ -242,7 +262,7 @@ class _Check {
     if (face == PackFace.dash) {
       final reach = PackCore.alertReach(stripAtBottom: pack.host.statusStrip == 'bottom');
       for (final p in placed) {
-        if (_isMustHave(p) && p.rect.deflate(0.5).overlaps(reach)) {
+        if (!waived(PackWaiver.mustHaveInBannerReach) && _isMustHave(p) && p.rect.deflate(0.5).overlaps(reach)) {
           refuse(PackRule.mustHave, p.e.path, 'Lies where core\'s banner and call bar reach ($reach), which fades it: a must-have stays in view.');
         }
       }
@@ -253,7 +273,32 @@ class _Check {
 
   /// Whether the two are ever on screen at once.
   static bool _together(_Placed a, _Placed b, List<PackScene> scenes) =>
-      !(a.page != null && b.page != null && a.page != b.page) && !_otherModes(a, b) && scenes.any((s) => a.shows(s) && b.shows(s));
+      !(a.page != null && b.page != null && a.page != b.page) && !_otherModes(a, b) && !a.apartFrom(b) && scenes.any((s) => a.shows(s) && b.shows(s));
+
+  /// The page of a pack's pages named `battery`, as `<pages path>[i]`.
+  String? _batteryPage(List<_Placed> placed) {
+    for (final p in placed) {
+      if (p.e case final PackPages pages) {
+        final i = pages.names.indexOf('battery');
+        if (i >= 0) return '${pages.path}[$i]';
+      }
+    }
+    return null;
+  }
+
+  static bool _battery(_Placed p) => p.e is PackReadout && const {'battery.soc', 'battery.value'}.contains((p.e as PackReadout).bind);
+
+  /// The battery aside stands in for a page named `battery` that shows the
+  /// battery: without one it would never show, or never go.
+  void _aside(List<_Placed> placed) {
+    final page = _batteryPage(placed);
+    final onPage = page != null && placed.any((p) => p.page == page && _battery(p));
+    for (final p in placed) {
+      if (p.e.whens.any((w) => w.kind == 'batteryAside' || w.kind == 'batteryAsideOff') && !onPage) {
+        refuse(PackRule.badValue, p.e.path, 'The battery aside shows while the pages are off the one named "battery": the pack needs pages with that page, and the battery on it.');
+      }
+    }
+  }
 
   /// Elements are drawn in the order given, so a shape or a picture listed
   /// after a readout, a gauge or a control it reaches would lie over it.
@@ -301,8 +346,39 @@ class _Check {
       PackShape(shape: 'rrect', :final radius) => most && below.rect.deflate(radius * 0.3).inflate(0.5).contains(r.topLeft) &&
           below.rect.deflate(radius * 0.3).inflate(0.5).contains(r.bottomRight),
       PackShape(shape: 'circle') => _inEllipse(below.rect, r),
+      PackShape(shape: 'poly', :final points, :final radius) => _inPoly([for (final o in points) o + below.rect.topLeft], r.inflate(radius * 0.3)),
       _ => false,
     };
+  }
+
+  /// Whether [r] lies wholly inside the polygon: its corners do, and no
+  /// edge of the polygon crosses it (so no notch reaches in).
+  static bool _inPoly(List<Offset> poly, Rect r) {
+    if (poly.length < 3) return false;
+    bool inside(Offset o) {
+      var odd = false;
+      for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        final a = poly[i], b = poly[j];
+        if ((a.dy > o.dy) != (b.dy > o.dy) && o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx) odd = !odd;
+      }
+      return odd;
+    }
+
+    if (![r.topLeft, r.topRight, r.bottomLeft, r.bottomRight].every(inside)) return false;
+    bool crosses(Offset a, Offset b, Offset c, Offset d) {
+      double side(Offset p, Offset q, Offset x) => (q.dx - p.dx) * (x.dy - p.dy) - (q.dy - p.dy) * (x.dx - p.dx);
+      return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+    }
+
+    final edges = [(r.topLeft, r.topRight), (r.topRight, r.bottomRight), (r.bottomRight, r.bottomLeft), (r.bottomLeft, r.topLeft)];
+    for (var i = 0; i < poly.length; i++) {
+      final a = poly[i], b = poly[(i + 1) % poly.length];
+      if (r.deflate(0.01).contains(a)) return false;
+      for (final (c, d) in edges) {
+        if (crosses(a, b, c, d)) return false;
+      }
+    }
+    return true;
   }
 
   /// Whether [r] reaches the band a path gauge's line is drawn in: within
@@ -340,6 +416,7 @@ class _Check {
     for (final p in shown) {
       if (!p.coreCovers) continue;
       for (final l in layers) {
+        if (l.name == 'apps handle' && waived(PackWaiver.keysToTheAppsHandle)) continue;
         if (p.rect.deflate(1.5).overlaps(l.rect)) {
           refuse(PackRule.underCore, p.e.path, 'Lies under core\'s ${l.name} (${l.rect}).', scene: scene);
         }
@@ -353,7 +430,7 @@ class _Check {
       for (var j = i + 1; j < solid.length; j++) {
         final a = solid[i], b = solid[j];
         if (a.container != b.container || a.opened || b.opened) continue;
-        if (_otherModes(a, b)) continue;
+        if (_otherModes(a, b) || a.apartFrom(b)) continue;
         if (_inHole(a, b) || _inHole(b, a)) continue;
         if (a.rect.deflate(0.5).overlaps(b.rect.deflate(0.5))) {
           refuse(PackRule.overlap, b.e.path, 'Lies over ${a.e.path}.', scene: scene);
@@ -377,38 +454,48 @@ class _Check {
     return hole.contains(other.rect.topLeft) && hole.contains(other.rect.bottomRight);
   }
 
-  (String text, String family, double size, int weight, bool tabular, bool free, double spacing, double? height)? _drawn(PackElement e) => switch (e) {
-        PackReadout(:final bind, :final family, :final size, :final weight, :final tabular, :final spacing, :final lineHeight) => (
-            (packBindings[bind]!.widest ?? 'Ag').toUpperCase(),
-            family,
-            size,
-            weight,
-            tabular,
-            packBindings[bind]!.widest == null,
-            spacing,
-            lineHeight,
-          ),
-        PackLabel(:final text, :final family, :final size, :final weight, :final spacing, :final lineHeight) => (text, family, size, weight, false, false, spacing, lineHeight),
-        _ => null,
-      };
-
   void _text(_Placed p) {
     final e = p.e;
     if (e is PackControl && (e.style['labelSize'] as double? ?? PackCore.textFloor) < PackCore.textFloor) {
       final s = e.style['labelSize']! as double;
       refuse(PackRule.textFloor, e.path, 'A label of ${s.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)}.');
     }
-    final d = _drawn(e);
+    if (e case PackGauge(:final ticks?) when ticks.numerals && ticks.size < PackCore.textFloor) {
+      refuse(PackRule.textFloor, e.path, 'Numerals of ${ticks.size.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)} anywhere.');
+    }
+    final (String text, String family, double size, int weight, bool tabular, bool free, double spacing, double? height, List<PackSuffix> suffix, int lines)? d = switch (e) {
+      PackReadout(:final bind, :final family, :final size, :final weight, :final tabular, :final spacing, :final lineHeight, :final suffix, :final lines) => (
+          (packBindings[bind]!.widest ?? 'Ag').toUpperCase(),
+          family,
+          size,
+          weight,
+          tabular,
+          packBindings[bind]!.widest == null,
+          spacing,
+          lineHeight,
+          suffix,
+          lines,
+        ),
+      PackLabel(:final text, :final family, :final size, :final weight, :final spacing, :final lineHeight, :final suffix) => (text, family, size, weight, false, false, spacing, lineHeight, suffix, 1),
+      _ => null,
+    };
     if (d == null) return;
-    final (text, family, size, weight, tabular, free, spacing, height) = d;
-    if (size < PackCore.textFloor) {
-      refuse(PackRule.textFloor, e.path, 'Text of ${size.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)} anywhere.');
+    final (text, family, size, weight, tabular, free, spacing, height, suffix, lines) = d;
+    if (size < PackCore.textFloor || suffix.any((x) => x.size < PackCore.textFloor)) {
+      final least = [size, for (final x in suffix) x.size].reduce(math.min);
+      refuse(PackRule.textFloor, e.path, 'Text of ${least.toStringAsFixed(0)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)} anywhere.');
       return;
     }
-    final s = measure(text, family: family, size: size, weight: weight, tabular: tabular, spacing: spacing, height: height);
-    if (s.height > p.rect.height + 0.5 || (!free && s.width > p.rect.width + 0.5)) {
+    var s = measure(text, family: family, size: size, weight: weight, tabular: tabular, spacing: spacing, height: height);
+    if (lines > 1) s = Size(s.width, s.height * lines);
+    for (final suffix in suffix) {
+      final u = measure(suffix.widest, family: family, size: suffix.size, weight: suffix.weight, tabular: tabular, spacing: suffix.spacing, height: height);
+      s = Size(s.width + suffix.gap + u.width, math.max(s.height, u.height));
+    }
+    final shrinks = waived(PackWaiver.shrinksToFit);
+    if (s.height > p.rect.height + 0.5 || (!free && !shrinks && s.width > p.rect.width + 0.5)) {
       refuse(PackRule.textFit, e.path,
-          '"$text" at ${size.toStringAsFixed(0)} px takes ${s.width.ceil()}x${s.height.ceil()}; the rect is ${p.rect.width.floor()}x${p.rect.height.floor()}.');
+          '"${text.replaceAll('\n', ' / ')}${[for (final x in suffix) ' ${x.widest}'].join()}" at ${size.toStringAsFixed(0)} px takes ${s.width.ceil()}x${s.height.ceil()}; the rect is ${p.rect.width.floor()}x${p.rect.height.floor()}.');
     }
   }
 
@@ -444,8 +531,14 @@ class _Check {
       }
     }
 
+    if (e.name == 'modePicker' && waived(PackWaiver.pickerRoom)) return;
     hold(p.rect, 'The control');
-    if (e.name == 'trip') {
+    if (e.name == 'trip' && e.style['flow'] != null) {
+      // Core lays the figure and the mark in a row, each in its own floor.
+      if (p.rect.width + 0.5 < 2 * floor.width) {
+        refuse(PackRule.touchFloor, e.path, 'A trip in a row needs ${(2 * floor.width).toStringAsFixed(0)} px for its figure and its reset mark; it has ${p.rect.width.floor()}.');
+      }
+    } else if (e.name == 'trip') {
       for (final (part, list) in [('The figure', e.figure), ('The reset', e.reset)]) {
         if (list.isEmpty) continue;
         hold(list.map((x) => x.rect).reduce((a, b) => a.expandToInclude(b)), part);
@@ -454,7 +547,7 @@ class _Check {
   }
 
   static bool _isMustHave(_Placed p) => switch (p.e) {
-        PackReadout(:final bind) => const {'hero.text', 'hero.unit', 'mode.label', 'battery.soc'}.contains(bind),
+        PackReadout(:final bind) => const {'hero.text', 'hero.unit', 'hero.caption', 'mode.label', 'battery.soc', 'battery.value'}.contains(bind) && !p.inPages,
         PackControl(:final name) => name == 'modeBadge',
         _ => false,
       };
@@ -463,11 +556,16 @@ class _Check {
     // One shown in a single mode is missing in the others.
     final top = [for (final p in shown) if (!p.inPages && p.whens.every((w) => w.mode == null)) p];
     bool has(String bind, {double min = 0}) => top.any((p) => p.e is PackReadout && (p.e as PackReadout).bind == bind && (p.e as PackReadout).size >= min);
+    // The battery aside is there whenever the page named `battery` is not.
+    final always = [for (final p in top) if (!p.whens.any((w) => w.kind == 'batteryAside')) p];
+    final page = _batteryPage(shown);
+    final onPage = page != null && shown.any((p) => p.page == page && _battery(p));
+    final battery = always.any(_battery) || (onPage && (top.any(_battery) || waived(PackWaiver.batteryOnItsPage)));
     final missing = [
       if (!has('hero.text', min: PackCore.ridingValue)) 'the speed (hero.text, at ${PackCore.ridingValue.toStringAsFixed(0)} px or more)',
-      if (!has('hero.unit')) 'its unit (hero.unit)',
+      if (!has('hero.unit') && !(waived(PackWaiver.stateWordForUnit) && has('hero.caption'))) 'its unit (hero.unit)',
       if (!has('mode.label') && !top.any((p) => p.e is PackControl && (p.e as PackControl).name == 'modeBadge')) 'the mode (mode.label or a modeBadge)',
-      if (!has('battery.soc')) 'the battery (battery.soc)',
+      if (!battery) 'the battery (battery.soc)',
     ];
     if (missing.isNotEmpty) {
       refuse(PackRule.mustHave, face, 'Not shown here in every mode, outside pages: ${missing.join(', ')}.', scene: scene);
@@ -493,12 +591,14 @@ class _Check {
   /// A fill as the grounds it can be: one colour, or each accent by name.
   List<(String, Color, String?)> _fillGrounds(String what, String fill, PackPalette p) => _live(fill, p)
       ? [for (final a in p.colors.accents.entries) ('$what in ${a.key}', a.value, a.key)]
-      : [(what, _role(p, fill), null)];
+      : fill == 'charge'
+          ? [('$what while charging', p.colors.charging, null), ('$what when full', p.colors.eco, null)]
+          : [(what, _role(p, fill), null)];
 
   /// Where the face's ground lies, in the face's own coordinates: a lock
   /// face is a part of the screen its background fills.
   Rect _room(PackFace face) {
-    final lock = PackCore.lockFaceFor(pack.host.lockLayout);
+    final lock = _lockFace;
     return face == PackFace.lock ? Rect.fromLTWH(-lock.left, -lock.top, PackCore.canvas.width, PackCore.canvas.height) : Offset.zero & PackCore.canvas;
   }
 
@@ -506,21 +606,54 @@ class _Check {
 
   /// Every colour [e] can be drawn in, and the contrast each needs.
   List<(String, Color, double)> _inks(PackElement e, PackPalette p) {
-    List<(String, Color)> named(String c) => _live(c, p) ? [for (final a in p.colors.accents.entries) (a.key, a.value)] : [(c, _role(p, c))];
-    double floor(String c, double size) => (_live(c, p) || _accentRoles.contains(c)) && size >= 24 ? PackCore.gaugeContrast : PackCore.textContrast;
+    List<(String, Color)> named(String c) => _live(c, p) || c == 'accent'
+        ? [for (final a in p.colors.accents.entries) (a.key, a.value)]
+        : c == 'charge'
+            ? [('charging', p.colors.charging), ('eco', p.colors.eco)]
+            : c == packRedline
+                ? [('critical', p.colors.critical)]
+                : [(c, _role(p, c))];
+    double floor(String c, double size) =>
+        (_live(c, p) || c == 'accent' || c == 'charge' || _accentRoles.contains(c)) && size >= 24 ? PackCore.gaugeContrast : PackCore.textContrast;
     const states = ['ash', 'warning', 'critical'];
-    return switch (e) {
-      PackReadout(:final color, :final size, :final bind) => [
+    List<(String, Color, double)> text(String color, double size, String? bind) => [
           for (final (n, c) in named(color)) (n, c, floor(color, size)),
-          if (packBindings[bind]!.stateColoured)
+          if (bind != null && packBindings[bind]!.stateColoured)
             for (final s in states) (s, _role(p, s), PackCore.textContrast),
+          if (bind != null)
+            for (final r in packBindings[bind]!.roles)
+              for (final (n, c) in named(r)) (n, c, floor(r, size)),
+        ];
+    List<(String, Color, double)> suffix(List<PackSuffix> all) => [for (final s in all) ...text(s.color, s.size, s.bind)];
+    return switch (e) {
+      PackReadout(:final color, :final size, :final bind, suffix: final sfx, :final colorParked) => [
+          ...text(color, size, bind),
+          if (colorParked != null) ...text(colorParked, size, null),
+          ...suffix(sfx),
         ],
-      PackLabel(:final color, :final size) => [for (final (n, c) in named(color)) (n, c, floor(color, size))],
-      PackGauge(:final fill, :final fillByLevel, :final zones) => [
-          for (final f in {fill, for (final z in zones) z.fill})
+      PackLabel(:final color, :final size, suffix: final sfx) => [...text(color, size, null), ...suffix(sfx)],
+      PackGauge(:final fill, :final fillByLevel, :final zones, :final regenFill, :final ticks) => [
+          for (final f in {fill, for (final z in zones) z.fill, ?regenFill})
             for (final (n, c) in named(f)) (n, c, PackCore.gaugeContrast),
           if (fillByLevel)
-            for (final s in const ['warning', 'critical']) (s, _role(p, s), PackCore.gaugeContrast),
+            for (final s in const ['warning', 'critical', 'ash', 'charging']) (s, _role(p, s), PackCore.gaugeContrast),
+          if (ticks != null) ...[
+            for (final (n, c) in named(ticks.color)) (n, c, PackCore.gaugeContrast),
+            if (ticks.numerals) ...text(ticks.numeralColor, ticks.size, null),
+          ],
+        ],
+      PackGlyph(:final color, :final follows) => [
+          for (final (n, c) in named(color)) (n, c, PackCore.gaugeContrast),
+          if (follows != null && packBindings[follows]!.stateColoured)
+            for (final s in states) (s, _role(p, s), PackCore.gaugeContrast),
+        ],
+      // Core draws a list in bone, ash and the charging colour, its marks in
+      // the pack's accent and each mode's own.
+      PackBlock(:final accent) => [
+          for (final s in const ['bone', 'ash']) (s, _role(p, s), PackCore.textContrast),
+          ('charging', p.colors.charging, PackCore.gaugeContrast),
+          for (final (n, c) in named(accent)) (n, c, PackCore.gaugeContrast),
+          for (final a in p.colors.accents.entries) (a.key, a.value, PackCore.gaugeContrast),
         ],
       PackControl(:final style) when style['foreground'] is String => [
           for (final (n, c) in named(style['foreground']! as String)) (n, c, PackCore.textContrast),
