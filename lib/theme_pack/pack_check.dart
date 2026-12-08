@@ -341,6 +341,7 @@ class _Check {
     final most = overlap.width > 0 && overlap.height > 0 && overlap.width * overlap.height >= 0.95 * r.width * r.height && below.rect.contains(r.center);
     return switch (e) {
       PackControl() => most,
+      PackShape(solid: false) => false,
       PackShape(shape: 'rect') => most,
       // A corner's arc cuts in about three tenths of its radius.
       PackShape(shape: 'rrect', :final radius) => most && below.rect.deflate(radius * 0.3).inflate(0.5).contains(r.topLeft) &&
@@ -392,6 +393,55 @@ class _Check {
       final steps = ((b - a).distance / 2).ceil().clamp(1, 4000);
       for (var k = 0; k <= steps; k++) {
         if (reach.contains(Offset.lerp(a, b, k / steps)!)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether two polygons share any area: a corner of one inside the
+  /// other, or edges that cross.
+  static bool _polysMeet(List<Offset> a, List<Offset> b) {
+    bool inside(List<Offset> poly, Offset o) {
+      var odd = false;
+      for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        final p = poly[i], q = poly[j];
+        if ((p.dy > o.dy) != (q.dy > o.dy) && o.dx < (q.dx - p.dx) * (o.dy - p.dy) / (q.dy - p.dy) + p.dx) odd = !odd;
+      }
+      return odd;
+    }
+
+    if (a.length < 3 || b.length < 3) return false;
+    if (a.any((o) => inside(b, o)) || b.any((o) => inside(a, o))) return true;
+    double side(Offset p, Offset q, Offset x) => (q.dx - p.dx) * (x.dy - p.dy) - (q.dy - p.dy) * (x.dx - p.dx);
+    for (var i = 0; i < a.length; i++) {
+      final p = a[i], q = a[(i + 1) % a.length];
+      for (var j = 0; j < b.length; j++) {
+        final c = b[j], d = b[(j + 1) % b.length];
+        if (side(p, q, c) * side(p, q, d) < 0 && side(c, d, p) * side(c, d, q) < 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether [r] reaches a band: the shape between its two edges.
+  static bool _onBand(PackGauge g, Offset at, Rect r) {
+    final poly = [for (final p in [...g.points, ...g.inner.reversed]) p + at];
+    if (poly.length < 3) return false;
+    bool inside(Offset o) {
+      var odd = false;
+      for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        final a = poly[i], b = poly[j];
+        if ((a.dy > o.dy) != (b.dy > o.dy) && o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx) odd = !odd;
+      }
+      return odd;
+    }
+
+    if ([r.topLeft, r.topRight, r.bottomLeft, r.bottomRight, r.center].any(inside)) return true;
+    for (var i = 0; i < poly.length; i++) {
+      final a = poly[i], b = poly[(i + 1) % poly.length];
+      final steps = ((b - a).distance / 2).ceil().clamp(1, 4000);
+      for (var k = 0; k <= steps; k++) {
+        if (r.contains(Offset.lerp(a, b, k / steps)!)) return true;
       }
     }
     return false;
@@ -449,6 +499,7 @@ class _Check {
   static bool _inHole(_Placed ring, _Placed other) {
     final g = ring.e;
     if (g is PackGauge && g.kind == 'path') return !_onPath(g, ring.rect.topLeft, other.rect);
+    if (g is PackGauge && g.kind == 'band') return !_onBand(g, ring.rect.topLeft, other.rect);
     if (g is! PackGauge || g.kind != 'arc') return false;
     final hole = ring.rect.deflate(g.thickness);
     return hole.contains(other.rect.topLeft) && hole.contains(other.rect.bottomRight);
@@ -632,8 +683,18 @@ class _Check {
           ...suffix(sfx),
         ],
       PackLabel(:final color, :final size, suffix: final sfx) => [...text(color, size, null), ...suffix(sfx)],
-      PackGauge(:final fill, :final fillByLevel, :final zones, :final regenFill, :final ticks) => [
-          for (final f in {fill, for (final z in zones) z.fill, ?regenFill})
+      // A band with a bar across at its value is read by that bar: its fill
+      // may fade into a glow of its own colour.
+      PackGauge(kind: 'band', head: final String head, :final rail, :final ticks) => [
+          for (final f in {head, ?rail})
+            for (final (n, c) in named(f)) (n, c, PackCore.gaugeContrast),
+          if (ticks != null) ...[
+            for (final (n, c) in named(ticks.color)) (n, c, PackCore.gaugeContrast),
+            if (ticks.numerals) ...text(ticks.numeralColor, ticks.size, null),
+          ],
+        ],
+      PackGauge(:final fill, :final fillByLevel, :final zones, :final regenFill, :final ticks, :final rail) => [
+          for (final f in {fill, for (final z in zones) z.fill, ?regenFill, ?rail})
             for (final (n, c) in named(f)) (n, c, PackCore.gaugeContrast),
           if (fillByLevel)
             for (final s in const ['warning', 'critical', 'ash', 'charging']) (s, _role(p, s), PackCore.gaugeContrast),
@@ -728,8 +789,24 @@ class _Check {
           ? [('the strip (ink)', p.colors.ink, null as String?)]
           : [for (final (what, c) in _groundUnder(face, el.rect, p)) (what, c, null as String?)];
       var pics = band ? const <(String, PackPicture, Rect)>[] : _picturesUnder(face, p);
-      for (final below in placed.take(i)) {
+      final base = grounds;
+      final ribbon = switch (el.e) { PackGauge(kind: 'band') && final PackGauge g => g, _ => null };
+      // A control on its own fill (a key, the open picker) draws its words on that.
+      final ownFill = switch (el.e) { PackControl(:final style) when style['fill'] is String => style['fill']! as String, _ => null };
+      if (ownFill != null) {
+        grounds = _fillGrounds(el.e.path, ownFill, p);
+        pics = const [];
+      }
+      for (final below in ownFill != null ? const <_Placed>[] : placed.take(i)) {
         if (!below.rect.overlaps(el.rect) || !_together(below, el, scenes)) continue;
+        // A band lies on what reaches the shape between its edges, not its rect.
+        final mine = ribbon != null
+            ? [for (final o in [...ribbon.points, ...ribbon.inner.reversed]) o + el.rect.topLeft]
+            : [el.rect.topLeft, el.rect.topRight, el.rect.bottomRight, el.rect.bottomLeft];
+        // A poly is under what meets its own shape, not its rect; a thin
+        // mark along a band's edge is not under the band.
+        if (below.e case PackShape(shape: 'poly', :final points) when !_polysMeet(mine, [for (final o in points) o + below.rect.topLeft])) continue;
+        if (ribbon != null && (below.rect.shortestSide <= 4 || !_polysMeet(mine, [below.rect.topLeft, below.rect.topRight, below.rect.bottomRight, below.rect.bottomLeft]))) continue;
         if (below.e case final PackImageElement image) {
           if (_picture(image.asset) case final pic?) pics = [...pics, ('the picture "${image.asset}"', pic, pictureRect(image, below.rect, pic))];
           continue;
@@ -740,7 +817,20 @@ class _Check {
           _ => null,
         };
         if (fill == null) continue;
-        final laid = _fillGrounds(below.e.path, fill, p);
+        var laid = _fillGrounds(below.e.path, fill, p);
+        if (below.e case final PackShape sh when !sh.solid) {
+          // A mark that lets the ground through: what shows is a mix, at its strongest.
+          final most = sh.opacity * (sh.fade?.opacity.reduce(math.max) ?? 1);
+          // Mixed over the ground beneath everything, so marks over marks never multiply.
+          final seen = {for (final (_, c, _) in grounds) c.toARGB32()};
+          for (final (what, c, a) in laid) {
+            for (final (_, g, _) in base) {
+              final mix = Color.lerp(g, c, most)!;
+              if (seen.add(mix.toARGB32())) grounds = [...grounds, ('$what over the ground', mix, a)];
+            }
+          }
+          continue;
+        }
         // One that is not always there with the element is one more ground, never the only one.
         final always = below.whens.every((w) => el.whens.any((x) => '$x' == '$w'));
         if (always && _fills(below, el.rect)) {
@@ -756,6 +846,8 @@ class _Check {
       final accents = p.colors.accents;
       for (final (name, ink, need) in inks) {
         for (final (what, ground, accent) in grounds) {
+          // A band's numerals stand outside it, on the ground itself.
+          if (ribbon != null && need > PackCore.gaugeContrast && !base.any((b) => b.$2 == ground)) continue;
           // An accent is only ever seen on the same accent.
           if (accent != null && accents.containsKey(name) && accent != name) continue;
           final got = contrast(ink, ground);

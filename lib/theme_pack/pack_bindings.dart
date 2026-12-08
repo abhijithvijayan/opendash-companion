@@ -46,6 +46,7 @@ final packBindings = <String, PackBinding>{
   'hero.word': _t('PARK ASSIST', state: true),
   'hero.caption': _t('PARK ASSIST', state: true, roles: ['eco', 'normal', 'accent']),
   'hero.stacked': _t('REVERSE\nASSIST', state: true, roles: ['eco', 'normal', 'accent']),
+  'hero.gear': _t('D'),
   'hero.dial': _f(),
   'power.kw': _t('-99.9', figure: true),
   'power.magnitude': _t('99.9', figure: true),

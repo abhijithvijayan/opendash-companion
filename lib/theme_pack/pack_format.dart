@@ -305,8 +305,12 @@ class PackSuffix {
 
 class PackReadout extends PackElement {
   const PackReadout(super.path, super.rect, super.whens, super.entrance,
-      {super.tag, required this.bind, required this.size, required this.family, required this.weight, required this.color, required this.align, required this.tabular, this.spacing = 0, this.lineHeight, this.upperCase = false, this.suffix = const [], this.lines = 1, this.colorParked, this.valign = 'center', this.shrink = false});
+      {super.tag, required this.bind, required this.size, required this.family, required this.weight, required this.color, required this.align, required this.tabular, this.spacing = 0, this.lineHeight, this.upperCase = false, this.suffix = const [], this.lines = 1, this.colorParked, this.valign = 'center', this.shrink = false, this.glow = 0});
   final String bind, family, color, align;
+
+  /// A soft glow in the text's own colour, this many pixels wide: drawn on
+  /// a dark palette only, where it reads as light.
+  final double glow;
 
   /// Where the text stands in its rect's height: top, center or bottom.
   final String valign;
@@ -365,7 +369,32 @@ class PackGauge extends PackElement {
       this.roundUp = false,
       this.radius = 0,
       this.regenFill,
-      this.ticks});
+      this.ticks,
+      this.inner = const [],
+      this.fade = const [1, 1],
+      this.head,
+      this.glow = 0,
+      this.rail,
+      this.flow = false});
+
+  /// A band of the charge, on the charging face: a light runs up its fill
+  /// while the charge goes in, core's motion, never the pack's.
+  final bool flow;
+
+  /// A band: its inner edge, as many points as [points] (the outer edge).
+  /// The fill runs between the two from the first points to the value.
+  final List<Offset> inner;
+
+  /// A band: the fill's opacity at its foot and at the value.
+  final List<double> fade;
+
+  /// A band: the bar across it at the value, and its soft glow under that
+  /// (on a dark palette only), this many pixels wide.
+  final String? head;
+  final double glow;
+
+  /// A band: the colour of its edges, the outer whole, the inner faint.
+  final String? rail;
 
   /// Segments: a started segment is lit (82 % lights nine of ten), rather
   /// than the nearest count.
@@ -380,7 +409,7 @@ class PackGauge extends PackElement {
   /// An arc's scale, drawn by core from the binding's own full scale.
   final PackTicks? ticks;
 
-  /// arc, bar, segments or path.
+  /// arc, bar, segments, path or band.
   final String kind, bind, fill, axis;
   final String? track;
   final bool fillByLevel;
@@ -412,12 +441,26 @@ class PackGauge extends PackElement {
 /// scooter has reported: core's fault red, which no pack may name.
 const packRedline = 'redline';
 
-/// Ticks and numerals round an arc, drawn by core from the binding's scale
-/// (`hero.dial`: 0 to the dial's full scale in the rider's unit): a pack
-/// never writes a figure.
+/// Ticks and numerals along an arc or a band, drawn by core from the
+/// binding's scale (`hero.dial`: 0 to the dial's full scale in the rider's
+/// unit; `charging.level`, `battery.level`, `lock.level`: 0 to 100): a pack
+/// never writes a figure. A gauge with no scale has ticks and no numerals.
 class PackTicks {
-  const PackTicks({required this.count, required this.color, required this.length, required this.numerals, required this.size, required this.family, required this.numeralColor, required this.inset, required this.minor});
+  const PackTicks(
+      {required this.count, required this.color, required this.length, required this.numerals, required this.size, required this.family, required this.numeralColor, required this.inset, required this.minor, this.step, this.every = 2, this.width = 3, this.weight = 500});
   final int count, minor;
+
+  /// A tick every [step] of the binding's scale (10 km/h, 10 %), every
+  /// [every]th one long and numbered, rather than [count] even ones.
+  final int? step;
+  final int every;
+
+  /// The bindings core knows the full scale of.
+  static const scaled = {'hero.dial', 'charging.level', 'battery.level', 'lock.level'};
+
+  /// A long tick's stroke (a short one's is half), and the numerals' weight.
+  final double width;
+  final int weight;
   final String color, numeralColor, family;
   final double length, size, inset;
   final bool numerals;
@@ -431,14 +474,35 @@ class PackZone {
 
 class PackShape extends PackElement {
   const PackShape(super.path, super.rect, super.whens, super.entrance,
-      {super.tag, required this.shape, required this.fill, required this.stroke, required this.strokeWidth, required this.radius, required this.points, this.edge});
+      {super.tag, required this.shape, required this.fill, required this.stroke, required this.strokeWidth, required this.radius, required this.points, this.edge, this.opacity = 1, this.blur = 0, this.fade, this.appearance});
   final String shape;
+
+  /// How much of it shows (a mark, a glow), and how soft its edge is.
+  final double opacity, blur;
+
+  /// Its opacity along one way across its rect, stop by stop.
+  final PackFade? fade;
+
+  /// `dark` or `light`: drawn on palettes of that side only (a glow that
+  /// reads as light on a dark ground reads as a smudge on a light one).
+  final String? appearance;
+
+  /// Whether it is solid paint, what lies on it standing on its colour.
+  bool get solid => opacity >= 1 && blur == 0 && fade == null && appearance == null;
 
   /// A rect or rrect: its left edge, 4 px, in this colour (a cell's mark).
   final String? edge;
   final String? fill, stroke;
   final double strokeWidth, radius;
   final List<Offset> points;
+}
+
+/// A shape's opacity along one way across its rect: towards [to] (top,
+/// bottom, left, right), [opacity] at [stops] (evenly spread when none).
+class PackFade {
+  const PackFade(this.to, this.opacity, this.stops);
+  final String to;
+  final List<double> opacity, stops;
 }
 
 class PackImageElement extends PackElement {
@@ -462,8 +526,11 @@ class PackControl extends PackElement {
 /// One of core's glyphs by name, in its rect. With [follows], a text
 /// binding: drawn only while that reads something, in its state's colour.
 class PackGlyph extends PackElement {
-  const PackGlyph(super.path, super.rect, super.whens, super.entrance, {super.tag, required this.name, required this.color, this.follows});
+  const PackGlyph(super.path, super.rect, super.whens, super.entrance, {super.tag, required this.name, required this.color, this.follows, this.glow = 0});
   final String name, color;
+
+  /// As a readout's.
+  final double glow;
   final String? follows;
 
   static const names = {'lock', 'bolt', 'reset'};
@@ -1344,13 +1411,13 @@ class _Reader {
       return null;
     }
     final kind = v['kind'];
-    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'shape', 'image', 'control', 'pages', 'art', 'glyph', 'block', 'group'};
+    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'band', 'shape', 'image', 'control', 'pages', 'art', 'glyph', 'block', 'group'};
     if (kind is! String || !kinds.contains(kind)) {
       refuse(PackRule.unknownKind, at0, '"$kind" is not an element this OpenDash knows: the pack $_newer.');
       return null;
     }
     final desc = switch (kind) {
-      'readout' || 'arc' || 'bar' || 'segments' || 'path' => '$kind ${v['bind']}',
+      'readout' || 'arc' || 'bar' || 'segments' || 'path' || 'band' => '$kind ${v['bind']}',
       'label' => 'label "${v['text']}"',
       'shape' => 'shape ${v['shape']}',
       'control' => 'control ${v['name']}',
@@ -1392,16 +1459,17 @@ class _Reader {
     final allowed = {
       ..._common,
       ...switch (kind) {
-        'readout' => const {'bind', 'size', 'family', 'weight', 'color', 'align', 'tabular', 'spacing', 'lineHeight', 'upperCase', 'suffix', 'lines', 'colorParked', 'valign', 'shrink'},
+        'readout' => const {'bind', 'size', 'family', 'weight', 'color', 'align', 'tabular', 'spacing', 'lineHeight', 'upperCase', 'suffix', 'lines', 'colorParked', 'valign', 'shrink', 'glow'},
         'label' => const {'text', 'size', 'family', 'weight', 'color', 'align', 'spacing', 'lineHeight', 'suffix', 'valign'},
         'arc' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'start', 'sweep', 'zones', 'regenFill', 'ticks'},
         'bar' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis', 'zones', 'regenFill'},
         'segments' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'axis', 'count', 'zones', 'gap', 'lean', 'roundUp', 'radius', 'regenFill'},
-        'glyph' => const {'name', 'color', 'follows'},
+        'glyph' => const {'name', 'color', 'follows', 'glow'},
         'block' => const {'name', 'family', 'slanted', 'accent'},
         'group' => const {'children'},
         'path' => const {'bind', 'track', 'fill', 'fillByLevel', 'thickness', 'points', 'zones'},
-        'shape' => const {'shape', 'fill', 'stroke', 'strokeWidth', 'radius', 'points', 'edge'},
+        'band' => const {'bind', 'track', 'fill', 'fillByLevel', 'points', 'inner', 'zones', 'regenFill', 'ticks', 'fade', 'head', 'glow', 'rail', 'flow'},
+        'shape' => const {'shape', 'fill', 'stroke', 'strokeWidth', 'radius', 'points', 'edge', 'opacity', 'blur', 'fade', 'appearance'},
         'image' => const {'asset', 'fit', 'opacity'},
         'control' => const {'name', 'style', 'child', 'childOpen', 'figure', 'reset'},
         'pages' => const {'id', 'children', 'dot', 'names', 'trip'},
@@ -1534,22 +1602,22 @@ class _Reader {
     double? lineHeight() => number(m, 'lineHeight', at, min: 0.8, max: 2);
 
     /// Points [x, y] inside the element's rect, 2 or 3 at least.
-    List<Offset> points(int least) {
+    List<Offset> points(int least, {String key = 'points'}) {
       final out = <Offset>[];
-      if (list(m, 'points', at, max: PackCore.maxPolyPoints, required: true) case final pl?) {
+      if (list(m, key, at, max: PackCore.maxPolyPoints, required: true) case final pl?) {
         for (final (i, p) in pl.indexed) {
           if (p is! List || p.length != 2 || p.any((n) => n is! num || !n.isFinite)) {
-            bad('$at.points[$i]', 'A point is [x, y] inside the element\'s rect.');
+            bad('$at.$key[$i]', 'A point is [x, y] inside the element\'s rect.');
             continue;
           }
           final o = Offset((p[0] as num).toDouble(), (p[1] as num).toDouble());
           if (rect != null && !(Offset.zero & rect.size).inflate(0.01).contains(o)) {
-            bad('$at.points[$i]', 'A point is [x, y] inside the element\'s rect.');
+            bad('$at.$key[$i]', 'A point is [x, y] inside the element\'s rect.');
             continue;
           }
           out.add(o);
         }
-        if (pl.length < least) bad(_join(at, 'points'), 'At least $least points, up to ${PackCore.maxPolyPoints}.');
+        if (pl.length < least) bad(_join(at, key), 'At least $least points, up to ${PackCore.maxPolyPoints}.');
       }
       return out;
     }
@@ -1569,7 +1637,7 @@ class _Reader {
         if (lines > 1 && sfx.isNotEmpty) bad(_join(at, 'suffix'), 'Text on two lines has no suffix.');
         if (parked != null && b != 'hero.text') bad(_join(at, 'colorParked'), 'Only the speed (hero.text) reads P.');
         return PackReadout(at, rect, whens, entrance, tag: tag,
-            bind: b, size: s, family: f, weight: w, color: c, align: a, tabular: tab, spacing: sp, lineHeight: lh, upperCase: upper, suffix: sfx, lines: lines, colorParked: parked, valign: valign(), shrink: boolean(m, 'shrink', at) ?? false);
+            bind: b, size: s, family: f, weight: w, color: c, align: a, tabular: tab, spacing: sp, lineHeight: lh, upperCase: upper, suffix: sfx, lines: lines, colorParked: parked, valign: valign(), shrink: boolean(m, 'shrink', at) ?? false, glow: number(m, 'glow', at, max: 32) ?? 0);
       case 'label':
         ctx.labels++;
         final t = m['text'];
@@ -1594,7 +1662,7 @@ class _Reader {
         final sfx = suffix(w);
         if (c == null || rect == null) return null;
         return PackLabel(at, rect, whens, entrance, tag: tag, text: t, size: s, family: f, weight: w, color: c, align: a, spacing: sp, lineHeight: lh, suffix: sfx, valign: valign());
-      case 'arc' || 'bar' || 'segments' || 'path':
+      case 'arc' || 'bar' || 'segments' || 'path' || 'band':
         final b = bind(BindKind.fraction);
         final track = colour(m, 'track', at);
         final byLevel = boolean(m, 'fillByLevel', at) ?? false;
@@ -1605,8 +1673,23 @@ class _Reader {
         final axis = str(m, 'axis', at, oneOf: const {'horizontal', 'vertical'}) ?? 'horizontal';
         final count = integer(m, 'count', at, min: 2, max: 40) ?? 10;
         final gap = number(m, 'gap', at, max: 40) ?? 4;
-        final lean = number(m, 'lean', at, max: 0.45) ?? 0;
-        final pts = kind == 'path' ? points(2) : const <Offset>[];
+        final lean = number(m, 'lean', at, max: 0.5) ?? 0;
+        final pts = kind == 'path' || kind == 'band' ? points(2) : const <Offset>[];
+        final inner = kind == 'band' ? points(2, key: 'inner') : const <Offset>[];
+        if (kind == 'band' && inner.length != pts.length) bad(_join(at, 'inner'), 'A band\'s inner edge has as many points as its outer one.');
+        var fade = const [1.0, 1.0];
+        if ((kind == 'band' ? list(m, 'fade', at, max: 2) : null) case final fl?) {
+          if (fl.length != 2 || fl.any((x) => x is! num || x < 0 || x > 1)) {
+            bad(_join(at, 'fade'), 'Two opacities, 0 to 1: at the foot and at the value.');
+          } else {
+            fade = [for (final x in fl) (x as num).toDouble()];
+          }
+        }
+        final head = kind == 'band' ? colour(m, 'head', at) : null;
+        final rail = kind == 'band' ? colour(m, 'rail', at) : null;
+        final glow = kind == 'band' ? number(m, 'glow', at, max: 32) ?? 0 : 0.0;
+        final flow = kind == 'band' && (boolean(m, 'flow', at) ?? false);
+        if (flow && m['bind'] != 'charging.level') bad(_join(at, 'flow'), 'Only a band of the charge (charging.level) runs while the charge goes in.');
         final zones = <PackZone>[];
         if (list(m, 'zones', at, max: 4) case final zl?) {
           var last = 0.0;
@@ -1633,14 +1716,21 @@ class _Reader {
         PackTicks? ticks;
         if (m['ticks'] != null) {
           final tat = _join(at, 'ticks');
-          final tm = map(m['ticks'], tat, const {'count', 'minor', 'color', 'length', 'numerals', 'size', 'family', 'numeralColor', 'inset'}, required: const {'count', 'color'});
+          final tm = map(m['ticks'], tat, const {'count', 'minor', 'color', 'length', 'numerals', 'size', 'family', 'numeralColor', 'inset', 'step', 'every', 'width', 'weight'}, required: const {'color'});
           if (tm != null) {
-            if (b != null && b != 'hero.dial') bad(tat, 'Only the speed dial (hero.dial) has a scale core can label.');
+            if (kind != 'arc' && kind != 'band') bad(tat, 'Only an arc or a band has a scale.');
+            final scaled = PackTicks.scaled.contains(b);
+            if (b != null && !scaled && (tm['numerals'] == true || tm['step'] != null)) bad(tat, 'Only a binding with a scale (${PackTicks.scaled.join(', ')}) has numerals or a step core can count.');
+            if (tm['count'] == null && tm['step'] == null) bad(tat, 'Ticks need a count or a step.');
             final tc = colour(tm, 'color', tat, required: true, live: false);
             final nc = colour(tm, 'numeralColor', tat, live: false);
             if (tc != null) {
               ticks = PackTicks(
-                count: integer(tm, 'count', tat, required: true, min: 2, max: 12) ?? 4,
+                count: integer(tm, 'count', tat, min: 2, max: 12) ?? 4,
+                step: integer(tm, 'step', tat, min: 1, max: 100),
+                every: integer(tm, 'every', tat, min: 1, max: 10) ?? 2,
+                width: number(tm, 'width', tat, min: 0.5, max: 8) ?? 3,
+                weight: ((integer(tm, 'weight', tat, min: 100, max: 900) ?? 500) ~/ 100) * 100,
                 minor: integer(tm, 'minor', tat, max: 9) ?? 0,
                 color: tc,
                 length: number(tm, 'length', tat, min: 2, max: 40) ?? 10,
@@ -1659,6 +1749,12 @@ class _Reader {
             radius: segRadius,
             regenFill: regenFill,
             ticks: ticks,
+            inner: inner,
+            fade: fade,
+            head: head,
+            glow: glow,
+            rail: rail,
+            flow: flow,
             kind: kind,
             bind: b,
             track: track,
@@ -1701,8 +1797,33 @@ class _Reader {
         final edge = colour(m, 'edge', at);
         if (edge != null && shape != 'rect' && shape != 'rrect') bad(_join(at, 'edge'), 'Only a rect or an rrect has an edge.');
         if (fill == null && stroke == null) bad(at, 'A shape is filled, stroked or both.');
+        final opacity = number(m, 'opacity', at, min: 0.05, max: 1) ?? 1;
+        final blur = number(m, 'blur', at, max: 24) ?? 0;
+        final appearance = str(m, 'appearance', at, oneOf: const {'dark', 'light'});
+        PackFade? fade;
+        if (m['fade'] != null) {
+          final fat = _join(at, 'fade');
+          final fm = map(m['fade'], fat, const {'to', 'opacity', 'stops'}, required: const {'to', 'opacity'});
+          if (fm != null) {
+            final to = str(fm, 'to', fat, required: true, oneOf: const {'top', 'bottom', 'left', 'right'});
+            List<double>? unit(String k) {
+              final l = list(fm, k, fat, max: 4);
+              if (l == null) return null;
+              if (l.length < 2 || l.any((x) => x is! num || x < 0 || x > 1)) {
+                bad(_join(fat, k), 'Two to four numbers, 0 to 1.');
+                return null;
+              }
+              return [for (final x in l) (x as num).toDouble()];
+            }
+
+            final op = unit('opacity'), st = unit('stops');
+            if (op != null && st != null && st.length != op.length) bad(_join(fat, 'stops'), 'One stop for each opacity.');
+            if (to != null && op != null) fade = PackFade(to, op, st ?? [for (var i = 0; i < op.length; i++) i / (op.length - 1)]);
+          }
+        }
         if (shape == null || rect == null) return null;
-        return PackShape(at, rect, whens, entrance, tag: tag, shape: shape, fill: fill, stroke: stroke, strokeWidth: strokeWidth, radius: radius, points: points, edge: edge);
+        return PackShape(at, rect, whens, entrance,
+            tag: tag, shape: shape, fill: fill, stroke: stroke, strokeWidth: strokeWidth, radius: radius, points: points, edge: edge, opacity: opacity, blur: blur, fade: fade, appearance: appearance);
       case 'image':
         final a = asset(m, 'asset', at, required: true);
         final fit = str(m, 'fit', at, oneOf: const {'cover', 'contain', 'fill'}) ?? 'cover';
@@ -1843,7 +1964,7 @@ class _Reader {
           follows = f as String;
         }
         if (c == null || rect == null) return null;
-        return PackGlyph(at, rect, whens, entrance, tag: tag, name: name, color: c, follows: follows);
+        return PackGlyph(at, rect, whens, entrance, tag: tag, name: name, color: c, follows: follows, glow: number(m, 'glow', at, max: 32) ?? 0);
       case 'block':
         final name = m['name'];
         if (name is! String || !PackBlock.names.contains(name)) {
