@@ -112,13 +112,13 @@ void main() {
     expect(find.byKey(const ValueKey('send-pack')), findsNothing);
   });
 
-  testWidgets('an older OpenDash is sent to only after the rider is told', (t) async {
+  testWidgets('an OpenDash known to be older than the first that takes themes is sent nothing', (t) async {
     final adb = await connected(t, build: 59959);
     await t.scrollUntilVisible(find.byKey(const ValueKey('theme-store')), 300, scrollable: find.byType(Scrollable).first);
     await open(t, OpenPackScreen(initial: minimal));
     await tapOn(t, find.byKey(const ValueKey('send-pack')));
-    expect(find.text('Send anyway?'), findsOneWidget);
-    await tapOn(t, find.text('Cancel'));
+    expect(find.text('Send anyway?'), findsNothing);
+    expect(find.textContaining('0.6.0-beta.10 or later'), findsOneWidget);
     expect(adb.log.where((l) => l.contains('theme-pack')), isEmpty);
   });
 

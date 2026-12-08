@@ -22,11 +22,17 @@ Future<bool> _canSend(BuildContext context, WidgetRef ref) async {
     return false;
   }
   if (takesPacks(conn.status!)) return true;
+  // An OpenDash known to be older than the first that takes themes would
+  // leave them in its inbox for ever: refused. One of unknown build is asked.
+  if (conn.status!.trustedBuild != null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update OpenDash on the scooter to 0.6.0-beta.10 or later to send it themes.')));
+    return false;
+  }
   return confirm(
     context,
     title: 'Send anyway?',
-    body: 'The OpenDash on the scooter may be too old to take themes from this phone. '
-        'If it is, nothing changes on the scooter until OpenDash is updated.',
+    body: 'This phone cannot tell which OpenDash the scooter has. If it is older than 0.6.0-beta.10 it cannot take themes, '
+        'and nothing changes on the scooter until OpenDash is updated.',
     confirm: 'Send',
   );
 }
