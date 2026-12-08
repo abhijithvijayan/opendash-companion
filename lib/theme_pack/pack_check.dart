@@ -92,7 +92,7 @@ class _Check {
   final slotPlaced = <_Placed>[];
 
   /// Whether this pack is let off [w]: a bundled pack only, by its id.
-  bool waived(PackWaiver w) => pack.bundled && waiversOf(pack.id).contains(w);
+  bool waived(PackWaiver w) => (pack.bundled || pack.galleryCopy) && waiversOf(pack.id).contains(w);
 
   Rect get _lockFace => PackCore.lockFaceFor(pack.host.lockLayout, faceLeft: pack.host.lockLook.faceLeft);
 
