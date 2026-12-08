@@ -62,6 +62,7 @@ const bundledWaivers = <String, Set<PackWaiver>>{
   'blades': _motion,
   'ribbon': _motion,
   'terrain': _motion,
+  'cockpit': {PackWaiver.mustHaveInBannerReach, PackWaiver.shrinksToFit, PackWaiver.keysToTheAppsHandle},
 };
 
 /// For the waivers' own test, which takes them away one at a time: stands
