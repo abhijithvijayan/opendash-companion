@@ -822,6 +822,11 @@ class _Reader {
         continue;
       }
       assetKeys.add(key);
+      // Each is stored as `<name>.png`, on storage that may not tell case apart.
+      if (out.keys.any((k) => k.toLowerCase() == key.toLowerCase())) {
+        bad(at, 'Two pictures are named alike but for their capitals.');
+        continue;
+      }
       final am = map(value, at, const {'type', 'data'}, required: const {'type', 'data'});
       if (am == null) continue;
       final type = str(am, 'type', at, required: true, oneOf: const {'image/jpeg', 'image/png', 'image/webp'});

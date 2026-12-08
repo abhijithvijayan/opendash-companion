@@ -261,7 +261,8 @@ class _Check {
     for (final (j, d) in placed.indexed) {
       if (d.e is! PackShape && d.e is! PackImageElement) continue;
       for (final s in placed.take(j)) {
-        if (!s.read || s.opened || d.container.startsWith(s.e.path)) continue;
+        // The open mode picker lies over what is listed before it, never under what comes after.
+        if (!s.read || d.container.startsWith(s.e.path)) continue;
         if (!d.rect.deflate(0.5).overlaps(s.rect.deflate(0.5)) || !_together(s, d, scenes)) continue;
         if (_inHole(s, d) || _frames(d, s.rect)) continue;
         refuse(PackRule.overlap, d.e.path, 'Is drawn over ${s.e.path}: list what decorates before what it lies under.');
