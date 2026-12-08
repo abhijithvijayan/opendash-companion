@@ -4,8 +4,9 @@
 /// checked when OpenDash is built and runs through every conformance test
 /// as that theme (layout, extremes, safety on top, pixel contrast on the
 /// drawn frame), so where the theme itself does what a rule forbids, the
-/// pack keeps the theme's place rather than move it. An installed pack is
-/// let off nothing. Listed in `test/theme_pack/waivers_test.dart`.
+/// pack keeps the theme's place rather than move it. The gallery's copy of
+/// a built-in theme, proven by a verified index, is let off the same. Any
+/// other installed pack is let off nothing. Listed in `test/theme_pack/waivers_test.dart`.
 enum PackWaiver {
   /// The speed or the mode badge starts above y 216, where core's banner
   /// and call bar reach. The themes stood there before the rule: the

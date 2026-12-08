@@ -613,10 +613,16 @@ class Pack {
     required this.lock,
     required this.preview,
     this.bundled = false,
+    this.galleryCopy = false,
   });
 
   /// Read as a pack shipped inside OpenDash.
   final bool bundled;
+
+  /// The gallery's copy of a built-in theme ([PackCore.galleryIds], from a
+  /// verified gallery index): held to what the bundled copy is held to, so
+  /// it is let off the same named rules (`waivers.dart`).
+  final bool galleryCopy;
   final int format, version;
   final String id, name, blurb, appearance;
   final PackCredits credits;
@@ -724,7 +730,9 @@ class _Reader {
   String? packId;
 
   /// Whether this pack is let off [w]: a bundled pack only, by its id.
-  bool waived(PackWaiver w) => bundled && waiversOf(packId).contains(w);
+  bool waived(PackWaiver w) => (bundled || _galleryCopy) && waiversOf(packId).contains(w);
+
+  bool get _galleryCopy => fromGallery && PackCore.galleryIds.contains(packId);
   Set<String> extras = {};
   Set<String> assetKeys = {};
   bool complete = false;
@@ -1000,6 +1008,7 @@ class _Reader {
       lock: lock,
       preview: preview,
       bundled: bundled,
+      galleryCopy: _galleryCopy,
     );
   }
 

@@ -54,9 +54,10 @@ abstract final class PackCore {
   static const volumeMeter = Size(120, 196);
   static const builtInIds = {'classic', 'apex', 'pulse', 'ember', 'blades', 'ribbon', 'terrain', 'cockpit'};
 
-  /// Built-in themes leaving the app for the gallery (spec §9): the gallery
-  /// may publish a pack under one of these ids, and nobody else.
-  static const galleryIds = {'cockpit'};
+  /// Built-in themes the gallery also carries (owner, 2026-12-08: every theme
+  /// OpenDash has is in the themes repo): the gallery may publish a pack
+  /// under one of these ids, and nobody else. Classic stays the app's.
+  static const galleryIds = {'apex', 'pulse', 'ember', 'blades', 'ribbon', 'terrain', 'cockpit'};
 
   /// The least room each of core's controls takes a touch in.
   static const controlFloors = <String, Size>{
