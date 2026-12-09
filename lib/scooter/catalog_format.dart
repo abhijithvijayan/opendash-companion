@@ -66,6 +66,9 @@ class CatalogDoc {
     this.notices = const [],
     this.links = const {},
     this.updateSources,
+    this.themeSources = const [],
+    this.flaggedThemeSources = const [],
+    this.withdrawnPacks = const [],
   });
 
   final int schema;
@@ -103,6 +106,118 @@ class CatalogDoc {
   /// Where release checks look, in order, in place of the built-in list
   /// ([readUpdateSources]); null keeps the built-in one.
   final List<UpdateSource>? updateSources;
+
+  /// Theme sources the project vouches for, beside its own gallery: for the
+  /// companion to offer. Empty for a file without them.
+  final List<CatalogThemeSource> themeSources;
+
+  /// Theme sources riders are warned about, for the companion.
+  final List<CatalogFlaggedSource> flaggedThemeSources;
+
+  /// Installed packs taken off the scooter as a withdrawn theme is.
+  final List<CatalogWithdrawnPack> withdrawnPacks;
+}
+
+/// At most this many of each theme list are read; the rest are ignored.
+const kThemeListMax = 64;
+
+final _sha256 = RegExp(r'^[0-9a-f]{64}$');
+final _packSpace = RegExp(r'^(local|[0-9a-f]{16})$');
+final _packId = RegExp(r'^[a-z][a-z0-9-]{2,23}$');
+final _unsafeText = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]', unicode: true);
+
+/// Plain text of at most [max] characters, or null.
+String? _text(Object? v, int max, {bool empty = false}) =>
+    v is String && (empty || v.isNotEmpty) && v.runes.length <= max && !_unsafeText.hasMatch(v) ? v : null;
+
+/// A raw Ed25519 public key as base64, or null.
+String? _edKey(Object? v) {
+  if (v is! String || v.length > 64) return null;
+  try {
+    return base64.decode(v).length == 32 ? v : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+class CatalogThemeSource {
+  const CatalogThemeSource({required this.name, required this.url, required this.key, this.blurb = ''});
+  final String name, url, key, blurb;
+}
+
+class CatalogFlaggedSource {
+  const CatalogFlaggedSource({this.key, this.url, required this.reason, this.severity = 'warn'});
+  final String? key, url;
+  final String reason;
+
+  /// `remove` or `warn`, as [flagSeverity] reads an app's.
+  final String severity;
+}
+
+/// One file by its [sha256], or a publisher's pack: [space] and [id], up to
+/// [maxVersion] when given. A forger who borrows a space only gets their own
+/// file withdrawn.
+class CatalogWithdrawnPack {
+  const CatalogWithdrawnPack.file(String this.sha256, {this.message = ''})
+      : space = null,
+        id = null,
+        maxVersion = null;
+  const CatalogWithdrawnPack.pack(String this.space, String this.id, {this.maxVersion, this.message = ''}) : sha256 = null;
+  final String? sha256, space, id;
+  final int? maxVersion;
+
+  /// What the rider is told; empty for the default line.
+  final String message;
+}
+
+List<CatalogThemeSource> readThemeSources(Object? raw) => [
+      if (raw is List)
+        for (final e in raw.take(kThemeListMax))
+          if (e is Map)
+            if ((_text(e['name'], 40), e['url'], _edKey(e['key'])) case (final String name, final String url, final String key) when httpsAddress(url))
+              CatalogThemeSource(name: name, url: url, key: key, blurb: _text(e['blurb'], 120, empty: true) ?? ''),
+    ];
+
+List<CatalogFlaggedSource> readFlaggedThemeSources(Object? raw) => [
+      if (raw is List)
+        for (final e in raw.take(kThemeListMax))
+          if (e is Map)
+            if ((_edKey(e['key']), e['url'] is String && httpsAddress(e['url'] as String) ? e['url'] as String : null, _text(e['reason'], 200))
+                case (final String? key, final String? url, final String reason) when key != null || url != null)
+              CatalogFlaggedSource(key: key, url: url, reason: reason, severity: e['severity'] == 'remove' ? 'remove' : 'warn'),
+    ];
+
+List<CatalogWithdrawnPack> readWithdrawnPacks(Object? raw) {
+  final out = <CatalogWithdrawnPack>[];
+  if (raw is! List) return out;
+  for (final e in raw.take(kThemeListMax)) {
+    if (e is! Map) continue;
+    final message = _text(e['message'], 200, empty: true) ?? '';
+    final sha = e['sha256'], space = e['space'], id = e['id'], max = e['maxVersion'];
+    final byFile = sha != null, byPack = space != null || id != null;
+    if (byFile == byPack) continue;
+    if (byFile) {
+      if (sha is String && _sha256.hasMatch(sha.toLowerCase())) out.add(CatalogWithdrawnPack.file(sha.toLowerCase(), message: message));
+      continue;
+    }
+    if (space is! String || !_packSpace.hasMatch(space) || id is! String || !_packId.hasMatch(id)) continue;
+    if (max != null && (max is! int || max < 1)) continue;
+    out.add(CatalogWithdrawnPack.pack(space, id, maxVersion: max as int?, message: message));
+  }
+  return out;
+}
+
+/// The entry of [list] that withdraws the pack stored as [storedId]
+/// (`pack:<space>/<id>`) at [version] from the file [sha256]; null for none.
+CatalogWithdrawnPack? withdrawnMatch(List<CatalogWithdrawnPack> list, {required String sha256, required String storedId, required int version}) {
+  for (final w in list) {
+    if (w.sha256 != null) {
+      if (w.sha256 == sha256) return w;
+    } else if (storedId == 'pack:${w.space}/${w.id}' && (w.maxVersion == null || version <= w.maxVersion!)) {
+      return w;
+    }
+  }
+  return null;
 }
 
 /// The [flagged] entry that installed app [package] matches, signed by
@@ -229,6 +344,9 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       notices: notices is List ? List.unmodifiable(notices) : const [],
       links: readLinks(links),
       updateSources: readUpdateSources(doc['updateSources']),
+      themeSources: readThemeSources(doc['themeSources']),
+      flaggedThemeSources: readFlaggedThemeSources(doc['flaggedThemeSources']),
+      withdrawnPacks: readWithdrawnPacks(doc['withdrawnPacks']),
     );
   } on FormatException {
     return null;

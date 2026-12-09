@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 9,
+  "issued": 10,
   "apps": [
     {
       "id": "android-auto",
@@ -77,6 +77,16 @@ const kBundledCatalogJson = r'''{
       "description": "Maps and directions by Google, installed by the rider",
       "signer": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
       "usableWhileRiding": true
+    },
+    {
+      "id": "waze",
+      "name": "Waze",
+      "package": "com.waze",
+      "description": "Turn-by-turn navigation with live traffic and alerts",
+      "signer": "03637f6c5d8f604e6fdb79a6ffbfa578de4e318f8da22fc6106665247f8807d7",
+      "usableWhileRiding": true,
+      "recommended": false,
+      "note": "Outside-app ride allowlist; OpenDash does not distribute it. Package com.waze confirmed on Waze's Google Play listing; signer SHA-256 read from the Waze 5.28.4.900 bundle on 2026-12-09 (CN=Alex Agranovich, OU=Waze)."
     },
     {
       "id": "newpipe",
