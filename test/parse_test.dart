@@ -92,6 +92,11 @@ package:com.ola.olalogger.receiver
     expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0}')!.beta, isNull);
   });
 
+  test('parseAccepts reads optional theme receipt support', () {
+    expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0,"themeReceipts":1}')!.themeReceipts, 1);
+    expect(parseAccepts('{"v":1,"auto":true,"installed":2041,"skipped":0}')!.themeReceipts, isNull);
+  });
+
   test('parseStagedBuild reads the build already sent', () {
     expect(
       parseStagedBuild(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../adb/adb.dart';
 import 'ids.dart';
@@ -13,6 +14,102 @@ const _accepts = '$kOpenDashInbox/accepts.json';
 /// time the rider is not kept waiting.
 const kInboxPoll = Duration(milliseconds: 250);
 const kInboxTries = 160;
+const _themeResultPath = '$kOpenDashInbox/theme-handoff-result.json';
+const _themeResultPoll = Duration(milliseconds: 500);
+const _themeResultTries = 24;
+final _requestId = RegExp(r'^[0-9a-f]{32}$');
+final _receiptSha = RegExp(r'^[0-9a-f]{64}$');
+final _receiptUnsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]', unicode: true);
+
+String newThemeRequestId() {
+  final random = Random.secure();
+  return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
+
+class ThemeHandoffReceipt {
+  const ThemeHandoffReceipt({required this.kind, required this.items, this.error, this.trial});
+  final String kind;
+  final List<Map<String, Object?>> items;
+  final String? error, trial;
+
+  static ThemeHandoffReceipt? parse(String raw, {required String request}) {
+    if (!_requestId.hasMatch(request)) return null;
+    try {
+      final value = jsonDecode(raw);
+      if (value is! Map || value['v'] != 1 || value['request'] != request) return null;
+      final kind = value['kind'], items = value['items'];
+      if (kind is! String || !const {'packs', 'picture'}.contains(kind) || items is! List || items.length > 12) return null;
+      final parsed = <Map<String, Object?>>[];
+      for (final item in items) {
+        if (item is! Map || item['accepted'] is! bool) return null;
+        final key = kind == 'packs' ? item['sha256'] : item['part'];
+        if (kind == 'packs' && (key is! String || !_receiptSha.hasMatch(key))) return null;
+        if (kind == 'picture' && (key is! String || !const {'dash', 'lock'}.contains(key))) return null;
+        final reason = item['reason'];
+        parsed.add({
+          if (kind == 'packs') 'sha256': key as String else 'part': key as String,
+          'accepted': item['accepted'] as bool,
+          if (item['state'] is String) 'state': item['state'] as String,
+          if (reason is String) 'reason': _cleanReceiptText(reason),
+        });
+      }
+      final error = value['error'], trial = value['trial'];
+      if (error != null && error is! String) return null;
+      if (trial != null && !const {'started', 'not_started', 'not_requested'}.contains(trial)) return null;
+      return ThemeHandoffReceipt(kind: kind, items: parsed, error: error is String ? _cleanReceiptText(error) : null, trial: trial as String?);
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+String _cleanReceiptText(String text) => String.fromCharCodes(text.replaceAll(_receiptUnsafe, '').runes.take(180));
+
+Future<ThemeHandoffReceipt?> waitForThemeHandoffReceipt(Adb adb, String request,
+    {bool Function()? cancelled, Duration poll = _themeResultPoll, int tries = _themeResultTries}) async {
+  for (var i = 0; i < tries; i++) {
+    if (cancelled?.call() ?? false) throw const StepError('Stopped.');
+    try {
+      final result = await adb.shell('cat $_themeResultPath');
+      if (result.exitCode == 0) {
+        final receipt = ThemeHandoffReceipt.parse(result.output, request: request);
+        if (receipt != null) return receipt;
+      }
+    } catch (_) {
+      // A brief ADB interruption should not turn a missing receipt into a refusal.
+    }
+    if (i + 1 < tries) await Future<void>.delayed(poll);
+  }
+  return null;
+}
+
+String? packReceiptProblem(ThemeHandoffReceipt receipt, {required Map<String, String> names, required String? tryIt}) {
+  if (receipt.kind != 'packs') return 'OpenDash returned a different theme response. Check the scooter screen.';
+  if (receipt.error case final error?) return 'OpenDash could not read the theme: $error';
+  final results = {for (final item in receipt.items) item['sha256'] as String: item};
+  if (results.length != names.length || !names.keys.every(results.containsKey)) return 'OpenDash returned an incomplete theme response. Check the scooter screen.';
+  final refused = [for (final sha in names.keys) if (results[sha]!['accepted'] != true) sha];
+  if (refused.isNotEmpty) {
+    final sha = refused.first;
+    final reason = results[sha]!['reason'] as String?;
+    final label = refused.length == 1 ? names[sha]! : '${names[sha]} and ${refused.length - 1} more';
+    return 'OpenDash refused $label${reason == null || reason.isEmpty ? '.' : ': $reason'}';
+  }
+  if (tryIt != null && receipt.trial != 'started') return 'OpenDash accepted ${names[tryIt] ?? 'the theme'}, but could not start its trial. Stop and unlock the scooter, then choose it in Settings → Display.';
+  return null;
+}
+
+String? pictureReceiptProblem(ThemeHandoffReceipt receipt, {required List<String> parts}) {
+  if (receipt.kind != 'picture') return 'OpenDash returned a different picture response. Check the scooter screen.';
+  if (receipt.error case final error?) return 'OpenDash could not read your picture: $error';
+  final results = {for (final item in receipt.items) item['part'] as String: item};
+  if (results.length != parts.length || !parts.every(results.containsKey)) return 'OpenDash returned an incomplete picture response. Check the scooter screen.';
+  final refused = [for (final part in parts) if (results[part]!['accepted'] != true) part];
+  if (refused.isEmpty) return null;
+  final part = refused.first == 'dash' ? 'dashboard' : 'lock screen';
+  final reason = results[refused.first]!['reason'] as String?;
+  return 'OpenDash refused your $part picture${reason == null || reason.isEmpty ? '.' : ': $reason'}';
+}
 
 /// Leaves [payload] in OpenDash's inbox as [file], for OpenDash to read once
 /// and remove. [inboxThere]: OpenDash has run and answered this app

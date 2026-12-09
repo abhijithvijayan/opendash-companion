@@ -52,6 +52,7 @@ class OpenDashAccepts {
     required this.skipped,
     this.usage,
     this.beta,
+    this.themeReceipts,
   });
   final bool auto;
   final int installed;
@@ -60,6 +61,9 @@ class OpenDashAccepts {
 
   /// OpenDash's update channel; null from one that does not say.
   final bool? beta;
+
+  /// Protocol version for correlated theme and picture handoff results.
+  final int? themeReceipts;
 }
 
 Map<String, Object?>? _json(String out) {
@@ -84,6 +88,7 @@ OpenDashAccepts? parseAccepts(String out) {
     skipped: skipped,
     usage: usage is Map ? usage.cast<String, Object?>() : null,
     beta: m?['beta'] is bool ? m!['beta'] as bool : null,
+    themeReceipts: m?['themeReceipts'] is int ? m!['themeReceipts'] as int : null,
   );
 }
 

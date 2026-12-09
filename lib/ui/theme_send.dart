@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../scooter/operations.dart';
+import '../scooter/inbox_handoff.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/providers.dart';
 import '../state/theme_store.dart';
@@ -48,6 +49,7 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
     {String? tryIt, Future<void> Function()? afterwards, ({String json, String sig})? galleryIndex}) async {
   if (!await _canSend(context, ref) || !context.mounted) return;
   final adb = ref.read(adbProvider);
+  final waitsForReceipt = ref.read(connectionProvider).status?.accepts?.themeReceipts == 1;
   final scooter = ref.read(scooterKeyProvider);
   final book = ref.read(storeBookProvider);
   final container = ProviderScope.containerOf(context, listen: false);
@@ -61,10 +63,21 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
         (
           OpStep('send', 'Send to the scooter'),
           (step, changed) async {
+            late final String request;
             try {
-              await packHandoff(adb, [for (final p in packs) p.file], tryIt: tryIt, galleryIndex: galleryIndex);
+              request = await packHandoff(adb, [for (final p in packs) p.file], tryIt: tryIt, galleryIndex: galleryIndex);
             } catch (_) {
               throw const StepError("Couldn't leave the theme on the scooter. Check the connection and try again.");
+            }
+            if (waitsForReceipt) {
+              final receipt = await waitForThemeHandoffReceipt(adb, request, cancelled: () => step.cancelled);
+              if (receipt == null) throw const StepWarning('OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.');
+              final issue = packReceiptProblem(receipt, names: {for (final p in packs) p.file.sha: p.name}, tryIt: tryIt);
+              if (issue != null) throw StepWarning(issue);
+              step.detail = tryIt == null
+                  ? 'OpenDash checked and accepted the theme.'
+                  : 'OpenDash accepted the theme and started its 30-second trial. Tap Keep on the scooter to keep it.';
+              changed();
             }
             if (scooter != null) {
               await book.recordSent(scooter, [
@@ -126,6 +139,8 @@ Future<void> sendOwnPicture(BuildContext context, WidgetRef ref,
     {required String theme, Uint8List? dash, Uint8List? lock, required double extra, required String side}) async {
   if (!await _canSend(context, ref) || !context.mounted) return;
   final adb = ref.read(adbProvider);
+  final waitsForReceipt = ref.read(connectionProvider).status?.accepts?.themeReceipts == 1;
+  final parts = [if (dash != null) 'dash', if (lock != null) 'lock'];
   await runOperation(
     context,
     ref,
@@ -135,10 +150,19 @@ Future<void> sendOwnPicture(BuildContext context, WidgetRef ref,
         (
           OpStep('send', 'Send to the scooter'),
           (step, changed) async {
+            late final String request;
             try {
-              await ownPictureHandoff(adb, theme: theme, dash: dash, lock: lock, extra: extra, side: side);
+              request = await ownPictureHandoff(adb, theme: theme, dash: dash, lock: lock, extra: extra, side: side);
             } catch (_) {
               throw const StepError("Couldn't leave the picture on the scooter. Check the connection and try again.");
+            }
+            if (waitsForReceipt) {
+              final receipt = await waitForThemeHandoffReceipt(adb, request, cancelled: () => step.cancelled);
+              if (receipt == null) throw const StepWarning('OpenDash has not confirmed your picture. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.');
+              final issue = pictureReceiptProblem(receipt, parts: parts);
+              if (issue != null) throw StepWarning(issue);
+              step.detail = 'OpenDash checked and accepted your picture.';
+              changed();
             }
           },
         ),

@@ -47,7 +47,7 @@ class PackFile {
 /// index and its signature, sent with a gallery pack (`theme-packs/
 /// index.json` and `index.json.sig`): OpenDash verifies them with its own
 /// key, and only then takes the pack as the gallery's.
-Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt, ({String json, String sig})? galleryIndex}) async {
+Future<String> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt, ({String json, String sig})? galleryIndex}) async {
   if (packs.isEmpty || packs.length > PackCore.maxPacks) throw ArgumentError('1 to ${PackCore.maxPacks} packs');
   for (final p in packs) {
     if (!_space.hasMatch(p.space)) throw ArgumentError('space ${p.space}');
@@ -57,6 +57,7 @@ Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt, ({String
   if (galleryIndex != null && (utf8.encode(galleryIndex.json).length > kGalleryIndexMaxBytes || utf8.encode(galleryIndex.sig).length > kGallerySigMaxBytes)) {
     throw ArgumentError('the gallery index is too big');
   }
+  final request = newThemeRequestId();
 
   const dir = 'theme-packs';
   await _mkdir(adb, dir);
@@ -76,16 +77,18 @@ Future<void> packHandoff(Adb adb, List<PackFile> packs, {String? tryIt, ({String
   final kept = tryIt ?? unread?.tryIt;
   await stageInboxFile(adb, 'theme-pack-pending.json', jsonEncode({
     'v': 1,
+    'request': request,
     'packs': entries,
     'try': entries.any((e) => e['sha256'] == kept) ? kept : null,
   }));
   await askOpenDashToLook(adb);
+  return request;
 }
 
 /// The rider's own picture under built-in [theme] (`classic` or `apex`):
 /// [dash], [lock] or both, as JPEG, PNG or WebP; [extra] scrim on top of what
 /// OpenDash's check finds; shown under [side]'s palettes only.
-Future<void> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash, Uint8List? lock, double extra = 0, String side = 'both'}) async {
+Future<String> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash, Uint8List? lock, double extra = 0, String side = 'both'}) async {
   if (theme != 'classic' && theme != 'apex') throw ArgumentError('only Classic and Apex take a picture');
   if (dash == null && lock == null) throw ArgumentError('no picture');
   if (!extra.isFinite || extra < 0 || extra > 0.4) throw ArgumentError('extra is 0 to 0.4');
@@ -94,6 +97,7 @@ Future<void> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash,
     if (b.length > kPictureMaxBytes) throw ArgumentError('a picture is at most 8 MB');
   }
 
+  final request = newThemeRequestId();
   const dir = 'own-picture';
   await _mkdir(adb, dir);
   for (final b in {?dash, ?lock}) {
@@ -101,6 +105,7 @@ Future<void> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash,
   }
   await stageInboxFile(adb, 'own-picture-pending.json', jsonEncode({
     'v': 1,
+    'request': request,
     'theme': theme,
     'dash': dash == null ? null : sha256Hex(dash),
     'lock': lock == null ? null : sha256Hex(lock),
@@ -108,6 +113,7 @@ Future<void> ownPictureHandoff(Adb adb, {required String theme, Uint8List? dash,
     'side': side,
   }));
   await askOpenDashToLook(adb);
+  return request;
 }
 
 Future<void> _mkdir(Adb adb, String dir) async {

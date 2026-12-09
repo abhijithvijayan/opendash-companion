@@ -94,7 +94,8 @@ void main() {
     await settleIo(t, () => false, tries: 5);
     final sha = sha256Hex(minimal);
     expect(adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part'], minimal);
-    final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/theme-pack-pending.json.part']!));
+    final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/theme-pack-pending.json.part']!)) as Map<String, dynamic>;
+    expect(pending.remove('request'), matches(RegExp(r'^[0-9a-f]{32}$')));
     expect(pending, {'v': 1, 'packs': [{'sha256': sha, 'space': 'local', 'sourceName': 'Yours'}], 'try': sha});
     final container = ProviderScope.containerOf(t.element(find.byType(Scaffold).first));
     expect(container.read(storeBookProvider).allSent.values.single['local/dusk']!.version, 1);

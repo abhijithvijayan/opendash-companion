@@ -25,7 +25,7 @@ void main() {
 
   test('packs go first, each written aside and moved, the pending file last, then OpenDash is asked to look', () async {
     final adb = FakeAdb();
-    await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours'), PackFile(b, space: '0123456789abcdef', sourceName: 'Dusk Themes')], tryIt: sha(b));
+    final request = await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours'), PackFile(b, space: '0123456789abcdef', sourceName: 'Dusk Themes')], tryIt: sha(b));
     expect(steps(adb), [
       'mkdir -p $inbox/theme-packs',
       'push $inbox/theme-packs/${sha(a)}.odtheme.part',
@@ -40,12 +40,14 @@ void main() {
     expect(adb.pushedBytes['$inbox/theme-packs/${sha(a)}.odtheme.part'], a);
     expect(jsonDecode(utf8.decode(adb.pushedBytes['$inbox/theme-pack-pending.json.part']!)), {
       'v': 1,
+      'request': request,
       'packs': [
         {'sha256': sha(a), 'space': 'local', 'sourceName': 'Yours'},
         {'sha256': sha(b), 'space': '0123456789abcdef', 'sourceName': 'Dusk Themes'},
       ],
       'try': sha(b),
     });
+    expect(request, matches(RegExp(r'^[0-9a-f]{32}$')));
   });
 
   test('a pending file OpenDash has not read yet is kept, the new send first and its try', () async {
@@ -59,17 +61,18 @@ void main() {
         ],
         'try': sha(old),
       });
-    await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours')]);
+    final request = await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours')]);
     final sent = jsonDecode(utf8.decode(adb.pushedBytes['$inbox/theme-pack-pending.json.part']!));
+    expect(sent['request'], request);
     expect([for (final p in sent['packs']) p['sha256']], [sha(a), sha(old)]);
     expect(sent['try'], sha(old));
   });
 
   test('an unreadable pending file there is replaced', () async {
     final adb = FakeAdb()..files['$inbox/theme-pack-pending.json'] = 'nope';
-    await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours')], tryIt: sha(a));
+    final request = await packHandoff(adb, [PackFile(a, space: 'local', sourceName: 'Yours')], tryIt: sha(a));
     final sent = jsonDecode(utf8.decode(adb.pushedBytes['$inbox/theme-pack-pending.json.part']!));
-    expect(sent, {'v': 1, 'packs': [{'sha256': sha(a), 'space': 'local', 'sourceName': 'Yours'}], 'try': sha(a)});
+    expect(sent, {'v': 1, 'request': request, 'packs': [{'sha256': sha(a), 'space': 'local', 'sourceName': 'Yours'}], 'try': sha(a)});
   });
 
   test('a source name is cut to 24 characters and cleaned of hidden ones', () {
@@ -98,7 +101,7 @@ void main() {
 
     test('the pictures go first, the pending file last, then OpenDash is asked to look', () async {
       final adb = FakeAdb();
-      await ownPictureHandoff(adb, theme: 'apex', dash: dash, lock: lock, extra: 0.15, side: 'light');
+      final request = await ownPictureHandoff(adb, theme: 'apex', dash: dash, lock: lock, extra: 0.15, side: 'light');
       expect(steps(adb), [
         'mkdir -p $inbox/own-picture',
         'push $inbox/own-picture/${sha(dash)}.img.part',
@@ -110,14 +113,14 @@ void main() {
         'timeout 4 am broadcast -a $kLookInboxAction -n $kOpenDashQueryReceiver',
       ]);
       expect(jsonDecode(utf8.decode(adb.pushedBytes['$inbox/own-picture-pending.json.part']!)),
-          {'v': 1, 'theme': 'apex', 'dash': sha(dash), 'lock': sha(lock), 'extra': 0.15, 'side': 'light'});
+          {'v': 1, 'request': request, 'theme': 'apex', 'dash': sha(dash), 'lock': sha(lock), 'extra': 0.15, 'side': 'light'});
     });
 
     test('only the dash', () async {
       final adb = FakeAdb();
-      await ownPictureHandoff(adb, theme: 'classic', dash: dash);
+      final request = await ownPictureHandoff(adb, theme: 'classic', dash: dash);
       expect(jsonDecode(utf8.decode(adb.pushedBytes['$inbox/own-picture-pending.json.part']!)),
-          {'v': 1, 'theme': 'classic', 'dash': sha(dash), 'lock': null, 'extra': 0, 'side': 'both'});
+          {'v': 1, 'request': request, 'theme': 'classic', 'dash': sha(dash), 'lock': null, 'extra': 0, 'side': 'both'});
     });
 
     test('what OpenDash would refuse is never sent', () {

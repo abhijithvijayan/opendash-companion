@@ -14,6 +14,7 @@ import '../scooter/ids.dart';
 import '../scooter/inbox_handoff.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
+import '../scooter/parse.dart';
 import '../scooter/terms_handoff.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
@@ -68,7 +69,7 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
   beforeLaunch: false,
   step: (
     OpStep('theme-pack', 'Send ${themeName(id)}'),
-    (step, _) async {
+    (step, changed) async {
       try {
         final adb = ref.read(adbProvider);
         final result = await ref.read(sourcesProvider.notifier).prepareGalleryTheme(
@@ -85,7 +86,21 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
           if (!there) await Future<void>.delayed(kInboxPoll);
         }
         if (!there) throw const StepWarning('OpenDash started, but did not make its theme inbox. The selected theme was not sent.');
-        await packHandoff(adb, [theme.file], tryIt: theme.file.sha, galleryIndex: theme.index);
+        final request = await packHandoff(adb, [theme.file], tryIt: theme.file.sha, galleryIndex: theme.index);
+        OpenDashAccepts? accepts;
+        try {
+          accepts = parseAccepts((await adb.shell('cat $kOpenDashInbox/accepts.json')).output);
+        } catch (_) {
+          // If the new build has not published its capability yet, preserve the send behavior.
+        }
+        if (accepts?.themeReceipts == 1) {
+          final receipt = await waitForThemeHandoffReceipt(adb, request, cancelled: () => step.cancelled);
+          if (receipt == null) throw const StepWarning('OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.');
+          final issue = packReceiptProblem(receipt, names: {theme.file.sha: theme.name}, tryIt: theme.file.sha);
+          if (issue != null) throw StepWarning(issue);
+          step.detail = 'OpenDash accepted ${theme.name} and started its 30-second trial. Tap Keep on the scooter to keep it.';
+          changed();
+        }
         final scooter = ref.read(scooterKeyProvider);
         if (scooter != null) {
           await ref.read(storeBookProvider).recordSent(scooter, [
