@@ -60,6 +60,7 @@ void main(List<String> args) {
 // tool/classic_palette_sync.dart. Do not edit.
 import 'package:flutter/painting.dart';
 
+import '../theme_pack/pack_format.dart' show PackPalette;
 import '../theme_pack/palette_check.dart';
 
 ''',
