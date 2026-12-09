@@ -50,10 +50,13 @@ void main() {
     expect(BuiltInGrounds.regions('apex'), BuiltInGrounds.apexProtected);
   });
 
-  test('a near-ink picture passes under every dark palette; a white one is refused', () {
+  test('near-ink and white pictures pass under every dark palette within the scrim cap', () {
     for (final theme in ['classic', 'apex']) {
       expect(checkGroundUnder(BuiltInGrounds.regions(theme), BuiltInGrounds.palettes(theme, 'dark'), flat(8, 10, 14)).refusals, isEmpty);
-      expect(checkGroundUnder(BuiltInGrounds.regions(theme), BuiltInGrounds.palettes(theme, 'dark'), flat(255, 255, 255)).refusals, isNotEmpty);
+      final white = checkGroundUnder(BuiltInGrounds.regions(theme), BuiltInGrounds.palettes(theme, 'dark'), flat(255, 255, 255));
+      expect(white.refusals, isEmpty);
+      expect(white.scrims.values.any((s) => s > 0), isTrue);
+      expect(white.scrims.values.every((s) => s <= PackCore.scrimMax), isTrue);
     }
   });
 }
