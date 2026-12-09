@@ -6,6 +6,7 @@ import '../scooter/catalog.dart';
 import '../scooter/operations.dart';
 import '../store/catalog_theme_keys.dart';
 import '../store/pack_handoff.dart';
+import '../store/own_pack.dart';
 import '../store/picture.dart';
 import '../store/sources.dart';
 import '../store/store_book.dart';
@@ -37,6 +38,17 @@ String? sendBlocked(bool connected, ScooterStatus? s) {
 /// Whether the OpenDash there is known to read what the store sends.
 bool takesPacks(ScooterStatus s) => (s.trustedBuild ?? 0) >= kOpenDashPackBuild;
 
+class PreparedGalleryTheme {
+  const PreparedGalleryTheme({required this.file, required this.id, required this.version, required this.name, required this.index});
+
+  final PackFile file;
+  final String id, name;
+  final int version;
+  final ({String json, String sig}) index;
+}
+
+typedef GalleryThemeResult = ({PreparedGalleryTheme? theme, String? error});
+
 class SourcesState {
   const SourcesState({this.sources = const [], this.errors = const {}, this.refreshing = false});
   final List<StoredSource> sources;
@@ -67,6 +79,64 @@ class SourcesNotifier extends Notifier<SourcesState> {
   Future<void> _save(List<StoredSource> sources) async {
     state = state.copyWith(sources: sources);
     await _book.saveSources(sources);
+  }
+
+  /// Refreshes one source and keeps its latest verified index. If the fetch
+  /// fails, its last verified copy remains usable.
+  Future<(StoredSource, String?)> refreshOne(StoredSource source) async {
+    if (frozen(source, CompanionCatalog.themeKeys)) return (source, 'OpenDash has flagged this source.');
+    final (fresh, why) = await refreshSource(ref.read(httpProvider), source);
+    if (!ref.mounted) return (source, why);
+    await _save([for (final s in state.sources) if (s.sourceId != source.sourceId) s, fresh]);
+    final errors = {...state.errors}..remove(source.sourceId);
+    if (why != null) errors[source.sourceId] = why;
+    state = state.copyWith(errors: errors);
+    return (fresh, why);
+  }
+
+  /// Fetches and checks the official gallery pack named [id] for this
+  /// scooter. OpenDash checks it again when it receives the file.
+  Future<GalleryThemeResult> prepareGalleryTheme(String id, {required int? scooterBuild, required bool beta}) async {
+    var source = state.sources.where(isGallery).firstOrNull;
+    if (source == null) return (theme: null, error: 'The OpenDash gallery is unavailable in this build.');
+    if (frozen(source, CompanionCatalog.themeKeys)) return (theme: null, error: 'OpenDash has flagged the gallery source.');
+
+    final (fresh, fetchError) = await refreshOne(source);
+    source = fresh;
+    final index = keptIndex(source);
+    final json = source.indexJson, sig = source.indexSig;
+    if (index == null || json == null || sig == null) {
+      return (theme: null, error: fetchError ?? 'The OpenDash gallery has no verified theme list yet.');
+    }
+    final pack = index.packs.where((p) => p.id == id).firstOrNull;
+    if (pack == null) return (theme: null, error: 'That theme is no longer in the OpenDash gallery.');
+    final space = spaceOf(source.key);
+    if (CompanionCatalog.themeKeys.withdrawnEntry(pack, space) != null) {
+      return (theme: null, error: 'OpenDash has withdrawn that theme.');
+    }
+    if (pack.beta && !beta) return (theme: null, error: 'That theme is only available on the Beta channel.');
+    if (pack.minOpenDash case final min? when scooterBuild != null && scooterBuild < min) {
+      return (theme: null, error: 'That theme needs a newer OpenDash on the scooter.');
+    }
+
+    final bytes = await fetchPack(ref.read(httpProvider), pack);
+    if (bytes == null) return (theme: null, error: "${pack.name} didn't arrive whole, or isn't the file the gallery lists. Try again later.");
+    final checked = await checkPackBytes(bytes, scooterBuild: scooterBuild, fromGallery: true);
+    final parsed = checked.pack;
+    if (parsed == null || parsed.id != id || parsed.version != pack.version || checked.refusals.isNotEmpty) {
+      final why = checked.refusals.isEmpty ? 'The gallery file does not match its list.' : plainRefusal(checked.refusals.first);
+      return (theme: null, error: why);
+    }
+    return (
+      theme: PreparedGalleryTheme(
+        file: PackFile(bytes, space: space, sourceName: source.name),
+        id: parsed.id,
+        version: parsed.version,
+        name: parsed.name,
+        index: (json: json, sig: sig),
+      ),
+      error: null,
+    );
   }
 
   /// Fetches every source not frozen by a flag; keeps what verifies.

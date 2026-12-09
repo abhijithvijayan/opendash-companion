@@ -94,6 +94,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   Future<void> _pick() async {
     final picked = await pickFileBytes(type: FileType.image, max: kPickedPictureMax);
     if (picked == null || !mounted) return;
+    if (picked.error case final error?) {
+      setState(() => _pickError = error);
+      return;
+    }
     if (picked.tooBig || picked.bytes == null) {
       setState(() => _pickError = 'That picture is over 30 MB. Pick a smaller one.');
       return;

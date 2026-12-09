@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../scooter/operations.dart';
+import '../scooter/theme_handoff.dart';
 import '../state/providers.dart';
 import '../state/theme_store.dart';
 import '../store/pack_handoff.dart';
@@ -77,6 +78,46 @@ Future<void> sendPacks(BuildContext context, WidgetRef ref, List<OutgoingPack> p
       ],
       doneNote: 'Sent $names. $kInstallsAtAStop${tryIt == null ? '' : ' Then it starts a 30-second trial: tap Keep on the scooter to keep it.'}',
     ),
+  );
+}
+
+/// Downloads and sends an official gallery theme the scooter may no longer
+/// have installed. OpenDash checks it again, then starts its normal trial.
+Future<void> sendGalleryTheme(BuildContext context, WidgetRef ref, String id, {required int? scooterBuild, required bool beta}) async {
+  final name = themeName(id);
+  final ok = await confirm(
+    context,
+    title: 'Send and try $name?',
+    body: '$kParkedWarning\n\nThe companion checks the gallery pack, and OpenDash checks it again before installing it. '
+        'OpenDash then starts a 30-second trial. Tap Keep on the scooter to keep it.',
+    confirm: 'Send and try',
+  );
+  if (!ok || !context.mounted) return;
+
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.showSnackBar(SnackBar(content: Text('Getting $name from the OpenDash gallery…'), duration: const Duration(minutes: 1)));
+  final GalleryThemeResult result;
+  try {
+    result = await ref.read(sourcesProvider.notifier).prepareGalleryTheme(id, scooterBuild: scooterBuild, beta: beta);
+  } catch (_) {
+    if (!context.mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(const SnackBar(content: Text('The gallery could not be reached. Try again later.')));
+    return;
+  }
+  if (!context.mounted) return;
+  messenger.hideCurrentSnackBar();
+  final theme = result.theme;
+  if (theme == null) {
+    messenger.showSnackBar(SnackBar(content: Text(result.error ?? 'Could not get that theme from the OpenDash gallery.')));
+    return;
+  }
+  await sendPacks(
+    context,
+    ref,
+    [(file: theme.file, id: theme.id, version: theme.version, name: theme.name)],
+    tryIt: theme.file.sha,
+    galleryIndex: theme.index,
   );
 }
 

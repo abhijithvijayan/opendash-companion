@@ -7,7 +7,9 @@ import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/providers.dart';
+import '../state/theme_store.dart';
 import 'actions.dart';
+import 'theme_send.dart';
 
 /// The theme the rider tapped here; null while they haven't.
 class ThemePick extends Notifier<String?> {
@@ -51,6 +53,7 @@ class ThemePicker extends ConsumerWidget {
         picked != null &&
         picked != themeInUse(status) &&
         themeOffered(picked, beta: status.accepts?.beta ?? false, build: installedBuild);
+    final sendsPack = picked != null && picked != 'classic' && takesPacks(status);
     final name = themeName(shown);
     return Card(
       child: Padding(
@@ -68,6 +71,8 @@ class ThemePicker extends ConsumerWidget {
           Text(
             !installed
                 ? 'OpenDash starts with $name. You can change it later on the scooter, in Settings, Display.'
+                : sendsPack && canApply
+                    ? 'The companion sends the checked gallery pack. OpenDash starts a 30-second trial; tap Keep on the scooter.'
                 : themeToSend(status, picked, beta: beta, build: build) == null
                     ? 'Updates keep the theme in use unless you pick another here.'
                     : 'OpenDash switches to $name with the next install or update${canApply ? ', or now' : ''}.',
@@ -77,9 +82,13 @@ class ThemePicker extends ConsumerWidget {
             const SizedBox(height: 10),
             FilledButton.tonalIcon(
               key: const ValueKey('apply-theme'),
-              onPressed: enabled ? () => applyTheme(context, ref, picked, viaHome: status.openDashIsHome) : null,
+              onPressed: enabled
+                  ? sendsPack
+                      ? () => sendGalleryTheme(context, ref, picked, scooterBuild: status.trustedBuild, beta: status.accepts?.beta ?? false)
+                      : () => applyTheme(context, ref, picked, viaHome: status.openDashIsHome)
+                  : null,
               icon: const Icon(Icons.palette_outlined),
-              label: Text('Use $name now'),
+              label: Text(sendsPack ? 'Send $name to scooter' : 'Use $name now'),
             ),
           ],
         ]),

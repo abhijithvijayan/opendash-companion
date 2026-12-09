@@ -81,8 +81,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Connected to your scooter'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Use Apex now'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Use Apex now'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Send Apex to scooter'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Send Apex to scooter'), findsOneWidget);
     await t.scrollUntilVisible(find.text('Manage'), -200, scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('Manage'));
     await t.pumpAndSettle();

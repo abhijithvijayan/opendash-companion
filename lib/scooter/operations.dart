@@ -598,6 +598,7 @@ Operation installOps(
   Future<String> Function()? afterwards,
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
+  HandoffStep? themePack,
   HandoffStep? channel,
   HandoffStep? terms,
   ComeBack? comeBack,
@@ -613,6 +614,7 @@ Operation installOps(
     replace: replace,
     beforeLaunch: beforeLaunch,
     theme: theme,
+    themePack: themePack,
     channel: channel,
     terms: terms,
     comeBack: comeBack,
@@ -637,6 +639,7 @@ List<(OpStep, StepAction)> installSteps(
   bool replace = false,
   (OpStep, StepAction)? beforeLaunch,
   HandoffStep? theme,
+  HandoffStep? themePack,
   HandoffStep? channel,
   HandoffStep? terms,
   ComeBack? comeBack,
@@ -677,6 +680,7 @@ List<(OpStep, StepAction)> installSteps(
   if (terms != null && !terms.beforeLaunch) terms.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
   if (theme != null && !theme.beforeLaunch) theme.step,
+  if (themePack != null) themePack.step,
 ];
 
 (OpStep, StepAction) launchStep(

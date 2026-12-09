@@ -64,6 +64,10 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
   Future<void> _pick() async {
     final picked = await pickFileBytes(type: FileType.any, max: PackCore.maxBytes);
     if (picked == null || !mounted) return;
+    if (picked.error case final error?) {
+      setState(() => _error = error);
+      return;
+    }
     if (picked.tooBig || picked.bytes == null) {
       setState(() => _error = 'A theme file is at most 3 MB; that one is larger.');
       return;

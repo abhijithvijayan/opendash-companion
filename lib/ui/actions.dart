@@ -11,6 +11,7 @@ import '../releases/verify.dart';
 import '../scooter/apk_signer.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
+import '../scooter/inbox_handoff.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../scooter/terms_handoff.dart';
@@ -18,6 +19,9 @@ import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
 import '../state/auto_send.dart';
 import '../state/providers.dart';
+import '../state/theme_store.dart';
+import '../store/pack_handoff.dart';
+import '../store/store_book.dart';
 import 'progress_screen.dart';
 import 'report_actions.dart' show openUrl;
 import 'restart_dialog.dart';
@@ -50,12 +54,54 @@ String? _themeSent(WidgetRef ref, int? build, {bool replace = false}) {
 }
 
 /// [_themeSent] as an install step.
-HandoffStep? _themeStep(WidgetRef ref, int? build, {bool replace = false}) {
+({HandoffStep? theme, HandoffStep? themePack}) _themeSteps(WidgetRef ref, int? build, {bool replace = false}) {
   final status = _statusFor(ref, replace);
   final theme = _themeSent(ref, build, replace: replace);
-  if (status == null || theme == null) return null;
-  return themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null);
+  if (status == null || theme == null) return (theme: null, themePack: null);
+  if (theme != 'classic' && build != null && build >= kOpenDashPackBuild) {
+    return (theme: null, themePack: _galleryThemePackStep(ref, theme, build));
+  }
+  return (theme: themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null), themePack: null);
 }
+
+HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
+  beforeLaunch: false,
+  step: (
+    OpStep('theme-pack', 'Send ${themeName(id)}'),
+    (step, _) async {
+      try {
+        final adb = ref.read(adbProvider);
+        final result = await ref.read(sourcesProvider.notifier).prepareGalleryTheme(
+              id,
+              scooterBuild: build,
+              beta: ref.read(betaChannelProvider),
+            );
+        final theme = result.theme;
+        if (theme == null) throw StepWarning(result.error ?? 'The selected theme could not be prepared.');
+        var there = false;
+        for (var i = 0; i < kInboxTries && !there; i++) {
+          if (step.cancelled) throw const StepError('Stopped.');
+          there = (await adb.shell('[ -f $kOpenDashInbox/accepts.json ]')).exitCode == 0;
+          if (!there) await Future<void>.delayed(kInboxPoll);
+        }
+        if (!there) throw const StepWarning('OpenDash started, but did not make its theme inbox. The selected theme was not sent.');
+        await packHandoff(adb, [theme.file], tryIt: theme.file.sha, galleryIndex: theme.index);
+        final scooter = ref.read(scooterKeyProvider);
+        if (scooter != null) {
+          await ref.read(storeBookProvider).recordSent(scooter, [
+            SentPack(space: theme.file.space, id: theme.id, version: theme.version, sha256: theme.file.sha, name: theme.name),
+          ]);
+        }
+      } on StepError {
+        rethrow;
+      } on StepWarning {
+        rethrow;
+      } catch (_) {
+        throw const StepWarning('OpenDash was installed, but the selected theme could not be sent. Open Themes and try again.');
+      }
+    },
+  ),
+);
 
 /// The update channel shown on the scooter screen, as an install step; null
 /// when OpenDash is already on it or [build], the OpenDash being installed,
@@ -164,21 +210,25 @@ Future<void> installFromGitHub(
     );
   }
   if (!ok || !context.mounted) return;
-  Operation op({required bool replace}) => githubInstallOps(
-    ref.read(adbProvider),
-    ref.read(httpProvider),
-    r,
-    ref.read(downloadDirProvider),
-    inspect: ref.read(inspectProvider),
-    makeHome: ref.read(prefsProvider).makeHome,
-    theme: _themeStep(ref, r.build, replace: replace),
-    themeSent: _themeSent(ref, r.build, replace: replace),
-    channel: _channelStep(ref, r.build, replace: replace),
-    terms: _termsStep(ref, r.build, replace: replace),
-    comeBack: ref.read(connectionProvider.notifier).comeBack,
-    replace: replace,
-    replaceRetry: replace ? null : (op: () => op(replace: true), kind: ReplaceKind.official),
-  );
+  Operation op({required bool replace}) {
+    final themeSteps = _themeSteps(ref, r.build, replace: replace);
+    return githubInstallOps(
+      ref.read(adbProvider),
+      ref.read(httpProvider),
+      r,
+      ref.read(downloadDirProvider),
+      inspect: ref.read(inspectProvider),
+      makeHome: ref.read(prefsProvider).makeHome,
+      theme: themeSteps.theme,
+      themePack: themeSteps.themePack,
+      themeSent: _themeSent(ref, r.build, replace: replace),
+      channel: _channelStep(ref, r.build, replace: replace),
+      terms: _termsStep(ref, r.build, replace: replace),
+      comeBack: ref.read(connectionProvider.notifier).comeBack,
+      replace: replace,
+      replaceRetry: replace ? null : (op: () => op(replace: true), kind: ReplaceKind.official),
+    );
+  }
   _run(context, ref, op(replace: replace));
 }
 
@@ -360,6 +410,7 @@ Future<bool> _installPicked(
       build: info?.versionCode,
       theme: _themeSent(ref, info?.versionCode, replace: replace),
     );
+    final themeSteps = _themeSteps(ref, info?.versionCode, replace: replace);
     // The rider's copy stays while Replace is on offer, until the screen
     // closes ([_run]) or the replace that uses it ends.
     late final Operation built;
@@ -377,7 +428,8 @@ Future<bool> _installPicked(
       },
       beforeLaunch: usage?.prepare,
       afterwards: usage?.report,
-      theme: _themeStep(ref, info?.versionCode, replace: replace),
+      theme: themeSteps.theme,
+      themePack: themeSteps.themePack,
       channel: _channelStep(ref, info?.versionCode, replace: replace),
       terms: _termsStep(ref, info?.versionCode, replace: replace),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
