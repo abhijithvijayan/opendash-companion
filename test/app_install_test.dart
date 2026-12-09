@@ -129,6 +129,11 @@ void main() {
     final prefix = (entry['packagePrefixes'] as List).first as String;
     final signers = [for (final s in entry['signers'] as List) s as String];
 
+    test('Waze is ride-allowed but not recommended by the catalogue', () {
+      final waze = parseCatalog(kBundledCatalogJson)!.apps.singleWhere((app) => app['id'] == 'waze');
+      expect((waze['package'], waze['usableWhileRiding'], waze['recommended']), ('com.waze', true, false));
+    });
+
     test('has a flagged entry with a package prefix and signers to test', () {
       expect(signers, hasLength(greaterThanOrEqualTo(2)));
       expect(prefix, isNotEmpty);
