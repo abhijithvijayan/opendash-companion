@@ -22,6 +22,16 @@ const kCompanionVersion = String.fromEnvironment('COMPANION_VERSION');
 /// Set in the release environment. Empty builds never send usage reports.
 const kUsagePingUrl = String.fromEnvironment('USAGE_PING_URL');
 
+/// Ratings share the usage worker but are independent of install-count consent.
+Uri? themeRatingsEndpoint(String endpoint) {
+  if (endpoint != 'ratings' && endpoint != 'rating') return null;
+  final ping = Uri.tryParse(kUsagePingUrl);
+  const suffix = '/v1/ping';
+  if (ping == null || ping.scheme != 'https' || ping.host.isEmpty || !ping.path.endsWith(suffix)) return null;
+  final prefix = ping.path.substring(0, ping.path.length - suffix.length);
+  return ping.replace(path: '$prefix/v1/$endpoint', query: '', fragment: '');
+}
+
 /// The first OpenDash build that reads a theme or an update channel this app
 /// leaves in its inbox: 0.4.0-beta.1 (OpenDash's scripts/build-number.sh).
 /// An older one ignores both, so this app neither offers nor sends them.

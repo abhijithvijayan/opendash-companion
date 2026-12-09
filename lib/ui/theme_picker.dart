@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ratings/theme_ratings.dart';
 import '../scooter/ids.dart';
 import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
@@ -35,6 +36,7 @@ class ThemePicker extends ConsumerWidget {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final beta = ref.watch(betaChannelProvider);
+    final ratings = ref.watch(themeRatingsProvider);
     final installedBuild = status.openDashBuild ?? 0;
     // What is on offer goes by the newest OpenDash the scooter has or would
     // get from here.
@@ -66,6 +68,10 @@ class ThemePicker extends ConsumerWidget {
             selected: shown,
             onSelected: (id) => ref.read(themePickProvider.notifier).set(id),
             horizontal: !gallery,
+            ratings: ratings.summaries,
+            showRatings: themeRatingsEnabled,
+            ratingsLoading: ratings.loading,
+            ratingsError: ratings.error != null,
           ),
           const SizedBox(height: 10),
           Text(
@@ -99,12 +105,24 @@ class ThemePicker extends ConsumerWidget {
 
 /// The preview gallery shared by the connected picker and the Themes tab.
 class ThemeGallery extends StatelessWidget {
-  const ThemeGallery({super.key, required this.themes, required this.selected, required this.onSelected, this.horizontal = false});
+  const ThemeGallery({
+    super.key,
+    required this.themes,
+    required this.selected,
+    required this.onSelected,
+    this.horizontal = false,
+    this.ratings = const {},
+    this.showRatings = false,
+    this.ratingsLoading = false,
+    this.ratingsError = false,
+  });
 
   final List<DashTheme> themes;
   final String selected;
   final ValueChanged<String> onSelected;
   final bool horizontal;
+  final Map<String, ThemeRatingSummary> ratings;
+  final bool showRatings, ratingsLoading, ratingsError;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +136,10 @@ class ThemeGallery extends StatelessWidget {
               theme: theme,
               selected: theme.id == selected,
               onTap: () => onSelected(theme.id),
+              rating: ratings[theme.id],
+              showRating: showRatings,
+              ratingsLoading: ratingsLoading,
+              ratingsError: ratingsError,
             ),
           ),
       ];
@@ -137,10 +159,21 @@ class ThemeGallery extends StatelessWidget {
 }
 
 class ThemeTile extends StatelessWidget {
-  const ThemeTile({super.key, required this.theme, required this.selected, required this.onTap});
+  const ThemeTile({
+    super.key,
+    required this.theme,
+    required this.selected,
+    required this.onTap,
+    this.rating,
+    this.showRating = false,
+    this.ratingsLoading = false,
+    this.ratingsError = false,
+  });
   final DashTheme theme;
   final bool selected;
   final VoidCallback onTap;
+  final ThemeRatingSummary? rating;
+  final bool showRating, ratingsLoading, ratingsError;
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +225,20 @@ class ThemeTile extends StatelessWidget {
                 color: selected ? cs.primary : cs.onSurfaceVariant,
               ),
             ]),
+            if (showRating) ...[
+              const SizedBox(height: 2),
+              if (rating != null)
+                Row(children: [
+                  Icon(Icons.star_rounded, size: 16, color: cs.tertiary),
+                  const SizedBox(width: 3),
+                  Text(themeRatingLabel(rating!), style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                ])
+              else
+                Text(
+                  ratingsLoading ? 'Loading ratings…' : ratingsError ? 'Ratings unavailable' : 'No ratings yet',
+                  style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+            ],
             if (theme.blurb case final blurb? when blurb.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(blurb, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

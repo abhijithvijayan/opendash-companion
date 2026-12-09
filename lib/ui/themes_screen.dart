@@ -4,12 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../releases/release.dart';
+import '../ratings/theme_ratings.dart';
 import '../scooter/catalog.dart';
 import '../scooter/ids.dart';
+import '../scooter/known_apps.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/providers.dart';
 import 'notice_cards.dart';
 import 'theme_picker.dart';
+import 'theme_rating_card.dart';
 import 'theme_store_card.dart';
 import 'widgets.dart';
 
@@ -36,6 +39,7 @@ class ThemesScreen extends ConsumerWidget {
     final cs = t.colorScheme;
     final connection = ref.watch(connectionProvider);
     final status = connection.status;
+    final ratings = ref.watch(themeRatingsProvider);
     final beta = ref.watch(betaChannelProvider);
     final release = switch (ref.watch(openDashReleaseProvider).value) {
       ReleaseFound(:final release) => release,
@@ -60,10 +64,21 @@ class ThemesScreen extends ConsumerWidget {
         : kDefaultTheme;
     final handsOver =
         takesHandoffs(release?.build) || takesHandoffs(status?.trustedBuild);
+    final activeTheme = status != null && status.openDashSigner == SignerCheck.genuine ? themeInUse(status) : null;
 
     return Scaffold(
       bottomNavigationBar: bottomNavigationBar,
-      appBar: AppBar(title: const Text('Themes')),
+      appBar: AppBar(
+        title: const Text('Themes'),
+        actions: [
+          if (themeRatingsEnabled)
+            IconButton(
+              tooltip: 'Refresh theme ratings',
+              onPressed: ratings.loading ? null : () => ref.read(themeRatingsProvider.notifier).refresh(),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
+      ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -92,6 +107,10 @@ class ThemesScreen extends ConsumerWidget {
                 enabled: !connection.busy,
                 gallery: true,
               ),
+              if (themeRatingsEnabled && activeTheme != null) ...[
+                ThemeRatingCard(themeId: activeTheme, themeName: themeName(activeTheme)),
+                const SizedBox(height: 12),
+              ],
               const SizedBox(height: 12),
             ] else
               Padding(
@@ -130,6 +149,10 @@ class ThemesScreen extends ConsumerWidget {
               themes: gallery,
               selected: selected,
               onSelected: (id) => ref.read(themePickProvider.notifier).set(id),
+              ratings: ratings.summaries,
+              showRatings: themeRatingsEnabled,
+              ratingsLoading: ratings.loading,
+              ratingsError: ratings.error != null,
             ),
             const SizedBox(height: 12),
             FilledButton.icon(

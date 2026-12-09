@@ -193,6 +193,25 @@ class Prefs {
   List<String>? get seenItemIds => _p.getStringList('seen_item_ids') ?? _p.getStringList('seen_app_ids');
   Future<void> setSeenItemIds(List<String> v) => _p.setStringList('seen_item_ids', v);
 
+  /// Random, app-private identity for one editable rating per theme.
+  String? get themeRaterId => _p.getString('theme_rater_id');
+  Future<void> setThemeRaterId(String id) => _p.setString('theme_rater_id', id);
+
+  /// This phone's last submitted rating for each built-in theme.
+  Map<String, int> get themeRatingVotes {
+    try {
+      final m = jsonDecode(_p.getString('theme_rating_votes') ?? '{}') as Map;
+      return {
+        for (final e in m.entries)
+          if (e.key is String && e.value is int && (e.value as int) >= 1 && (e.value as int) <= 5) e.key as String: e.value as int,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> setThemeRatingVotes(Map<String, int> votes) => _p.setString('theme_rating_votes', jsonEncode(votes));
+
   /// True while the seen set is the one an older build kept, apps only:
   /// the themes then on offer were never announced and must be taken as seen.
   bool get seenItemsNeedThemes => _p.getStringList('seen_item_ids') == null && _p.getStringList('seen_app_ids') != null;
