@@ -28,12 +28,13 @@ class ThemeStoreCard extends ConsumerWidget {
         ListTile(
           key: const ValueKey('make-own'),
           leading: const Icon(Icons.wallpaper_rounded),
-          title: const Text('Make your own'),
+          title: const Row(children: [
+            Expanded(child: Text('Make your own', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            SizedBox(width: 8),
+            _BetaTag(),
+          ]),
           subtitle: const Text('Early access · dashboard wallpaper is hidden while moving'),
-          trailing: const Badge(
-            label: Text('BETA'),
-            child: Icon(Icons.chevron_right_rounded),
-          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => open(
             MakeThemeScreen(onConnect: onConnect, onManageScooter: onManageScooter),
             name: 'make-theme',
@@ -58,6 +59,32 @@ class ThemeStoreCard extends ConsumerWidget {
           onTap: () => open(const SourcesScreen()),
         ),
       ]),
+    );
+  }
+}
+
+class _BetaTag extends StatelessWidget {
+  const _BetaTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        child: Text(
+          'BETA',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: colors.onSecondaryContainer,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
     );
   }
 }
