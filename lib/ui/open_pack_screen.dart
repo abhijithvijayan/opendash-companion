@@ -9,6 +9,7 @@ import '../state/providers.dart';
 import '../store/own_pack.dart';
 import '../store/pack_handoff.dart';
 import '../theme_pack/pack_format.dart';
+import 'make_theme_screen.dart';
 import 'pick.dart';
 import 'theme_send.dart';
 
@@ -96,6 +97,10 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
     await sendPacks(context, ref, [(file: file, id: pack.id, version: pack.version, name: pack.name)], tryIt: file.sha);
   }
 
+  Future<void> _edit(Pack pack) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => MakeThemeScreen(editing: pack)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -135,6 +140,15 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
             ),
           ] else ...[
             const SizedBox(height: 16),
+            if (isEditableOwnPack(c.pack!)) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('edit-own-pack'),
+                onPressed: () => _edit(c.pack!),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit this theme'),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton.icon(
               key: const ValueKey('send-pack'),
               onPressed: _send,

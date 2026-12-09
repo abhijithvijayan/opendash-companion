@@ -32,10 +32,13 @@ const _liveSize = Size(320, 192);
 /// or Apex, or as a theme of their own on Classic's layout. Checked here as
 /// OpenDash will check it, before anything is sent.
 class MakeThemeScreen extends ConsumerStatefulWidget {
-  const MakeThemeScreen({super.key, this.initial, this.onConnect, this.onManageScooter});
+  const MakeThemeScreen({super.key, this.initial, this.editing, this.onConnect, this.onManageScooter});
 
   /// A picture to start from, in place of picking one.
   final Uint8List? initial;
+
+  /// A saved own-picture theme to continue editing.
+  final Pack? editing;
 
   /// Opens a connection flow above this editor, so the current crop and
   /// settings remain ready when the rider returns.
@@ -69,7 +72,16 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initial case final b?) _load(b);
+    if (widget.editing case final pack?) {
+      _for = MakeFor.pack;
+      _parts = pack.lock == null ? MakeParts.dash : pack.backgrounds.isEmpty ? MakeParts.lock : MakeParts.both;
+      _side = pack.appearance;
+      _sideChosen = true;
+      _name.text = pack.name;
+      _load(pack.assets['picture']!.data, preserveSide: true);
+    } else if (widget.initial case final b?) {
+      _load(b);
+    }
     _name.addListener(() => setState(() {}));
   }
 
@@ -102,10 +114,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       setState(() => _pickError = 'That picture is over 30 MB. Pick a smaller one.');
       return;
     }
-    await _load(picked.bytes!);
+    await _load(picked.bytes!, preserveSide: widget.editing != null);
   }
 
-  Future<void> _load(Uint8List bytes) async {
+  Future<void> _load(Uint8List bytes, {bool preserveSide = false}) async {
     final img = await decodePicture(bytes);
     if (!mounted) return img?.dispose();
     if (img == null) {
@@ -117,8 +129,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _pickError = null;
       _image = img;
       _frame = CropFrame(Size(img.width.toDouble(), img.height.toDouble()));
-      _sideChosen = false;
-      _side = null;
+      if (!preserveSide) {
+        _sideChosen = false;
+        _side = null;
+      }
       _result = null;
     });
     _changed();
@@ -150,7 +164,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     });
   }
 
-  String? get _packId => packIdFrom(_name.text);
+  String? get _packId => widget.editing?.id ?? packIdFrom(_name.text);
 
   bool get _passes => !_checking && _result != null && _result!.refusals.isEmpty && (_for != MakeFor.pack || _packId != null);
 
@@ -158,7 +172,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   Future<({Uint8List bytes, String id, int version, String? refusal})?> _buildPack() async {
     final img = _image, frame = _frame, id = _packId;
     if (img == null || frame == null || id == null) return null;
-    final version = ref.read(storeBookProvider).nextOwnVersion(id);
+    final nextVersion = ref.read(storeBookProvider).nextOwnVersion(id);
+    final version = nextOwnPackVersion(nextVersion, previous: widget.editing?.version);
     final side = _sideNow;
     for (final scale in const [1.0, 0.8, 0.64, 0.5]) {
       final r = await renderCrop(img, frame.rect, size: kPanel * scale, scrim: const Color(0xFF000000), scrimAlpha: _extra);
@@ -230,7 +245,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     final needsControls = connection.connected && sendProblem != null && widget.onManageScooter != null;
     final img = _image, frame = _frame;
     return Scaffold(
-      appBar: AppBar(title: const Text('Make your own')),
+      appBar: AppBar(title: Text(widget.editing == null ? 'Make your own' : 'Edit your theme')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Align(
           alignment: Alignment.centerLeft,
@@ -270,30 +285,36 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           const SizedBox(height: 12),
           Text('Use it for', style: t.textTheme.titleSmall),
           const SizedBox(height: 6),
-          SegmentedButton<MakeFor>(
-            segments: const [
-              ButtonSegment(value: MakeFor.classic, label: Text('Classic')),
-              ButtonSegment(value: MakeFor.apex, label: Text('Apex')),
-              ButtonSegment(value: MakeFor.pack, label: Text('My own theme')),
-            ],
-            selected: {_for},
-            onSelectionChanged: (s) {
-              setState(() {
-                _for = s.single;
-                if (_for == MakeFor.pack && _side == 'both') _sideChosen = false;
-              });
-              _changed();
-            },
-          ),
-          const SizedBox(height: 4),
-          Text(
-            switch (_for) {
-              MakeFor.classic => 'Your picture under the Classic theme. Its own colours stay.',
-              MakeFor.apex => 'Your picture under the Apex theme. Its own colours stay.',
-              MakeFor.pack => "A theme of your own: Classic's layout and colours over your picture. You can save it and pass it on.",
-            },
-            style: muted,
-          ),
+          if (widget.editing == null) ...[
+            SegmentedButton<MakeFor>(
+              segments: const [
+                ButtonSegment(value: MakeFor.classic, label: Text('Classic')),
+                ButtonSegment(value: MakeFor.apex, label: Text('Apex')),
+                ButtonSegment(value: MakeFor.pack, label: Text('My own theme')),
+              ],
+              selected: {_for},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _for = s.single;
+                  if (_for == MakeFor.pack && _side == 'both') _sideChosen = false;
+                });
+                _changed();
+              },
+            ),
+            const SizedBox(height: 4),
+            Text(
+              switch (_for) {
+                MakeFor.classic => 'Your picture under the Classic theme. Its own colours stay.',
+                MakeFor.apex => 'Your picture under the Apex theme. Its own colours stay.',
+                MakeFor.pack => "A theme of your own: Classic's layout and colours over your picture. You can save it and pass it on.",
+              },
+              style: muted,
+            ),
+          ] else ...[
+            Text('Editing ${widget.editing!.name}', style: t.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text("This keeps your theme's Classic layout, palette and picture placement.", style: muted),
+          ],
           const SizedBox(height: 12),
           Text('Show it on', style: t.textTheme.titleSmall),
           const SizedBox(height: 6),

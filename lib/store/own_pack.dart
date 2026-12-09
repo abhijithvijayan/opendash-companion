@@ -35,6 +35,57 @@ Map<String, String> _colors(PackColors c) => {
 /// Classic's palette a picture for [side] (`dark` or `light`) goes under.
 PackPalette ownPalette(String side) => side == 'light' ? BuiltInGrounds.classicDay : BuiltInGrounds.classicNight;
 
+bool _isOwnPictureGround(PackGround? ground) => switch (ground) {
+      PackImage(asset: 'picture') => true,
+      _ => false,
+    };
+
+/// Whether [pack] is one of the Companion's editable picture themes. Editing
+/// can preserve its one picture, name, side and dashboard/lock placement; a
+/// general theme file may contain details this editor cannot represent.
+bool isEditableOwnPack(Pack pack) {
+  if (pack.blurb != 'My picture under Classic' ||
+      pack.appearance == 'both' ||
+      pack.family != null ||
+      pack.baseable ||
+      pack.ownPicture ||
+      pack.minOpenDash != null ||
+      pack.preview != null ||
+      pack.charging != null ||
+      pack.credits.author != 'Me' ||
+      pack.credits.license != 'All rights reserved' ||
+      pack.credits.note.isNotEmpty ||
+      pack.credits.thirdParty.isNotEmpty ||
+      pack.assets.length != 1 ||
+      pack.assets['picture']?.type != 'image/png' ||
+      pack.palettes.length != 1 ||
+      pack.palettes.single.light != (pack.appearance == 'light')) {
+    return false;
+  }
+  if (pack.dash is! PackBase || (pack.dash as PackBase).id != 'classic') return false;
+
+  final hasDashPicture = pack.backgrounds.length == 1 && _isOwnPictureGround(pack.backgrounds.single.dark);
+  final hasLightDashPicture = pack.backgrounds.length == 1 && _isOwnPictureGround(pack.backgrounds.single.light);
+  if (hasDashPicture != hasLightDashPicture) return false;
+  if (pack.backgrounds.isNotEmpty && !hasDashPicture) return false;
+
+  final lock = pack.lock;
+  final hasLockPicture = lock != null && lock.elements.isEmpty && _isOwnPictureGround(lock.background?.dark);
+  final hasLightLockPicture = lock != null && lock.elements.isEmpty && _isOwnPictureGround(lock.background?.light);
+  if (hasLockPicture != hasLightLockPicture) return false;
+  if (lock != null && !hasLockPicture) return false;
+
+  // A generated pack always has at least one destination for the picture.
+  return hasDashPicture || hasLockPicture;
+}
+
+/// A reopened theme advances past both its file version and local send/save
+/// history; a new one uses the Companion's next locally recorded version.
+int nextOwnPackVersion(int nextLocal, {int? previous}) {
+  final afterPrevious = (previous ?? 0) + 1;
+  return nextLocal > afterPrevious ? nextLocal : afterPrevious;
+}
+
 /// A pack of the rider's own: Classic's layout, Classic's night or day
 /// palette, and [png] under the dash, the lock or both.
 Uint8List ownPackBytes({

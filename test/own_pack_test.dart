@@ -36,6 +36,7 @@ void main() {
     final parsed = parsePack(bytes);
     expect(parsed.refusals, isEmpty);
     expect(parsed.pack!.palettes.single.light, isFalse);
+    expect(isEditableOwnPack(parsed.pack!), isTrue);
   });
 
   test('a light one takes the day palette; a lock-only one has no dash picture', () {
@@ -44,6 +45,26 @@ void main() {
     expect((j['palettes'] as List).single['colors']['ink'], '#F2F4F7');
     expect(j.containsKey('background'), isFalse);
     expect(parsePack(utf8.encode(jsonEncode(j))).refusals, isEmpty);
+    expect(isEditableOwnPack(parsePack(utf8.encode(jsonEncode(j))).pack!), isTrue);
+  });
+
+  test('only the supported own-picture shape is editable', () {
+    final minimal = parsePack(File('test/fixtures/theme_packs/minimal.odtheme').readAsBytesSync()).pack!;
+    expect(isEditableOwnPack(minimal), isFalse);
+
+    final noPicture = parsePack(ownPackBytes(id: 'night', version: 1, name: 'Night', side: 'dark', png: png, dash: false, lock: false)).pack!;
+    expect(isEditableOwnPack(noPicture), isFalse);
+
+    final altered = jsonDecode(utf8.decode(ownPackBytes(id: 'night', version: 1, name: 'Night', side: 'dark', png: png, dash: true, lock: true))) as Map;
+    altered['lock'] = {'elements': []};
+    final withExtraStructure = parsePack(utf8.encode(jsonEncode(altered))).pack!;
+    expect(isEditableOwnPack(withExtraStructure), isFalse);
+  });
+
+  test('an edited pack advances past both its file and locally recorded versions', () {
+    expect(nextOwnPackVersion(1, previous: 4), 5);
+    expect(nextOwnPackVersion(8, previous: 4), 8);
+    expect(nextOwnPackVersion(1), 1);
   });
 
   test('own picture: dark and white pictures pass with per-region darkening under Classic and Apex', () {

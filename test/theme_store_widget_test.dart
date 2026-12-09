@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/state/theme_store.dart';
+import 'package:opendash_companion/store/own_pack.dart';
 import 'package:opendash_companion/store/pack_handoff.dart';
 import 'package:opendash_companion/ui/make_theme_screen.dart';
 import 'package:opendash_companion/ui/open_pack_screen.dart';
@@ -18,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:opendash_companion/store/sources.dart';
 import 'package:opendash_companion/store/store_book.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:opendash_companion/theme_pack/pack_format.dart';
 
 import 'fake_adb.dart';
 import 'widget_test.dart' show pumpApp;
@@ -85,6 +87,7 @@ void main() {
     await t.scrollUntilVisible(find.byKey(const ValueKey('theme-store')), 300, scrollable: find.byType(Scrollable).first);
     await open(t, OpenPackScreen(initial: minimal));
     expect(find.byKey(const ValueKey('pack-name')), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit-own-pack')), findsNothing);
     expect(find.text('Dark only · version 1'), findsOneWidget);
     expect(find.text('By OpenDash · CC0-1.0'), findsOneWidget);
     await t.ensureVisible(find.byKey(const ValueKey('send-pack')));
@@ -99,6 +102,27 @@ void main() {
     expect(pending, {'v': 1, 'packs': [{'sha256': sha, 'space': 'local', 'sourceName': 'Yours'}], 'try': sha});
     final container = ProviderScope.containerOf(t.element(find.byType(Scaffold).first));
     expect(container.read(storeBookProvider).allSent.values.single['local/dusk']!.version, 1);
+  });
+
+  testWidgets('an own picture theme reopens with its saved name, side, and placements', (t) async {
+    await connected(t);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('theme-store')), 300, scrollable: find.byType(Scrollable).first);
+    final picture = (await t.runAsync(darkPng))!;
+    final saved = ownPackBytes(id: 'my-dashboard', version: 4, name: 'Saved ride', side: 'dark', png: picture, dash: true, lock: true);
+    final pack = parsePack(saved).pack!;
+    expect(isEditableOwnPack(pack), isTrue);
+    final nav = Navigator.of(t.element(find.byKey(const ValueKey('theme-store'))));
+    nav.push<void>(MaterialPageRoute(builder: (_) => MakeThemeScreen(editing: pack)));
+    await t.pump();
+    await settleIo(t, () => find.byKey(const ValueKey('crop')).evaluate().isNotEmpty);
+    expect(find.text('Edit your theme'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Editing Saved ride'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Editing Saved ride'), findsOneWidget);
+    final parts = t.widget<SegmentedButton<MakeParts>>(find.byType(SegmentedButton<MakeParts>));
+    expect(parts.selected, {MakeParts.both});
+    await t.scrollUntilVisible(find.byKey(const ValueKey('theme-name')), 200, scrollable: find.byType(Scrollable).last);
+    final name = t.widget<TextField>(find.byKey(const ValueKey('theme-name')));
+    expect(name.controller!.text, 'Saved ride');
   });
 
   testWidgets('a theme file that does not pass says why and offers no Send', (t) async {
