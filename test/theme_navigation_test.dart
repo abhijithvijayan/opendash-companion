@@ -43,9 +43,12 @@ void main() {
 
     final makeOwn = find.byKey(const ValueKey('make-own'));
     await t.scrollUntilVisible(makeOwn, 250, scrollable: find.byType(Scrollable).first);
+    expect(find.text('BETA'), findsOneWidget);
     await t.tap(makeOwn);
     await t.pumpAndSettle();
     expect(find.text('Make your own'), findsOneWidget);
+    expect(find.text('EARLY ACCESS'), findsOneWidget);
+    expect(find.textContaining('theme background while moving'), findsOneWidget);
     expect(find.byKey(const ValueKey('pick-picture')), findsOneWidget);
   });
 

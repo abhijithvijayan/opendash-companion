@@ -29,8 +29,11 @@ class ThemeStoreCard extends ConsumerWidget {
           key: const ValueKey('make-own'),
           leading: const Icon(Icons.wallpaper_rounded),
           title: const Text('Make your own'),
-          subtitle: const Text('Your picture under Classic or Apex, or a theme of your own'),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          subtitle: const Text('Early access · dashboard wallpaper is hidden while moving'),
+          trailing: const Badge(
+            label: Text('BETA'),
+            child: Icon(Icons.chevron_right_rounded),
+          ),
           onTap: () => open(
             MakeThemeScreen(onConnect: onConnect, onManageScooter: onManageScooter),
             name: 'make-theme',

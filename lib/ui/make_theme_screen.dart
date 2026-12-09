@@ -139,10 +139,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     if (!_sideChosen) _side = sideFor(plain.rgba);
     if (pack && _side == 'both') _side = sideFor(plain.rgba);
     final side = _sideNow, theme = _theme, dash = _dash, lock = _lock, extra = _extra;
-    final picture = pack && extra > 0
-        ? (await renderCrop(img, frame.rect, size: _liveSize, scrim: ownPalette(side).colors.ink, scrimAlpha: extra)).rgba
+    final picture = extra > 0
+        ? (await renderCrop(img, frame.rect, size: _liveSize, scrim: const Color(0xFF000000), scrimAlpha: extra)).rgba
         : plain.rgba;
-    final result = await _liveCheck(pack: pack, theme: theme, side: side, picture: picture, dash: dash, lock: lock, extra: extra);
+    final result = await _liveCheck(pack: pack, theme: theme, side: side, picture: picture, dash: dash, lock: lock, extra: 0);
     if (!mounted || gen != _generation) return;
     setState(() {
       _result = result;
@@ -161,7 +161,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     final version = ref.read(storeBookProvider).nextOwnVersion(id);
     final side = _sideNow;
     for (final scale in const [1.0, 0.8, 0.64, 0.5]) {
-      final r = await renderCrop(img, frame.rect, size: kPanel * scale, scrim: ownPalette(side).colors.ink, scrimAlpha: _extra);
+      final r = await renderCrop(img, frame.rect, size: kPanel * scale, scrim: const Color(0xFF000000), scrimAlpha: _extra);
       final bytes = ownPackBytes(id: id, version: version, name: cleanText(_name.text, 24), side: side, png: r.png, dash: _dash, lock: _lock);
       if (bytes.length > PackCore.maxBytes) continue;
       final checked = await checkPackBytes(bytes);
@@ -182,10 +182,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         await sendPacks(context, ref, [(file: file, id: built.id, version: built.version, name: cleanText(_name.text, 24))],
             tryIt: file.sha, afterwards: () => book.recordOwnVersion(built.id, built.version));
       } else {
-        final r = await renderCrop(_image!, _frame!.rect);
+        final r = await renderCrop(_image!, _frame!.rect, scrim: const Color(0xFF000000), scrimAlpha: _extra);
         if (!mounted) return;
         await sendOwnPicture(context, ref,
-            theme: _theme, dash: _dash ? r.png : null, lock: _lock ? r.png : null, extra: _extra, side: _sideNow);
+            theme: _theme, dash: _dash ? r.png : null, lock: _lock ? r.png : null, extra: 0, side: _sideNow);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -232,9 +232,14 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Make your own')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Chip(label: const Text('EARLY ACCESS')),
+        ),
+        const SizedBox(height: 4),
         if (img == null || frame == null) ...[
-          Text('Put a picture of your own on the dashboard. It is cropped to the screen\'s shape and checked here, '
-              'so the speed and the warnings stay readable over it.', style: t.textTheme.bodyMedium),
+          Text('Put a picture of your own on the dashboard. It is cropped to the screen\'s shape. OpenDash shades the areas behind readings as needed and switches to the theme background while moving.',
+              style: t.textTheme.bodyMedium),
           const SizedBox(height: 16),
           FilledButton.icon(
             key: const ValueKey('pick-picture'),
@@ -249,6 +254,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
             regions: _dash ? BuiltInGrounds.regions(_theme) : PackCore.lockRegions,
             scrim: _ink,
             scrimAlpha: _extra,
+            scrims: _checking ? const {} : (_result?.scrims ?? const {}),
+            scrimPrefix: _dash ? 'dash' : 'lock',
             onStart: () => _startZoom = frame.zoom,
             onUpdate: (scale, delta, width) {
               setState(() => _frame = _frame!.zoomed(_startZoom * scale).dragged(delta, width));
@@ -328,7 +335,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
             style: muted,
           ),
           const SizedBox(height: 12),
-          Text('Extra shade: ${(_extra * 100).round()} %', style: t.textTheme.titleSmall),
+          Text('Extra dim: ${(_extra * 100).round()} %', style: t.textTheme.titleSmall),
           Slider(
             key: const ValueKey('extra-shade'),
             value: _extra,
@@ -340,7 +347,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
               _changed();
             },
           ),
-          Text('OpenDash already shades the picture behind text as much as it needs. This adds more, for a calmer screen.', style: muted),
+          Text(
+            'This darkens the whole wallpaper. OpenDash still shades each reading area as needed.',
+            style: muted,
+          ),
           if (!readyToSend) ...[
             const SizedBox(height: 8),
             Text(
@@ -439,8 +449,8 @@ class _Result extends StatelessWidget {
   static String _readable(GroundChecked r) {
     final most = r.scrims.values.fold(0.0, math.max);
     return most == 0
-        ? 'Readable: nothing needs shading behind the text.'
-        : 'Readable: OpenDash shades the picture by up to ${(most * 100).round()} % behind the text.';
+        ? 'Readings are protected. The dashboard returns to its theme background while moving.'
+        : 'Readings are protected. OpenDash shades up to ${(most * 100).round()} % behind them; the dashboard returns to its theme background while moving.';
   }
 }
 
@@ -452,6 +462,8 @@ class _CropView extends StatelessWidget {
     required this.regions,
     required this.scrim,
     required this.scrimAlpha,
+    required this.scrims,
+    required this.scrimPrefix,
     required this.onStart,
     required this.onUpdate,
   });
@@ -460,6 +472,8 @@ class _CropView extends StatelessWidget {
   final List<CoreRegion> regions;
   final Color scrim;
   final double scrimAlpha;
+  final Map<String, double> scrims;
+  final String scrimPrefix;
   final VoidCallback onStart;
   final void Function(double scale, Offset delta, double width) onUpdate;
 
@@ -473,7 +487,10 @@ class _CropView extends StatelessWidget {
             onScaleUpdate: (d) => onUpdate(d.scale, d.focalPointDelta, box.maxWidth),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: CustomPaint(size: Size.infinite, painter: _CropPainter(image, frame.rect, regions, scrim, scrimAlpha)),
+              child: CustomPaint(
+                size: Size.infinite,
+                painter: _CropPainter(image, frame.rect, regions, scrim, scrimAlpha, scrims, scrimPrefix),
+              ),
             ),
           ),
         ),
@@ -481,18 +498,22 @@ class _CropView extends StatelessWidget {
 }
 
 class _CropPainter extends CustomPainter {
-  _CropPainter(this.image, this.crop, this.regions, this.scrim, this.scrimAlpha);
+  _CropPainter(this.image, this.crop, this.regions, this.scrim, this.scrimAlpha, this.scrims, this.scrimPrefix);
   final ui.Image image;
   final Rect crop;
   final List<CoreRegion> regions;
   final Color scrim;
   final double scrimAlpha;
+  final Map<String, double> scrims;
+  final String scrimPrefix;
 
   @override
   void paint(Canvas canvas, Size size) {
     final all = Offset.zero & size;
     canvas.drawImageRect(image, crop, all, Paint()..filterQuality = FilterQuality.medium);
-    if (scrimAlpha > 0) canvas.drawRect(all, Paint()..color = scrim.withValues(alpha: scrimAlpha));
+    if (scrimAlpha > 0) {
+      canvas.drawRect(all, Paint()..color = const Color(0xFF000000).withValues(alpha: scrimAlpha));
+    }
     final k = size.width / kPanel.width;
     final line = Paint()
       ..style = PaintingStyle.stroke
@@ -504,6 +525,13 @@ class _CropPainter extends CustomPainter {
       ..color = const Color(0x66000000);
     for (final r in regions) {
       final rect = Rect.fromLTWH(r.rect.left * k, r.rect.top * k, r.rect.width * k, r.rect.height * k);
+      final alpha = scrims['$scrimPrefix.${r.id}'] ?? 0;
+      if (alpha > 0) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect.inflate(8 * k), Radius.circular(16 * k)),
+          Paint()..color = scrim.withValues(alpha: alpha.clamp(0.0, 1.0)),
+        );
+      }
       canvas.drawRect(rect, shadow);
       canvas.drawRect(rect, line);
     }
@@ -511,7 +539,13 @@ class _CropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CropPainter old) =>
-      old.image != image || old.crop != crop || old.regions != regions || old.scrim != scrim || old.scrimAlpha != scrimAlpha;
+      old.image != image ||
+      old.crop != crop ||
+      old.regions != regions ||
+      old.scrim != scrim ||
+      old.scrimAlpha != scrimAlpha ||
+      old.scrims != scrims ||
+      old.scrimPrefix != scrimPrefix;
 }
 
 /// Off the UI thread. A pack has its one palette and its shade drawn in.

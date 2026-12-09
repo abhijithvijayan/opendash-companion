@@ -41,7 +41,7 @@ import 'picture_check.dart';
       }
       final at = '$where.${region.id}';
       if (worst == null) {
-        refusals.add(PackRefusal(PackRule.picture, at, '$name over the picture does not reach ${need.toStringAsFixed(1)}:1 even under a 60 % scrim.',
+        refusals.add(PackRefusal(PackRule.picture, at, '$name over the picture does not reach ${need.toStringAsFixed(1)}:1 even over the theme surface.',
             palette: p.id));
       } else {
         scrims[region.id] = math.max(scrims[region.id] ?? 0, worst);

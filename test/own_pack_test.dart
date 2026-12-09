@@ -46,16 +46,19 @@ void main() {
     expect(parsePack(utf8.encode(jsonEncode(j))).refusals, isEmpty);
   });
 
-  test('own picture: a dark picture passes under Classic and Apex, a white one is refused, naming where', () {
+  test('own picture: dark and white pictures pass with per-region darkening under Classic and Apex', () {
     expect(checkOwnPicture('classic', 'dark', flat(8, 10, 14), dash: true, lock: true).refusals, isEmpty);
     final r = checkOwnPicture('apex', 'dark', flat(255, 255, 255), dash: false, lock: true);
-    expect(r.refusals, isNotEmpty);
-    expect(r.refusals.first.where, startsWith('lock.'));
+    expect(r.refusals, isEmpty);
+    expect(r.scrims.keys, contains('lock.keypad'));
+    expect(r.scrims.values.any((s) => s > 0), isTrue);
+    expect(r.scrims.values.every((s) => s <= PackCore.scrimMax), isTrue);
   });
 
-  test('the first refusal in plain words', () {
-    final r = checkOwnPicture('classic', 'dark', flat(255, 255, 255), dash: true, lock: false);
-    expect(plainRefusal(r.refusals.first), contains('speed'));
+  test('an invalid picture still receives an actionable refusal', () {
+    final r = checkOwnPicture('classic', 'dark', PackPicture(2, 2, Uint8List(1)), dash: true, lock: false);
+    expect(r.refusals, isNotEmpty);
+    expect(plainRefusal(r.refusals.first), contains('pixels do not match'));
   });
 
   group('a pack file', () {
@@ -101,8 +104,7 @@ void main() {
       final bytes = ownPackBytes(id: 'dusk', version: 1, name: 'Dusk', side: 'dark', png: png, dash: true, lock: true);
       expect((await checkPackBytes(bytes, decode: decodesAs(flat(8, 10, 14)))).refusals, isEmpty);
       final white = await checkPackBytes(bytes, decode: decodesAs(flat(255, 255, 255)));
-      expect(white.refusals, isNotEmpty);
-      expect(white.refusals.first.rule, PackRule.picture);
+      expect(white.refusals, isEmpty);
       expect((await checkPackBytes(bytes, decode: (_) async => null)).refusals.single.rule, PackRule.picture);
     });
 

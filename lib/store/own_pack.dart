@@ -77,7 +77,8 @@ GroundChecked checkOwnPicture(String theme, String side, PackPicture picture,
   final refusals = <PackRefusal>[];
   final scrims = <String, double>{};
   if (dash) {
-    final r = checkGroundUnder(BuiltInGrounds.regions(theme), palettes, picture, where: 'picture', extra: extra);
+    // Dashboard wallpaper is replaced by the theme surface while moving.
+    final r = checkGroundUnder(BuiltInGrounds.regions(theme), palettes, picture, where: 'picture', extra: extra, riding: false);
     refusals.addAll(r.refusals);
     scrims.addAll({for (final e in r.scrims.entries) 'dash.${e.key}': e.value});
   }
@@ -158,7 +159,11 @@ const _areas = {
 
 /// [r] in words a rider can act on.
 String plainRefusal(PackRefusal r) {
-  if (r.rule != PackRule.picture || !r.message.contains('scrim')) return r.message;
+  if (r.rule != PackRule.picture) return r.message;
+  if (r.message.contains('theme surface')) {
+    return 'This theme’s colours do not meet contrast on its own background. Choose another palette or theme.';
+  }
+  if (!r.message.contains('scrim')) return r.message;
   final parts = r.where.split('.');
   final area = _areas[parts.last] ?? parts.last;
   final screen = parts.first == 'lock' ? 'on the lock screen' : 'on the dashboard';

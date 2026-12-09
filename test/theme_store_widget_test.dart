@@ -134,7 +134,7 @@ void main() {
     }
     await t.scrollUntilVisible(find.textContaining('Picked from how light the picture is'), 200, scrollable: find.byType(Scrollable).last);
     await t.scrollUntilVisible(find.byKey(const ValueKey('send-own')), 200, scrollable: find.byType(Scrollable).last);
-    expect(find.textContaining('Readable'), findsOneWidget);
+    expect(find.textContaining('Readings are protected'), findsOneWidget);
     await t.ensureVisible(find.byKey(const ValueKey('send-own')));
     await t.pump();
     await t.tap(find.byKey(const ValueKey('send-own')));

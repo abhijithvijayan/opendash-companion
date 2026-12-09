@@ -578,6 +578,28 @@ class PackGroup extends PackElement {
   final List<PackElement> children;
 }
 
+/// One of Classic's core-owned widgets, positioned by the system theme pack.
+/// These are accepted only in the bundled `classic` system pack; gallery and
+/// rider packs cannot place core's private Classic components.
+class PackClassic extends PackElement {
+  const PackClassic(super.path, super.rect, super.whens, super.entrance,
+      {super.tag, required this.name, this.gap = 12});
+
+  final String name;
+  final double gap;
+
+  static const names = {
+    'speedDial',
+    'powerBar',
+    'stateWordmark',
+    'modeLadder',
+    'leftKeys',
+    'resumeProjection',
+    'widgetPages',
+    'tripStrip',
+  };
+}
+
 class PackArt extends PackElement {
   const PackArt(super.path, super.rect, super.whens, super.entrance, {super.tag, required this.name, required this.colors, this.ownFields = false});
   final String name;
@@ -613,11 +635,14 @@ class Pack {
     required this.lock,
     required this.preview,
     this.galleryCopy = false,
+    this.systemClassic = false,
   });
 
   /// A gallery theme under one of OpenDash's reserved theme ids. It receives
   /// only that theme's named waivers (`waivers.dart`).
   final bool galleryCopy;
+  /// The bundled Classic definition, parsed from the themes repository.
+  final bool systemClassic;
   final int format, version;
   final String id, name, blurb, appearance;
   final PackCredits credits;
@@ -640,7 +665,23 @@ class Pack {
 /// [fromGallery]: a pack whose hash a verified gallery index lists, which
 /// may take the id of a built-in theme that moved to the gallery
 /// ([PackCore.galleryIds]).
-({Pack? pack, List<PackRefusal> refusals}) parsePack(List<int> bytes, {bool fromGallery = false}) {
+({Pack? pack, List<PackRefusal> refusals}) parsePack(
+  List<int> bytes, {
+  bool fromGallery = false,
+  bool fromSystemClassic = false,
+}) {
+  if (fromGallery && fromSystemClassic) {
+    return (
+      pack: null,
+      refusals: [
+        const PackRefusal(
+          PackRule.badValue,
+          'file',
+          'A system Classic pack is not a gallery pack.',
+        ),
+      ],
+    );
+  }
   if (bytes.length > PackCore.maxBytes) {
     return (pack: null, refusals: [const PackRefusal(PackRule.tooBig, 'file', 'A pack may be at most 3 MB.')]);
   }
@@ -659,7 +700,10 @@ class Pack {
   } on FormatException {
     return (pack: null, refusals: [const PackRefusal(PackRule.unreadable, 'file', 'The file is not JSON.')]);
   }
-  final r = _Reader(fromGallery: fromGallery);
+  final r = _Reader(
+    fromGallery: fromGallery,
+    fromSystemClassic: fromSystemClassic,
+  );
   Pack? pack;
   try {
     pack = r.pack(json);
@@ -717,8 +761,9 @@ const _common = {'kind', 'rect', 'when', 'entrance', 'id'};
 const _newer = 'needs a newer OpenDash';
 
 class _Reader {
-  _Reader({this.fromGallery = false});
+  _Reader({this.fromGallery = false, this.fromSystemClassic = false});
   final bool fromGallery;
+  final bool fromSystemClassic;
   final refusals = <PackRefusal>[];
   String? packId;
 
@@ -909,7 +954,15 @@ class _Reader {
 
     final id = str(m, 'id', '', required: true, max: 24, pattern: _id);
     packId = id;
-    if (id != null && PackCore.builtInIds.contains(id) && !(fromGallery && PackCore.galleryIds.contains(id))) bad('id', '"$id" is a built-in theme\'s.');
+    if (fromSystemClassic && id != 'classic') {
+      bad('id', 'A system Classic pack has id "classic".');
+    }
+    if (id != null &&
+        PackCore.builtInIds.contains(id) &&
+        !(fromGallery && PackCore.galleryIds.contains(id)) &&
+        !(fromSystemClassic && id == 'classic')) {
+      bad('id', '"$id" is a built-in theme\'s.');
+    }
     final version = integer(m, 'version', '', required: true, min: 1);
     final name = str(m, 'name', '', required: true, max: 24);
     final blurb = str(m, 'blurb', '', max: 80) ?? '';
@@ -1001,6 +1054,7 @@ class _Reader {
       lock: lock,
       preview: preview,
       galleryCopy: _galleryCopy,
+      systemClassic: fromSystemClassic,
     );
   }
 
@@ -1081,7 +1135,15 @@ class _Reader {
 
   List<PackPalette> _palettes(Map<String, dynamic> m) {
     final out = <PackPalette>[];
-    final l = list(m, 'palettes', '', max: PackCore.maxPalettes, required: true);
+    final l = list(
+      m,
+      'palettes',
+      '',
+      max: fromSystemClassic
+          ? PackCore.maxSystemClassicPalettes
+          : PackCore.maxPalettes,
+      required: true,
+    );
     if (l == null) throw _Stop();
     if (l.isEmpty) bad('palettes', 'At least one palette.');
     final ids = <String>{}, names = <String>{};
@@ -1412,7 +1474,7 @@ class _Reader {
       return null;
     }
     final kind = v['kind'];
-    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'band', 'shape', 'image', 'control', 'pages', 'art', 'glyph', 'block', 'group'};
+    const kinds = {'readout', 'label', 'arc', 'bar', 'segments', 'path', 'band', 'shape', 'image', 'control', 'pages', 'art', 'glyph', 'block', 'group', 'classic'};
     if (kind is! String || !kinds.contains(kind)) {
       refuse(PackRule.unknownKind, at0, '"$kind" is not an element this OpenDash knows: the pack $_newer.');
       return null;
@@ -1426,9 +1488,19 @@ class _Reader {
       'art' => 'art ${v['name']}',
       'glyph' => 'glyph ${v['name']}',
       'block' => 'block ${v['name']}',
+      'classic' => 'Classic part ${v['name']}',
       _ => kind,
     };
     final at = '$at0 ($desc)';
+    if (kind == 'classic' &&
+        (!fromSystemClassic || packId != 'classic' || nest != _Nest.top)) {
+      refuse(
+        PackRule.unknownKind,
+        at,
+        'Classic core parts are only available at the top level of the bundled system pack.',
+      );
+      return null;
+    }
     if (kind == 'group' && (nest == _Nest.control || nest == _Nest.group)) {
       bad(at, 'A group goes on the face or a page, never inside a control or another group.');
       return null;
@@ -1474,6 +1546,7 @@ class _Reader {
         'image' => const {'asset', 'fit', 'opacity'},
         'control' => const {'name', 'style', 'child', 'childOpen', 'figure', 'reset'},
         'pages' => const {'id', 'children', 'dot', 'names', 'trip'},
+        'classic' => const {'name', 'gap'},
         _ => const {'name', 'colors', 'fields'},
       },
     };
@@ -1831,6 +1904,14 @@ class _Reader {
         final opacity = number(m, 'opacity', at, max: 1) ?? 1;
         if (a == null || rect == null) return null;
         return PackImageElement(at, rect, whens, entrance, tag: tag, asset: a, fit: fit, opacity: opacity);
+      case 'classic':
+        final name = str(m, 'name', at, required: true, oneOf: PackClassic.names);
+        final gap = number(m, 'gap', at, max: 80) ?? 12;
+        if (name != 'leftKeys' && m.containsKey('gap')) {
+          bad(_join(at, 'gap'), 'Only Classic leftKeys has a gap.');
+        }
+        if (name == null || rect == null) return null;
+        return PackClassic(at, rect, whens, entrance, tag: tag, name: name, gap: gap);
       case 'control':
         final name = m['name'];
         if (name is! String || !PackCore.controlFloors.containsKey(name)) {

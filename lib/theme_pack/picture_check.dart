@@ -10,8 +10,9 @@ double _lin(double c) => c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055
 
 /// The least scrim of [ink], in steps of 5 %, under which [foreground] holds
 /// [floor] over all but the worst 5 % of the picture's pixels under [rect];
-/// null when 60 % is not enough. [room] is what the picture fills; on the
-/// move the picture is first darkened by core's riding dim.
+/// null when even an opaque theme-colour surface is not enough. [room] is
+/// what the picture fills; on the move the picture is first darkened by core's
+/// riding dim.
 double? scrimFor(PackPicture picture, Rect rect,
     {Rect room = const Rect.fromLTWH(0, 0, 1280, 768), required Color ink, required Color foreground, required double floor, required bool riding}) {
   final sx = picture.width / room.width, sy = picture.height / room.height;
