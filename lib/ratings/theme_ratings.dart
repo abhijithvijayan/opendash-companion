@@ -26,8 +26,9 @@ class ThemeRatingSummary {
     if (json is! Map ||
         json['average'] is! num ||
         json['count'] is! int ||
-        (json['count'] as int) < 1)
+        (json['count'] as int) < 1) {
       return null;
+    }
     final average = (json['average'] as num).toDouble();
     if (average < 1 || average > 5) return null;
     return ThemeRatingSummary(average: average, count: json['count'] as int);
@@ -100,11 +101,13 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
             headers: const {'user-agent': kUserAgent},
           )
           .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200)
+      if (response.statusCode != 200) {
         throw const FormatException('ratings request failed');
+      }
       final body = jsonDecode(response.body);
-      if (body is! Map || body['ratings'] is! Map)
+      if (body is! Map || body['ratings'] is! Map) {
         throw const FormatException('invalid ratings response');
+      }
       final allowed = ids.toSet();
       final ratings = <String, ThemeRatingSummary>{};
       for (final entry in (body['ratings'] as Map).entries) {
@@ -132,8 +135,9 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
     final knownTheme = CompanionCatalog.themes.any(
       (entry) => entry['id'] == theme,
     );
-    if (endpoint == null || !knownTheme)
+    if (endpoint == null || !knownTheme) {
       return 'Theme ratings are unavailable.';
+    }
     if (stars < 1 || stars > 5) return 'Choose between one and five stars.';
     if (state.submitting) return 'A rating is already being sent.';
 
