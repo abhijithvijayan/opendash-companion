@@ -29,7 +29,10 @@ abstract final class PackCore {
   static const canvas = Size(1280, 768);
 
   static const textFloor = 20.0, ridingLabel = 20.0, ridingValue = 26.0;
-  static const touchMin = 80.0, touchControl = 64.0, touchPrimary = 88.0, touchCritical = 112.0;
+  static const touchMin = 80.0,
+      touchControl = 64.0,
+      touchPrimary = 88.0,
+      touchCritical = 112.0;
   static const textContrast = 4.5, gaugeContrast = 3.0;
   static const scrimStep = 0.05, scrimMax = 0.60, ridingDim = 0.30;
 
@@ -52,12 +55,40 @@ abstract final class PackCore {
 
   /// `VolumeLook.meterSize`.
   static const volumeMeter = Size(120, 196);
-  static const builtInIds = {'classic', 'apex', 'pulse', 'ember', 'blades', 'ribbon', 'terrain', 'cockpit'};
+  static const builtInIds = {
+    'classic',
+    'apex',
+    'pulse',
+    'ember',
+    'blades',
+    'ribbon',
+    'terrain',
+    'cockpit',
+  };
 
   /// Built-in themes the gallery also carries (owner, 2026-12-08: every theme
   /// OpenDash has is in the themes repo): the gallery may publish a pack
   /// under one of these ids, and nobody else. Classic stays the app's.
-  static const galleryIds = {'apex', 'pulse', 'ember', 'blades', 'ribbon', 'terrain', 'cockpit'};
+  /// Built-in gallery themes, in the order the picker and gallery use.
+  /// Their definitions live in the signed theme gallery, not in OpenDash.
+  static const galleryThemeIds = [
+    'apex',
+    'pulse',
+    'ember',
+    'blades',
+    'ribbon',
+    'terrain',
+    'cockpit',
+  ];
+  static const galleryIds = {
+    'apex',
+    'pulse',
+    'ember',
+    'blades',
+    'ribbon',
+    'terrain',
+    'cockpit',
+  };
 
   /// The least room each of core's controls takes a touch in.
   static const controlFloors = <String, Size>{
@@ -90,12 +121,22 @@ abstract final class PackCore {
 
   /// `StripStyle.slotControls`, and the least room each takes a touch in
   /// there: the strip's height, never under the trip's floor.
-  static const slotControls = {'appsKey', 'settingsKey', 'trunkKey', 'shortcutKey'};
+  static const slotControls = {
+    'appsKey',
+    'settingsKey',
+    'trunkKey',
+    'shortcutKey',
+  };
   static const slotTouch = Size(touchMin, touchControl);
 
   /// The colours core draws the strip's icons, words and clock in, with the
   /// contrast each is held to over a ground it does not band.
-  static const stripInks = {'bone': textContrast, 'ash': textContrast, 'warning': textContrast, 'critical': textContrast};
+  static const stripInks = {
+    'bone': textContrast,
+    'ash': textContrast,
+    'warning': textContrast,
+    'critical': textContrast,
+  };
 
   /// `LockStyle().faceRect`: where a lock face is drawn.
   static const lockFace = Rect.fromLTRB(96, 88, 676, 592);
@@ -105,7 +146,9 @@ abstract final class PackCore {
 
   /// [faceLeft]: `LockStyle.faceLeft`, the side layout's left edge.
   static Rect lockFaceFor(String layout, {double faceLeft = 96}) =>
-      layout == 'centre' ? lockFaceCentre : Rect.fromLTRB(faceLeft, lockFace.top, lockFace.right, lockFace.bottom);
+      layout == 'centre'
+      ? lockFaceCentre
+      : Rect.fromLTRB(faceLeft, lockFace.top, lockFace.right, lockFace.bottom);
 
   /// The charging face has the whole canvas; core's strip stays at the top.
   static const chargingCanvas = Rect.fromLTWH(0, 0, 1280, 768);
@@ -129,15 +172,32 @@ abstract final class PackCore {
     bool stripOnCharging = false,
   }) {
     final dash = scene.face == PackFace.dash;
-    final bottom = stripAtBottom && (dash || (scene.face == PackFace.charging && stripOnCharging));
+    final bottom =
+        stripAtBottom &&
+        (dash || (scene.face == PackFace.charging && stripOnCharging));
     return [
-      if (bottom) ...[const CoreLayer('turn signals and tell-tales', _top), const CoreLayer('status strip', _bottom)]
-      else const CoreLayer('status strip', _top),
+      if (bottom) ...[
+        const CoreLayer('turn signals and tell-tales', _top),
+        const CoreLayer('status strip', _bottom),
+      ] else
+        const CoreLayer('status strip', _top),
       if (dash && !bottom && telltales == 'belowStatus')
-        CoreLayer('tell-tales', Rect.fromLTWH(64, 72 + scene.shift, _telltaleWidth, 36)),
-      if (dash && quickControls == 'rightEdge') const CoreLayer('quick controls handle', Rect.fromLTRB(1236, 220, 1280, 572)),
-      if (dash && quickControls == 'topRightPull') const CoreLayer('quick controls handle', Rect.fromLTRB(1016, 0, 1072, 116)),
-      if (dash && nav == 'bar' && scene.nav) const CoreLayer('nav bar', Rect.fromLTRB(0, 632, 1280, 696)),
+        CoreLayer(
+          'tell-tales',
+          Rect.fromLTWH(64, 72 + scene.shift, _telltaleWidth, 36),
+        ),
+      if (dash && quickControls == 'rightEdge')
+        const CoreLayer(
+          'quick controls handle',
+          Rect.fromLTRB(1236, 220, 1280, 572),
+        ),
+      if (dash && quickControls == 'topRightPull')
+        const CoreLayer(
+          'quick controls handle',
+          Rect.fromLTRB(1016, 0, 1072, 116),
+        ),
+      if (dash && nav == 'bar' && scene.nav)
+        const CoreLayer('nav bar', Rect.fromLTRB(0, 632, 1280, 696)),
       if (dash && !bottom && appsEntry.contains('swipeUp') && !scene.moving)
         const CoreLayer('apps handle', Rect.fromLTRB(572, 748, 708, 768)),
     ];
@@ -146,7 +206,8 @@ abstract final class PackCore {
   /// How far the banner and call bar reach, under the top band, for either
   /// strip: an element here is faded while one is up, and a must-have may
   /// not lie here.
-  static Rect alertReach({required bool stripAtBottom}) => const Rect.fromLTRB(0, 72, 1280, 72 + 88 + 56);
+  static Rect alertReach({required bool stripAtBottom}) =>
+      const Rect.fromLTRB(0, 72, 1280, 72 + 88 + 56);
 
   /// What the lock screen draws over its ground, where a picture under it
   /// is measured: the keypad, Emergency and the way out beside it, the
@@ -174,19 +235,49 @@ abstract final class PackCore {
 
   /// With [faceLeft], the face and Emergency start there and the way out
   /// follows Emergency, as `LockStyle.emergencyRoom` moves them.
-  static List<CoreRegion> lockRegionsFor(String layout, {double faceLeft = 96}) => layout == 'centre'
+  static List<CoreRegion> lockRegionsFor(
+    String layout, {
+    double faceLeft = 96,
+  }) => layout == 'centre'
       ? lockRegionsCentre
       : faceLeft == 96
-          ? lockRegions
-          : [
-              for (final r in lockRegions)
-                switch (r.id) {
-                  'emergency' => CoreRegion(r.id, Rect.fromLTRB(faceLeft, r.rect.top, faceLeft + r.rect.width, r.rect.bottom), r.kind),
-                  'way-out' => CoreRegion(r.id, Rect.fromLTRB(faceLeft + 151, r.rect.top, r.rect.right, r.rect.bottom), r.kind),
-                  'face' => CoreRegion(r.id, Rect.fromLTRB(faceLeft, r.rect.top, r.rect.right, r.rect.bottom), r.kind),
-                  _ => r,
-                },
-            ];
+      ? lockRegions
+      : [
+          for (final r in lockRegions)
+            switch (r.id) {
+              'emergency' => CoreRegion(
+                r.id,
+                Rect.fromLTRB(
+                  faceLeft,
+                  r.rect.top,
+                  faceLeft + r.rect.width,
+                  r.rect.bottom,
+                ),
+                r.kind,
+              ),
+              'way-out' => CoreRegion(
+                r.id,
+                Rect.fromLTRB(
+                  faceLeft + 151,
+                  r.rect.top,
+                  r.rect.right,
+                  r.rect.bottom,
+                ),
+                r.kind,
+              ),
+              'face' => CoreRegion(
+                r.id,
+                Rect.fromLTRB(
+                  faceLeft,
+                  r.rect.top,
+                  r.rect.right,
+                  r.rect.bottom,
+                ),
+                r.kind,
+              ),
+              _ => r,
+            },
+        ];
 
   /// `ClassicTheme().protectedRegions`.
   static const classicProtected = <CoreRegion>[

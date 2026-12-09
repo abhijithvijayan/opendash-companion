@@ -612,16 +612,11 @@ class Pack {
     required this.charging,
     required this.lock,
     required this.preview,
-    this.bundled = false,
     this.galleryCopy = false,
   });
 
-  /// Read as a pack shipped inside OpenDash.
-  final bool bundled;
-
-  /// The gallery's copy of a built-in theme ([PackCore.galleryIds], from a
-  /// verified gallery index): held to what the bundled copy is held to, so
-  /// it is let off the same named rules (`waivers.dart`).
+  /// A gallery theme under one of OpenDash's reserved theme ids. It receives
+  /// only that theme's named waivers (`waivers.dart`).
   final bool galleryCopy;
   final int format, version;
   final String id, name, blurb, appearance;
@@ -642,12 +637,10 @@ class Pack {
 /// Reads a pack file. Never throws: a file that cannot be ridden with comes
 /// back with no pack and the reasons.
 ///
-/// [bundled]: a pack shipped inside OpenDash, the only kind that may take a
-/// built-in theme's plain id (`apex`), as the code theme it replaces.
 /// [fromGallery]: a pack whose hash a verified gallery index lists, which
 /// may take the id of a built-in theme that moved to the gallery
 /// ([PackCore.galleryIds]).
-({Pack? pack, List<PackRefusal> refusals}) parsePack(List<int> bytes, {bool bundled = false, bool fromGallery = false}) {
+({Pack? pack, List<PackRefusal> refusals}) parsePack(List<int> bytes, {bool fromGallery = false}) {
   if (bytes.length > PackCore.maxBytes) {
     return (pack: null, refusals: [const PackRefusal(PackRule.tooBig, 'file', 'A pack may be at most 3 MB.')]);
   }
@@ -666,7 +659,7 @@ class Pack {
   } on FormatException {
     return (pack: null, refusals: [const PackRefusal(PackRule.unreadable, 'file', 'The file is not JSON.')]);
   }
-  final r = _Reader(bundled: bundled, fromGallery: fromGallery);
+  final r = _Reader(fromGallery: fromGallery);
   Pack? pack;
   try {
     pack = r.pack(json);
@@ -724,13 +717,13 @@ const _common = {'kind', 'rect', 'when', 'entrance', 'id'};
 const _newer = 'needs a newer OpenDash';
 
 class _Reader {
-  _Reader({this.bundled = false, this.fromGallery = false});
-  final bool bundled, fromGallery;
+  _Reader({this.fromGallery = false});
+  final bool fromGallery;
   final refusals = <PackRefusal>[];
   String? packId;
 
-  /// Whether this pack is let off [w]: a bundled pack only, by its id.
-  bool waived(PackWaiver w) => (bundled || _galleryCopy) && waiversOf(packId).contains(w);
+  /// Whether this reserved gallery theme is let off [w], by its id.
+  bool waived(PackWaiver w) => _galleryCopy && waiversOf(packId).contains(w);
 
   bool get _galleryCopy => fromGallery && PackCore.galleryIds.contains(packId);
   Set<String> extras = {};
@@ -916,7 +909,7 @@ class _Reader {
 
     final id = str(m, 'id', '', required: true, max: 24, pattern: _id);
     packId = id;
-    if (id != null && PackCore.builtInIds.contains(id) && !bundled && !(fromGallery && PackCore.galleryIds.contains(id))) bad('id', '"$id" is a built-in theme\'s.');
+    if (id != null && PackCore.builtInIds.contains(id) && !(fromGallery && PackCore.galleryIds.contains(id))) bad('id', '"$id" is a built-in theme\'s.');
     final version = integer(m, 'version', '', required: true, min: 1);
     final name = str(m, 'name', '', required: true, max: 24);
     final blurb = str(m, 'blurb', '', max: 80) ?? '';
@@ -1007,7 +1000,6 @@ class _Reader {
       charging: charging,
       lock: lock,
       preview: preview,
-      bundled: bundled,
       galleryCopy: _galleryCopy,
     );
   }
