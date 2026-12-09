@@ -46,7 +46,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
               children: [
                 for (var star = 1; star <= 5; star++)
                   IconButton(
@@ -62,12 +62,11 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
                     ),
                     color: cs.primary,
                   ),
-                const SizedBox(width: 8),
-                Text(
-                  previous == null ? 'Your rating' : 'Your rating: $previous/5',
-                  style: t.textTheme.bodySmall,
-                ),
               ],
+            ),
+            Text(
+              previous == null ? 'Your rating' : 'Your rating: $previous/5',
+              style: t.textTheme.bodySmall,
             ),
             const SizedBox(height: 4),
             Align(
