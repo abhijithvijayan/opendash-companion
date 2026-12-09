@@ -29,13 +29,15 @@ final _id = RegExp(r'^[a-z][a-z0-9-]{1,23}$');
 final _hex = RegExp(r'^#[0-9A-Fa-f]{6}$');
 
 void main(List<String> args) {
-  if (args.length != 1)
+  if (args.length != 1) {
     _fail(
       'usage: dart run tool/classic_palette_sync.dart <path-to-opendash-themes>',
     );
+  }
   final source = File('${args.single}/system/classic/pack.json');
-  if (!source.existsSync())
+  if (!source.existsSync()) {
     _fail('${args.single} has no system/classic/pack.json');
+  }
 
   final Object? decoded;
   try {
@@ -52,8 +54,9 @@ void main(List<String> args) {
     );
   }
   final palettes = decoded['palettes'];
-  if (palettes is! List || palettes.isEmpty)
+  if (palettes is! List || palettes.isEmpty) {
     _fail('Classic must have at least one palette.');
+  }
 
   final out = StringBuffer(
     '''// Generated from opendash-themes/system/classic/pack.json by
@@ -68,14 +71,16 @@ import '../theme_pack/palette_check.dart';
   final ids = <String>{};
   final symbols = <String>{};
   for (final value in palettes) {
-    if (value is! Map<String, dynamic>)
+    if (value is! Map<String, dynamic>) {
       _fail('Every Classic palette must be an object.');
+    }
     final id = value['id'];
     final name = value['name'];
     final light = value['light'];
     final colors = value['colors'];
-    if (id is! String || !_id.hasMatch(id) || !ids.add(id))
+    if (id is! String || !_id.hasMatch(id) || !ids.add(id)) {
       _fail('Classic palette ids must be unique pack ids.');
+    }
     if (name is! String ||
         name.isEmpty ||
         light is! bool ||
@@ -86,13 +91,15 @@ import '../theme_pack/palette_check.dart';
     }
     final symbol =
         'classicSystem${id.split('-').map((part) => '${part[0].toUpperCase()}${part.substring(1)}').join()}';
-    if (!symbols.add(symbol))
+    if (!symbols.add(symbol)) {
       _fail('Classic palette id "$id" makes a duplicate Dart name.');
+    }
 
     String color(String role) {
       final value = colors[role];
-      if (value is! String || !_hex.hasMatch(value))
+      if (value is! String || !_hex.hasMatch(value)) {
         _fail('Classic palette "$id" needs a valid $role colour.');
+      }
       return 'Color(0xFF${value.substring(1).toUpperCase()})';
     }
 
@@ -103,17 +110,20 @@ import '../theme_pack/palette_check.dart';
     for (final role in _roles) {
       out.writeln('    $role: ${color(role)},');
     }
-    if (colors.containsKey('brand'))
+    if (colors.containsKey('brand')) {
       out.writeln('    brand: ${color('brand')},');
-    if (colors.containsKey('diy'))
+    }
+    if (colors.containsKey('diy')) {
       out.writeln('    diyColor: ${color('diy')},');
+    }
     out.writeln('  ),');
     out.writeln('  name: ${_quote(name)},');
     out.writeln(');');
     out.writeln();
   }
-  if (!ids.contains('dark') || !ids.contains('light'))
+  if (!ids.contains('dark') || !ids.contains('light')) {
     _fail('Classic must have dark and light palettes.');
+  }
 
   out.writeln('const classicSystemPalettes = <PackPalette>[');
   for (final value in palettes) {

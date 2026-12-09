@@ -11,6 +11,7 @@ import '../state/providers.dart';
 import 'about_screen.dart';
 import 'report_actions.dart' show shareLogs;
 import 'notice_cards.dart';
+import 'scooter_screen.dart' show BetaUpdatesTile;
 import 'update_notices.dart';
 import 'widgets.dart';
 
