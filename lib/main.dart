@@ -26,7 +26,7 @@ import 'state/notices.dart';
 import 'state/prefs.dart';
 import 'state/providers.dart';
 import 'ui/ack_screen.dart';
-import 'ui/connect_screen.dart';
+import 'ui/companion_home.dart';
 import 'ui/required_update_screen.dart';
 import 'ui/theme.dart';
 
@@ -202,7 +202,7 @@ class _CompanionAppState extends ConsumerState<CompanionApp> with WidgetsBinding
           ? const AckScreen()
           : _gate != null
               ? RequiredUpdateScreen(release: _gate!)
-              : const ConnectScreen(),
+              : const CompanionHome(),
     );
   }
 }

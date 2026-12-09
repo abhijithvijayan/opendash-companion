@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../state/providers.dart';
 import '../state/theme_store.dart';
 import '../store/builtin_grounds.dart';
 import '../store/own_pack.dart';
@@ -31,10 +32,17 @@ const _liveSize = Size(320, 192);
 /// or Apex, or as a theme of their own on Classic's layout. Checked here as
 /// OpenDash will check it, before anything is sent.
 class MakeThemeScreen extends ConsumerStatefulWidget {
-  const MakeThemeScreen({super.key, this.initial});
+  const MakeThemeScreen({super.key, this.initial, this.onConnect, this.onManageScooter});
 
   /// A picture to start from, in place of picking one.
   final Uint8List? initial;
+
+  /// Opens a connection flow above this editor, so the current crop and
+  /// settings remain ready when the rider returns.
+  final Future<void> Function()? onConnect;
+
+  /// Opens the scooter controls above this editor when OpenDash needs setup.
+  final Future<void> Function()? onManageScooter;
 
   @override
   ConsumerState<MakeThemeScreen> createState() => _MakeThemeScreenState();
@@ -180,6 +188,14 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     }
   }
 
+  Future<void> _connectOrSend() async {
+    final connection = ref.read(connectionProvider);
+    if (connection.connected && !connection.busy && connection.status != null) return _send();
+    final connect = widget.onConnect;
+    if (connect != null) return connect();
+    return _send();
+  }
+
   Future<void> _save() async {
     setState(() => _busy = true);
     try {
@@ -204,6 +220,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final muted = t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final connection = ref.watch(connectionProvider);
+    final sendProblem = sendBlocked(connection.connected, connection.status);
+    final readyToSend = connection.connected && !connection.busy && sendProblem == null;
+    final needsControls = connection.connected && sendProblem != null && widget.onManageScooter != null;
     final img = _image, frame = _frame;
     return Scaffold(
       appBar: AppBar(title: const Text('Make your own')),
@@ -317,6 +337,15 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
             },
           ),
           Text('OpenDash already shades the picture behind text as much as it needs. This adds more, for a calmer screen.', style: muted),
+          if (!readyToSend) ...[
+            const SizedBox(height: 8),
+            Text(
+              connection.connected
+                  ? 'Your picture is ready. OpenDash needs setup before it can be sent.'
+                  : 'Your picture is ready here. Connect to the scooter when you want to send it; this edit will stay open.',
+              style: muted,
+            ),
+          ],
           if (_for == MakeFor.pack) ...[
             const SizedBox(height: 16),
             TextField(
@@ -331,9 +360,27 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           const SizedBox(height: 16),
           FilledButton.icon(
             key: const ValueKey('send-own'),
-            onPressed: _passes && !_busy ? _send : null,
-            icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded),
-            label: const Text('Send to the scooter'),
+            onPressed: _passes && !_busy && !connection.busy
+                ? readyToSend
+                    ? _send
+                    : needsControls
+                        ? widget.onManageScooter
+                        : _connectOrSend
+                : null,
+            icon: _busy
+                ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(readyToSend
+                    ? Icons.send_rounded
+                    : needsControls
+                        ? Icons.settings_remote_rounded
+                        : Icons.cable_rounded),
+            label: Text(readyToSend
+                ? 'Send to the scooter'
+                : needsControls
+                    ? 'Open scooter controls'
+                    : connection.connected
+                        ? 'Check scooter setup'
+                        : 'Connect to the scooter'),
           ),
           if (_for == MakeFor.pack) ...[
             const SizedBox(height: 8),

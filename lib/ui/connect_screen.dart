@@ -7,19 +7,21 @@ import '../adb/adb.dart';
 import '../discovery/device.dart';
 import '../discovery/mdns.dart';
 import '../discovery/scan.dart';
-import '../flows.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
-import 'manual_key_screen.dart';
 import 'report_actions.dart' show shareLogs;
 import 'notice_cards.dart';
-import 'scooter_screen.dart';
-import 'sealed_screen.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
-  const ConnectScreen({super.key});
+  const ConnectScreen({super.key, this.onConnected, this.bottomNavigationBar});
+
+  /// Used when this screen was opened from a theme edit. The edit stays
+  /// underneath the connection flow and can be sent as soon as we return.
+  final VoidCallback? onConnected;
+
+  final Widget? bottomNavigationBar;
 
   @override
   ConsumerState<ConnectScreen> createState() => _ConnectScreenState();
@@ -31,6 +33,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   StreamSubscription<DiscoveredDevice>? _mdns;
   final _found = <DiscoveredDevice>[];
   bool _scanning = false;
+  bool _reportedConnection = false;
 
   /// The last scan ended with nothing found: say what to check.
   bool _scannedEmpty = false;
@@ -97,32 +100,18 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // The only place that moves between Connect, Set up access and the
-    // scooter: one owner, so no two screens pop each other's routes.
+    // Successful connection is reflected by the main tabs. When opened over
+    // a wallpaper edit, return there once the scooter status has loaded.
     ref.listen(connectionProvider, (prev, next) {
-      final nav = Navigator.of(context);
       if (next.connected && !(prev?.connected ?? false)) {
         _scan?.cancel();
         _mdns?.cancel();
-        setState(() {
-          _scanning = false;
-          _activeScans = 0;
+      }
+      if (next.connected && !next.busy && next.status != null && widget.onConnected != null && !_reportedConnection) {
+        _reportedConnection = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onConnected!.call();
         });
-        nav.popUntil((r) => r.isFirst);
-        nav.push(MaterialPageRoute(builder: (_) => const ScooterScreen()));
-      } else if (next.outcome == ConnectOutcome.unauthorized &&
-          prev?.outcome != ConnectOutcome.unauthorized &&
-          // A normal refused connection has a provisioning result, including
-          // Reconnect from the scooter screen. A key trial skips provisioning
-          // and reports the refusal in the form that started it.
-          next.provision != null) {
-        nav.popUntil((r) => r.isFirst);
-        final host = next.host!;
-        nav.push(MaterialPageRoute(
-          builder: (_) => accessFallbackFor(next.provision) == AccessFallback.sealed
-              ? SealedScreen(host: host)
-              : ManualKeyScreen(host: host),
-        ));
       }
     });
     final conn = ref.watch(connectionProvider);
@@ -147,6 +136,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: widget.bottomNavigationBar,
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(openDashReleaseProvider);
@@ -154,7 +144,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           await ref.read(openDashReleaseProvider.future);
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            widget.bottomNavigationBar == null ? 32 : 112,
+          ),
           children: [
             const NoticeCards(),
             Text('Connect to your scooter', style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4)),

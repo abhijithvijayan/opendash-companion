@@ -119,6 +119,9 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('other-app-com.mods.home')), matching: find.byType(FilledButton)), findsOneWidget);
     expect(find.text('Clean up'), findsOneWidget);
 
+    await t.ensureVisible(find.text('Clean up'));
+    await t.pumpAndSettle();
+    expect(find.text('Clean up').hitTestable(), findsOneWidget);
     await t.tap(find.text('Clean up'));
     await t.pumpAndSettle();
     expect(find.textContaining('uninstalls com.mods.home'), findsOneWidget);

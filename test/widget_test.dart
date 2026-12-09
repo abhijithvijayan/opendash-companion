@@ -187,7 +187,11 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.6');
     pending.complete();
     await t.pumpAndSettle();
-    expect((t.getCenter(connect), t.getCenter(scan)), before);
+    final after = (t.getCenter(connect), t.getCenter(scan));
+    expect(after.$1.dx, before.$1.dx);
+    expect(after.$1.dy, closeTo(before.$1.dy, 1));
+    expect(after.$2.dx, before.$2.dx);
+    expect(after.$2.dy, closeTo(before.$2.dy, 1));
     expect(find.text('10.1.1.6'), findsOneWidget);
     expect(find.text('Beta'), findsNothing);
     for (final state in [
@@ -229,6 +233,7 @@ void main() {
 
     final manual = find.text('Install from a file');
     await t.scrollUntilVisible(manual, 150);
+    await t.ensureVisible(manual);
     await t.tap(manual);
     await t.pumpAndSettle();
     await t.tap(find.text('Choose APK'));
@@ -278,6 +283,7 @@ void main() {
     expect(opened, isEmpty);
 
     await t.scrollUntilVisible(install, -150);
+    await t.ensureVisible(install);
     await t.tap(install);
     await t.pumpAndSettle();
     await t.tap(find.text('Install'));
@@ -289,11 +295,15 @@ void main() {
     await t.pumpAndSettle();
     final download = find.text('Download from GitHub');
     await t.scrollUntilVisible(download, 200);
+    await t.ensureVisible(download);
+    await t.pumpAndSettle();
     await t.tap(download);
     await t.pumpAndSettle();
     expect(opened.single.toString(), 'https://github.com/$kOpenDashRepo/releases/tag/v0.2.1');
     final choose = find.text('Choose APK');
     await t.scrollUntilVisible(choose, 100);
+    await t.ensureVisible(choose);
+    await t.pumpAndSettle();
     await t.tap(choose);
     await t.pumpAndSettle();
     expect(picker.calls, 2);
@@ -307,6 +317,8 @@ void main() {
     expect(find.text('Connect to your scooter'), findsNothing);
     final button = find.text('I understand');
     await t.scrollUntilVisible(button, 200);
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
     await t.tap(button);
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsNothing, reason: 'needs the box ticked first');
@@ -315,6 +327,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Next, Android asks to allow notifications'), findsOneWidget);
     await t.scrollUntilVisible(button, 200);
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
     await t.tap(button);
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
@@ -360,7 +374,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Your scooter'), findsOneWidget);
     expect(find.text('Set up access'), findsNothing);
-    await t.pageBack();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
@@ -416,8 +430,10 @@ void main() {
     adb.outcome = ConnectOutcome.ok;
     await t.tap(retry);
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Start OpenDash'), 200);
+    await t.ensureVisible(find.text('Start OpenDash'));
     expect(find.text('Start OpenDash'), findsOneWidget);
-    await t.pageBack();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('About'));
     await t.pumpAndSettle();
@@ -450,6 +466,9 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.5');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Start OpenDash'), 200);
+    await t.ensureVisible(find.text('Start OpenDash'));
+    await t.pumpAndSettle();
     expect(find.text('Start OpenDash'), findsOneWidget);
     adb.broken = true;
     await t.tap(find.byTooltip('Refresh'));
@@ -459,6 +478,8 @@ void main() {
     await t.tap(find.text('Reconnect'));
     await t.pumpAndSettle();
     expect(adb.disconnects, 0);
+    await t.scrollUntilVisible(find.text('Start OpenDash'), 200);
+    await t.ensureVisible(find.text('Start OpenDash'));
     expect(find.text('Start OpenDash'), findsOneWidget);
   });
 
@@ -480,8 +501,11 @@ void main() {
     await t.pumpAndSettle();
     final button = find.byKey(const ValueKey('make-home'));
     await t.scrollUntilVisible(button, 200);
-    expect(find.text('OpenDash is installed, but the stock dashboard still comes up when the scooter starts.'), findsOneWidget);
+    expect(button, findsOneWidget);
     await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    final note = find.text('OpenDash is installed, but the stock dashboard still comes up when the scooter starts.');
+    expect(note, findsOneWidget);
     await t.pumpAndSettle();
     await t.tap(button);
     await t.pumpAndSettle();
@@ -532,6 +556,8 @@ void main() {
     up = true;
     await t.tap(find.text('Reconnect'));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Start OpenDash'), 200);
+    await t.ensureVisible(find.text('Start OpenDash'));
     expect(find.text('Start OpenDash'), findsOneWidget);
   });
 

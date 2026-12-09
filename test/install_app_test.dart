@@ -152,6 +152,8 @@ void main() {
         }
       });
       await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const ValueKey('done-note')));
+      await t.pumpAndSettle();
       expect(adb.log.where((c) => c.startsWith('install ')).single, matches(RegExp(r'^install \S+/picked -r$')),
           reason: "Android reads a neutral name, not the rider's file");
       expect(File(apk).existsSync(), isFalse, reason: 'moved, not copied');

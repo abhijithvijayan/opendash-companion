@@ -88,6 +88,8 @@ void main() {
     final p = await _open(t, FakeAdb(answers: _scooter()), seen);
     expect(find.text('OpenDash 0.4.1 is out'), findsOneWidget);
     await t.scrollUntilVisible(_switch, 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(_segment('Beta'));
+    await t.pumpAndSettle();
     expect(_on(t), isFalse);
     expect(find.text('Release channel'), findsOneWidget);
     expect(find.text('This scooter is on Stable.'), findsOneWidget);
@@ -134,6 +136,8 @@ void main() {
     await _open(t, FakeAdb(answers: _scooter(beta: false, build: 40150)), seen);
     expect(find.textContaining('Update to'), findsNothing);
     expect(find.byKey(const ValueKey('opendash-update')), findsNothing);
+    await t.scrollUntilVisible(find.text('Start OpenDash'), 200);
+    await t.ensureVisible(find.text('Start OpenDash'));
     expect(find.text('Start OpenDash'), findsOneWidget);
     await t.scrollUntilVisible(find.text('Install from a file'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Reinstall'), findsNothing, reason: 'Android refuses an older build');

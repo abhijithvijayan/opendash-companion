@@ -36,6 +36,10 @@ class ProgressScreen extends ConsumerWidget {
           child: Column(children: [
             Expanded(
               child: ListView(
+                key: const ValueKey('progress-list'),
+                // This fixed progress summary is short; keep its rows built
+                // so actions below the first screen can be reached reliably.
+                scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                 children: [
                   _Headline(running: running, failed: op.failed, warned: warned, cancelled: op.cancelled, onScooter: op.onScooter),

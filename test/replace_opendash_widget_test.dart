@@ -126,6 +126,7 @@ Future<void> _untilDone(WidgetTester t) async {
 
 /// Closes the progress screen: the app keeps whether one is up across tests.
 Future<void> _close(WidgetTester t) async {
+  await t.pumpAndSettle();
   await t.tap(find.text('Done'));
   await t.pumpAndSettle();
 }
@@ -210,8 +211,13 @@ void main() {
     expect(find.textContaining('Uninstall it first'), findsNothing);
     expect(adb.log, isNot(contains(_remove)));
     final replace = find.byKey(const ValueKey('replace-opendash'));
-    await t.dragUntilVisible(replace, find.byType(ListView).last, const Offset(0, -200));
+    final progressScroll = find.descendant(
+      of: find.byKey(const ValueKey('progress-list')),
+      matching: find.byType(Scrollable),
+    ).first;
+    await t.scrollUntilVisible(replace, 160, scrollable: progressScroll);
     await t.pumpAndSettle();
+    expect(replace, findsOneWidget);
     await t.tap(replace);
     await t.pumpAndSettle();
     expect(find.text(kReplaceTitle), findsOneWidget);

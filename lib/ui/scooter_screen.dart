@@ -108,7 +108,12 @@ class MakeHomeNotifier extends Notifier<bool> {
 final makeHomeProvider = NotifierProvider<MakeHomeNotifier, bool>(MakeHomeNotifier.new);
 
 class ScooterScreen extends ConsumerWidget {
-  const ScooterScreen({super.key});
+  const ScooterScreen({super.key, this.asRoute = false, this.bottomNavigationBar});
+
+  /// Theme editing can open the existing scooter controls above itself when
+  /// OpenDash still needs installing or starting.
+  final bool asRoute;
+  final Widget? bottomNavigationBar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -116,17 +121,18 @@ class ScooterScreen extends ConsumerWidget {
     final status = conn.status;
     final t = Theme.of(context);
     final cs = t.colorScheme;
+    final bottomPadding = bottomNavigationBar == null ? 20.0 : 100.0;
 
-    // Only the rider leaving disconnects. The Connect screen also pops this
-    // route when it reconnects, and that pop must not close the new link.
+    // This screen lives in the Connect tab. Back disconnects and returns that
+    // tab to its connection form; it does not pop the app's home route.
     return PopScope(
-      canPop: false,
+      canPop: asRoute,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || asRoute) return;
         ref.read(connectionProvider.notifier).disconnect();
-        Navigator.of(context).pop();
       },
       child: Scaffold(
+        bottomNavigationBar: bottomNavigationBar,
         appBar: AppBar(
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Your scooter'),
@@ -148,11 +154,11 @@ class ScooterScreen extends ConsumerWidget {
         body: switch (status) {
           null when conn.busy => const Center(child: CircularProgressIndicator()),
           null => ListView(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
               children: [_Lost(host: conn.host, error: conn.error, starting: conn.outcome == ConnectOutcome.busy)],
             ),
           ScooterStatus(isOlaHeadUnit: false) => ListView(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
               children: [Notice(
                 icon: Icons.block_rounded,
                 color: cs.error,
@@ -160,7 +166,13 @@ class ScooterScreen extends ConsumerWidget {
                 body: "The stock dashboard isn't installed on ${conn.host}, so this app won't change anything on it.",
               )],
             ),
-          final s => _Body(status: s, lost: !conn.connected, host: conn.host, error: conn.error),
+          final s => _Body(
+            status: s,
+            lost: !conn.connected,
+            host: conn.host,
+            error: conn.error,
+            bottomPadding: bottomNavigationBar == null ? 32 : 112,
+          ),
         },
       ),
     );
@@ -193,11 +205,12 @@ class _Lost extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.status, required this.lost, required this.host, this.error});
+  const _Body({required this.status, required this.lost, required this.host, required this.bottomPadding, this.error});
   final ScooterStatus status;
   final bool lost;
   final String? host;
   final String? error;
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -236,7 +249,7 @@ class _Body extends ConsumerWidget {
       child: ListView(
         // Built whole, so a notice's Review can scroll to an app far down.
         scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 8, 20, bottomPadding),
         children: [
           if (lost) ...[_Lost(host: host, error: error), const SizedBox(height: 8)],
           const NoticeCards(),

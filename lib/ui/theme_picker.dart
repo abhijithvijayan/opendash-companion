@@ -20,12 +20,13 @@ class ThemePick extends Notifier<String?> {
 final themePickProvider = NotifierProvider<ThemePick, String?>(ThemePick.new);
 
 class ThemePicker extends ConsumerWidget {
-  const ThemePicker({super.key, required this.status, required this.nextBuild, required this.enabled});
+  const ThemePicker({super.key, required this.status, required this.nextBuild, required this.enabled, this.gallery = false});
   final ScooterStatus status;
 
   /// The OpenDash an install or update from here would put on, if known.
   final int? nextBuild;
   final bool enabled;
+  final bool gallery;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,30 +58,12 @@ class ThemePicker extends ConsumerWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Dashboard theme', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          // One row that scrolls sideways, the next theme peeking in at the
-          // edge: the whole catalogue stacked in rows pushed Install off the
-          // first screen of a new rider.
-          LayoutBuilder(builder: (context, box) {
-            final width = (box.maxWidth - 12) / 2.3;
-            return SingleChildScrollView(
-              key: const ValueKey('theme-row'),
-              scrollDirection: Axis.horizontal,
-              // Kept inside the card: the next tile is cut at its edge.
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (final (i, th) in themes.indexed) ...[
-                  if (i > 0) const SizedBox(width: 12),
-                  SizedBox(
-                    width: width,
-                    child: _Tile(
-                      theme: th,
-                      selected: th.id == shown,
-                      onTap: () => ref.read(themePickProvider.notifier).set(th.id),
-                    ),
-                  ),
-                ],
-              ]),
-            );
-          }),
+          ThemeGallery(
+            themes: themes,
+            selected: shown,
+            onSelected: (id) => ref.read(themePickProvider.notifier).set(id),
+            horizontal: !gallery,
+          ),
           const SizedBox(height: 10),
           Text(
             !installed
@@ -105,8 +88,47 @@ class ThemePicker extends ConsumerWidget {
   }
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile({required this.theme, required this.selected, required this.onTap});
+/// The preview gallery shared by the connected picker and the Themes tab.
+class ThemeGallery extends StatelessWidget {
+  const ThemeGallery({super.key, required this.themes, required this.selected, required this.onSelected, this.horizontal = false});
+
+  final List<DashTheme> themes;
+  final String selected;
+  final ValueChanged<String> onSelected;
+  final bool horizontal;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final width = horizontal ? (box.maxWidth - 12) / 2.3 : (box.maxWidth - 12) / 2;
+      final tiles = [
+        for (final theme in themes)
+          SizedBox(
+            width: width,
+            child: ThemeTile(
+              theme: theme,
+              selected: theme.id == selected,
+              onTap: () => onSelected(theme.id),
+            ),
+          ),
+      ];
+      if (!horizontal) return Wrap(spacing: 12, runSpacing: 12, children: tiles);
+      return SingleChildScrollView(
+        key: const ValueKey('theme-row'),
+        scrollDirection: Axis.horizontal,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (i, tile) in tiles.indexed) ...[
+            if (i > 0) const SizedBox(width: 12),
+            tile,
+          ],
+        ]),
+      );
+    });
+  }
+}
+
+class ThemeTile extends StatelessWidget {
+  const ThemeTile({super.key, required this.theme, required this.selected, required this.onTap});
   final DashTheme theme;
   final bool selected;
   final VoidCallback onTap;

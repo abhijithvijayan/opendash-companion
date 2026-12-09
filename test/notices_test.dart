@@ -177,6 +177,12 @@ void main() {
 
     Future<void> connect(WidgetTester t) async {
       await t.enterText(find.byType(TextField), host);
+      await t.scrollUntilVisible(
+        find.text('Connect'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(find.text('Connect'));
       await t.tap(find.text('Connect'));
       await t.pumpAndSettle();
     }
