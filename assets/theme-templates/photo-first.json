@@ -200,6 +200,15 @@
       }
     ]
   },
+  "host": {
+    "statusStrip": "top",
+    "quickControls": "rightEdge",
+    "appsEntry": [
+      "swipeUp"
+    ],
+    "telltales": "belowStatus",
+    "nav": "bar"
+  },
   "lock": {
     "background": {
       "image": "picture"

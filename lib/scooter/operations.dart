@@ -87,15 +87,25 @@ enum ReplaceDecision {
 
 /// [apk]: the certificate digests of the APK to install; [installed]: those
 /// of the OpenDash on the scooter, null when unread.
-ReplaceDecision replaceDecision({required bool present, List<String>? apk, List<String>? installed}) {
+ReplaceDecision replaceDecision({
+  required bool present,
+  List<String>? apk,
+  List<String>? installed,
+}) {
   if (!present) return ReplaceDecision.none;
-  if (apk == null || installed == null || installed.isEmpty) return ReplaceDecision.androidDecides;
-  return installed.any(apk.contains) ? ReplaceDecision.none : ReplaceDecision.ask;
+  if (apk == null || installed == null || installed.isEmpty)
+    return ReplaceDecision.androidDecides;
+  return installed.any(apk.contains)
+      ? ReplaceDecision.none
+      : ReplaceDecision.ask;
 }
 
 /// [replaceDecision] for an official release, whose key the install checks:
 /// by what the status read of the OpenDash there.
-ReplaceDecision replaceDecisionForRelease({required bool present, SignerCheck? signer}) => !present
+ReplaceDecision replaceDecisionForRelease({
+  required bool present,
+  SignerCheck? signer,
+}) => !present
     ? ReplaceDecision.none
     : switch (signer) {
         SignerCheck.mismatch => ReplaceDecision.ask,
@@ -104,22 +114,31 @@ ReplaceDecision replaceDecisionForRelease({required bool present, SignerCheck? s
       };
 
 /// OpenDash's release key as the signer readers give it.
-String get openDashCertDigest => kOpenDashCertSha256.toLowerCase().replaceAll(':', '');
+String get openDashCertDigest =>
+    kOpenDashCertSha256.toLowerCase().replaceAll(':', '');
 
 const kReplaceStepId = 'replace';
 
 /// Android refused to install OpenDash because one signed by another key is
 /// there.
-bool failedOnKey(List<OpStep> steps) =>
-    steps.any((s) => s.id == 'install' && s.state == StepState.failed && s.detail == kInstallKeyDiffers);
+bool failedOnKey(List<OpStep> steps) => steps.any(
+  (s) =>
+      s.id == 'install' &&
+      s.state == StepState.failed &&
+      s.detail == kInstallKeyDiffers,
+);
 
 /// How a replace ended, for the app's log: step ids only.
 String replaceOutcome(List<OpStep> steps) {
-  final cancelled = steps.where((s) => s.state == StepState.cancelled).firstOrNull;
+  final cancelled = steps
+      .where((s) => s.state == StepState.cancelled)
+      .firstOrNull;
   if (cancelled != null) return 'cancelled at ${cancelled.id}';
   final failed = steps.where((s) => s.state == StepState.failed).firstOrNull;
   if (failed == null) return 'replaced';
-  final removed = steps.any((s) => s.id == kReplaceStepId && s.state == StepState.done);
+  final removed = steps.any(
+    (s) => s.id == kReplaceStepId && s.state == StepState.done,
+  );
   return 'failed at ${failed.id}${removed && failed.id != kReplaceStepId ? ', the old one removed' : ''}';
 }
 
@@ -137,6 +156,7 @@ class Operation {
     this.afterwards,
     this.remindsOfUpdates = false,
     this.doneNote,
+    this.viewLivePreview = false,
     this.replace,
     this.onScooter = true,
   }) : steps = [for (final p in plan) p.$1],
@@ -166,6 +186,10 @@ class Operation {
   /// Shown once every step has gone through. Never written to the app's
   /// log, so it may name what the rider chose.
   final String? doneNote;
+
+  /// Offer the read-only live scooter screen after a successful theme trial
+  /// send, without making the rider find it again in the Themes page.
+  final bool viewLivePreview;
 
   /// The same install with the OpenDash there removed first, offered when
   /// Android refused this one for its key ([failedOnKey]).
@@ -323,7 +347,9 @@ StepAction _launch(
 }) => (step, changed) async {
   await _wakeIfAwake(adb);
   if (stop) await adb.shell('am force-stop $package');
-  final extra = handoff.isEmpty ? '' : ' --es $kHandoffExtra ${handoff.join(',')}';
+  final extra = handoff.isEmpty
+      ? ''
+      : ' --es $kHandoffExtra ${handoff.join(',')}';
   final r = await adb.shell(
     viaHome
         ? 'am start -a android.intent.action.MAIN -c android.intent.category.HOME$extra'
@@ -433,8 +459,16 @@ StepAction _install(
 
       await wait();
       final upAfter = await readUptime(adb);
-      final restarted = upBefore == null || upAfter == null ? null : upAfter < upBefore;
-      causes.add('$cause; scooter restarted: ${switch (restarted) { true => 'yes', false => 'no', null => 'unknown' }}');
+      final restarted = upBefore == null || upAfter == null
+          ? null
+          : upAfter < upBefore;
+      causes.add(
+        '$cause; scooter restarted: ${switch (restarted) {
+          true => 'yes',
+          false => 'no',
+          null => 'unknown',
+        }}',
+      );
       step.cause = causes.join('; ');
       step.detail = 'The scooter is back. Checking what it installed…';
       changed();
@@ -451,7 +485,8 @@ StepAction _install(
         }
         final now = parseDumpsysVersion(out);
         if (now.versionCode != null) {
-          installed = now.versionCode == build && parseLastUpdateTime(out) != before;
+          installed =
+              now.versionCode == build && parseLastUpdateTime(out) != before;
         } else if (out.contains('Unable to find package')) {
           installed = false;
         } else {
@@ -460,7 +495,9 @@ StepAction _install(
       }
       if (installed == null) throw notBack;
       if (installed) {
-        step.detail = restarted == true ? kInstalledThroughRestart : kInstalledAfterDrop;
+        step.detail = restarted == true
+            ? kInstalledThroughRestart
+            : kInstalledAfterDrop;
         return;
       }
       if (restarted == false && attempt < retries) {
@@ -481,10 +518,15 @@ StepAction _install(
 /// Tells a running OpenDash this app is about to stop it and install over
 /// it, so its screen says so. True when it answered that it did; an
 /// OpenDash too old to know, stopped, or not in front says nothing.
-Future<bool> tellOpenDashUpdating(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+Future<bool> tellOpenDashUpdating(
+  Adb adb, {
+  Duration timeout = const Duration(seconds: 6),
+}) async {
   try {
     final r = await adb
-        .shell('timeout 4 am broadcast -a $kUpdatingAction -n $kOpenDashQueryReceiver')
+        .shell(
+          'timeout 4 am broadcast -a $kUpdatingAction -n $kOpenDashQueryReceiver',
+        )
         .timeout(timeout);
     return parseBroadcastAnswer(r.output)?['shown'] == true;
   } catch (_) {
@@ -494,9 +536,16 @@ Future<bool> tellOpenDashUpdating(Adb adb, {Duration timeout = const Duration(se
 
 /// Asks OpenDash to look in its inbox now. Nothing depends on it: OpenDash
 /// also looks by itself every 30 s.
-Future<void> askOpenDashToLook(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+Future<void> askOpenDashToLook(
+  Adb adb, {
+  Duration timeout = const Duration(seconds: 6),
+}) async {
   try {
-    await adb.shell('timeout 4 am broadcast -a $kLookInboxAction -n $kOpenDashQueryReceiver').timeout(timeout);
+    await adb
+        .shell(
+          'timeout 4 am broadcast -a $kLookInboxAction -n $kOpenDashQueryReceiver',
+        )
+        .timeout(timeout);
   } catch (_) {}
 }
 
@@ -504,7 +553,10 @@ Future<void> askOpenDashToLook(Adb adb, {Duration timeout = const Duration(secon
 /// as an update, not a crash: OpenDash's own screen says so for [shown]
 /// before the stop, which on a scooter without the helper is all the rider
 /// sees. A stop that fails ends the update it was told of.
-StepAction _stopForUpdate(Adb adb, {Duration shown = const Duration(seconds: 2)}) {
+StepAction _stopForUpdate(
+  Adb adb, {
+  Duration shown = const Duration(seconds: 2),
+}) {
   final stop = shellStep(adb, 'am force-stop $kOpenDashPackage');
   return (step, changed) async {
     if (await tellOpenDashUpdating(adb)) await Future<void>.delayed(shown);
@@ -606,28 +658,37 @@ Operation installOps(
   Duration settle = const Duration(seconds: 3),
   bool replace = false,
   ReplaceRetry? replaceRetry,
-}) => Operation('Installing OpenDash', [
-  ...installSteps(
-    adb,
-    () => apkPath,
-    makeHome: makeHome,
-    replace: replace,
-    beforeLaunch: beforeLaunch,
-    theme: theme,
-    themePack: themePack,
-    channel: channel,
-    terms: terms,
-    comeBack: comeBack,
-    build: build,
-    settle: settle,
-  ),
-], cleanup: cleanup, afterwards: afterwards, remindsOfUpdates: true, replace: replaceRetry);
+}) => Operation(
+  'Installing OpenDash',
+  [
+    ...installSteps(
+      adb,
+      () => apkPath,
+      makeHome: makeHome,
+      replace: replace,
+      beforeLaunch: beforeLaunch,
+      theme: theme,
+      themePack: themePack,
+      channel: channel,
+      terms: terms,
+      comeBack: comeBack,
+      build: build,
+      settle: settle,
+    ),
+  ],
+  cleanup: cleanup,
+  afterwards: afterwards,
+  remindsOfUpdates: true,
+  replace: replaceRetry,
+);
 
 /// Removes OpenDash alone, ahead of an install signed by another key: the
 /// helper is the helper step's, and the home screen and the scooter's mode
 /// are left as they are (the install's own home step sets OpenDash again).
-(OpStep, StepAction) removeOpenDashStep(Adb adb) =>
-    (OpStep(kReplaceStepId, "Remove the OpenDash that's there"), _pmUninstall(adb, kOpenDashPackage));
+(OpStep, StepAction) removeOpenDashStep(Adb adb) => (
+  OpStep(kReplaceStepId, "Remove the OpenDash that's there"),
+  _pmUninstall(adb, kOpenDashPackage),
+);
 
 /// The install steps, reading the APK's path only when the install starts
 /// (a download step before them supplies it). [replace]: the OpenDash there
@@ -652,15 +713,15 @@ List<(OpStep, StepAction)> installSteps(
   // boot; OpenDash scales its canvas to the display at any density. Touching
   // it (`wm density reset` dropped the override to the much larger physical
   // density) only blew up every other app and Android's own screens.
-  (
-    OpStep('screensaver', 'Turn off the screensaver'),
-    _screensaverOff(adb),
-  ),
+  (OpStep('screensaver', 'Turn off the screensaver'), _screensaverOff(adb)),
   helperInstallStep(adb, apkPath),
   (OpStep('stop', 'Stop OpenDash'), _stopForUpdate(adb)),
   (
     OpStep('install', 'Install OpenDash'),
-    _toldHelper(adb, _install(adb, apkPath, comeBack: comeBack, build: build, settle: settle)),
+    _toldHelper(
+      adb,
+      _install(adb, apkPath, comeBack: comeBack, build: build, settle: settle),
+    ),
   ),
   if (makeHome) _homeStep(adb),
   ?beforeLaunch,
@@ -725,10 +786,15 @@ Operation launchStockOps(Adb adb, {required bool viaHome}) =>
 /// (it is not started for this), and one that does not answer within
 /// [timeout] counts as unknown, never as a no: a stuck dashboard is when a
 /// restart is wanted most.
-Future<RestartCheck> askRestartCheck(Adb adb, {Duration timeout = const Duration(seconds: 6)}) async {
+Future<RestartCheck> askRestartCheck(
+  Adb adb, {
+  Duration timeout = const Duration(seconds: 6),
+}) async {
   try {
     final r = await adb
-        .shell('timeout 4 am broadcast -a $kRestartCheckAction -n $kOpenDashQueryReceiver')
+        .shell(
+          'timeout 4 am broadcast -a $kRestartCheckAction -n $kOpenDashQueryReceiver',
+        )
         .timeout(timeout);
     return parseRestartCheck(r.output);
   } catch (_) {
@@ -753,38 +819,45 @@ Operation rebootScooterOps(
   required bool riderVouched,
   Future<RestartCheck> Function()? check,
   Duration answerWithin = rebootAnswerWithin,
-}) =>
-    Operation('Restarting the scooter', [
-      (OpStep('check', 'Check the scooter is parked'), (step, changed) async {
-        final c = await (check ?? () => askRestartCheck(adb))();
-        if (c.blocked) throw StepError(restartRefusal(c));
-        if (!c.cleared && !riderVouched) {
-          throw const StepError("Couldn't check the scooter is parked. Try again.");
-        }
-      }),
-      (OpStep('reboot', 'Restart the scooter', endsConnection: true), (step, changed) async {
-        try {
-          final r = await adb.shell('reboot').timeout(answerWithin);
-          if (r.exitCode != 0) {
-            throw StepError(
-              _firstLine(r.output).isEmpty
-                  ? 'The scooter refused to restart.'
-                  : _firstLine(r.output),
-            );
-          }
-        } on TimeoutException {
-          throw const StepWarning(
-            'The scooter did not answer the restart command. Wait for it to finish starting, then reconnect. Wait for the scooter to finish starting, then reconnect.',
-          );
-        } on AdbFailure catch (e) {
-          // Not connected at all: `reboot` never went out.
-          if (!e.linkWasUp) rethrow;
-          throw const StepWarning(
-            'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
+}) => Operation('Restarting the scooter', [
+  (
+    OpStep('check', 'Check the scooter is parked'),
+    (step, changed) async {
+      final c = await (check ?? () => askRestartCheck(adb))();
+      if (c.blocked) throw StepError(restartRefusal(c));
+      if (!c.cleared && !riderVouched) {
+        throw const StepError(
+          "Couldn't check the scooter is parked. Try again.",
+        );
+      }
+    },
+  ),
+  (
+    OpStep('reboot', 'Restart the scooter', endsConnection: true),
+    (step, changed) async {
+      try {
+        final r = await adb.shell('reboot').timeout(answerWithin);
+        if (r.exitCode != 0) {
+          throw StepError(
+            _firstLine(r.output).isEmpty
+                ? 'The scooter refused to restart.'
+                : _firstLine(r.output),
           );
         }
-      }),
-    ]);
+      } on TimeoutException {
+        throw const StepWarning(
+          'The scooter did not answer the restart command. Wait for it to finish starting, then reconnect. Wait for the scooter to finish starting, then reconnect.',
+        );
+      } on AdbFailure catch (e) {
+        // Not connected at all: `reboot` never went out.
+        if (!e.linkWasUp) rethrow;
+        throw const StepWarning(
+          'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
+        );
+      }
+    },
+  ),
+]);
 
 const kAlreadyRemoved = 'It was already removed.';
 
@@ -862,7 +935,10 @@ Operation uninstallOtherOps(Adb adb, String pkg) {
 /// APK's signers don't change until it is replaced.
 final _signerCache = <String, List<String>>{};
 
-Future<List<String>?> _signersOf(Future<ShellReply> Function(String) sh, String pkg) async {
+Future<List<String>?> _signersOf(
+  Future<ShellReply> Function(String) sh,
+  String pkg,
+) async {
   final path = (await sh('pm path $pkg')).output.trim();
   final cached = _signerCache[path];
   if (path.isNotEmpty && cached != null) return cached;
@@ -904,12 +980,12 @@ class OtherApp {
   AppStanding get standing => isOpenDash || isHelper
       ? AppStanding.openDash
       : flag != null
-          ? AppStanding.warned
-          : knownApps.containsKey(package)
-              ? AppStanding.listed
-              : fromOpenDashDeveloper && signer == SignerCheck.genuine
-                  ? AppStanding.openDash
-                  : AppStanding.unchecked;
+      ? AppStanding.warned
+      : knownApps.containsKey(package)
+      ? AppStanding.listed
+      : fromOpenDashDeveloper && signer == SignerCheck.genuine
+      ? AppStanding.openDash
+      : AppStanding.unchecked;
 }
 
 /// Where an app on the scooter stands, in the order the list shows them.
@@ -932,21 +1008,34 @@ enum AppStanding {
 /// list after whatever else is on it: S1 Mods replaces that list and so
 /// switches the helper off. The scooter's service mode is left as it is:
 /// setting it back closes the network adb this app reaches the scooter by.
-Operation cleanUpWarnedOps(Adb adb, List<String> warned, {required bool helper}) {
+Operation cleanUpWarnedOps(
+  Adb adb,
+  List<String> warned, {
+  required bool helper,
+}) {
   for (final pkg in warned) {
-    if (isStockPackage(pkg) || pkg == kHelperPackage || pkg == kOpenDashPackage) {
+    if (isStockPackage(pkg) ||
+        pkg == kHelperPackage ||
+        pkg == kOpenDashPackage) {
       throw ArgumentError.value(pkg, 'warned', 'never removed here');
     }
   }
   return Operation('Cleaning up', [
-    for (final pkg in warned) (OpStep('uninstall-$pkg', 'Uninstall $pkg'), _pmUninstall(adb, pkg)),
-    if (helper) (OpStep('helper-on', 'Switch OpenDash Helper back on'), _helperBackOn(adb)),
+    for (final pkg in warned)
+      (OpStep('uninstall-$pkg', 'Uninstall $pkg'), _pmUninstall(adb, pkg)),
+    if (helper)
+      (
+        OpStep('helper-on', 'Switch OpenDash Helper back on'),
+        _helperBackOn(adb),
+      ),
   ]);
 }
 
 StepAction _helperBackOn(Adb adb) => (step, changed) async {
   try {
-    final current = await adb.shell('settings get secure enabled_accessibility_services');
+    final current = await adb.shell(
+      'settings get secure enabled_accessibility_services',
+    );
     if (current.exitCode != 0) throw const StepWarning(kHelperNotOn);
     final next = withHelperService(current.output);
     if (next == null) {
@@ -954,10 +1043,15 @@ StepAction _helperBackOn(Adb adb) => (step, changed) async {
       changed();
       return;
     }
-    await adb.shell("settings put secure enabled_accessibility_services '$next'");
+    await adb.shell(
+      "settings put secure enabled_accessibility_services '$next'",
+    );
     await adb.shell('settings put secure accessibility_enabled 1');
-    final after = await adb.shell('settings get secure enabled_accessibility_services');
-    if (withHelperService(after.output) != null) throw const StepWarning(kHelperNotOn);
+    final after = await adb.shell(
+      'settings get secure enabled_accessibility_services',
+    );
+    if (withHelperService(after.output) != null)
+      throw const StepWarning(kHelperNotOn);
   } on StepWarning {
     rethrow;
   } catch (e) {
@@ -988,7 +1082,8 @@ class ScooterStatus {
 
   /// Whether the OpenDash installed carries OpenDash's release key: null
   /// when none is installed or its certificate couldn't be read.
-  SignerCheck? get openDashSigner => otherApps.where((a) => a.isOpenDash).firstOrNull?.signer;
+  SignerCheck? get openDashSigner =>
+      otherApps.where((a) => a.isOpenDash).firstOrNull?.signer;
 
   /// OpenDash's answer for this app; null when it hasn't published one.
   final OpenDashAccepts? accepts;
@@ -1002,15 +1097,16 @@ class ScooterStatus {
 
   /// The `flagged` ids of the apps on the scooter.
   Set<String> get flaggedIds => {
-        for (final a in otherApps)
-          if (a.flag?['id'] case final String id) id,
-      };
+    for (final a in otherApps)
+      if (a.flag?['id'] case final String id) id,
+  };
 
   bool get openDashInstalled => openDashBuild != null;
 
   /// [openDashBuild] when it can be believed: not that of a copy signed by
   /// another key, which can claim any build and so hide every update.
-  int? get trustedBuild => openDashSigner == SignerCheck.mismatch ? null : openDashBuild;
+  int? get trustedBuild =>
+      openDashSigner == SignerCheck.mismatch ? null : openDashBuild;
 }
 
 /// The scooter answers adb but Android on it doesn't yet: it has just
@@ -1063,17 +1159,24 @@ Future<ScooterStatus> readStatus(
   Future<SignerCheck?> openDashKey(String pkg) async {
     final certs = await installedSigners(sh, pkg);
     if (certs == null) return null;
-    return certs.contains(openDashCertDigest) ? SignerCheck.genuine : SignerCheck.mismatch;
+    return certs.contains(openDashCertDigest)
+        ? SignerCheck.genuine
+        : SignerCheck.mismatch;
   }
 
   for (final pkg in pkgs) {
     if (pkg == kOpenDashPackage) {
       // Anyone can build an APK under OpenDash's name: the key says whose it is.
-      others.add(OtherApp(pkg, od.versionName, isOpenDash: true, signer: await openDashKey(pkg)));
-    } else {
-      final v = parseDumpsysVersion(
-        (await sh('dumpsys package $pkg')).output,
+      others.add(
+        OtherApp(
+          pkg,
+          od.versionName,
+          isOpenDash: true,
+          signer: await openDashKey(pkg),
+        ),
       );
+    } else {
+      final v = parseDumpsysVersion((await sh('dumpsys package $pkg')).output);
       final known = knownApps[pkg];
       final flagged = CompanionCatalog.flagged;
       // A package name matches without reading the APK; a certificate,
@@ -1091,8 +1194,8 @@ Future<ScooterStatus> readStatus(
           signer: known != null && known.signer.isNotEmpty
               ? checkSigner(known, await _signersOf(sh, pkg))
               : byOpenDashDeveloper(pkg)
-                  ? await openDashKey(pkg)
-                  : null,
+              ? await openDashKey(pkg)
+              : null,
         ),
       );
     }
@@ -1100,8 +1203,19 @@ Future<ScooterStatus> readStatus(
   // Left out of the list above, which is what can be removed; shown so the
   // rider knows what it is.
   if (listed.split('\n').any((l) => l.trim() == 'package:$kHelperPackage')) {
-    final v = parseDumpsysVersion((await sh('dumpsys package $kHelperPackage')).output);
-    others.insert(0, OtherApp(kHelperPackage, v.versionName, isOpenDash: false, isHelper: true, signer: await openDashKey(kHelperPackage)));
+    final v = parseDumpsysVersion(
+      (await sh('dumpsys package $kHelperPackage')).output,
+    );
+    others.insert(
+      0,
+      OtherApp(
+        kHelperPackage,
+        v.versionName,
+        isOpenDash: false,
+        isHelper: true,
+        signer: await openDashKey(kHelperPackage),
+      ),
+    );
   }
   if (prefs != null) await CompanionCatalog.remember(prefs, pkgs);
   OpenDashAccepts? accepts;
@@ -1114,11 +1228,12 @@ Future<ScooterStatus> readStatus(
     final beta = accepts?.beta;
     if (prefs != null && beta != null) await prefs.setLastScooterBeta(beta);
     staged = parseStagedBuild(
-      (await sh('cat $kOpenDashInbox/incoming/opendash-release.json'))
-          .output,
+      (await sh('cat $kOpenDashInbox/incoming/opendash-release.json')).output,
     );
     if (od.versionCode! >= kOpenDashNoticesBuild) {
-      notices = parseHandledNotices((await sh('cat $kOpenDashInbox/$kOpenDashNoticesFile')).output);
+      notices = parseHandledNotices(
+        (await sh('cat $kOpenDashInbox/$kOpenDashNoticesFile')).output,
+      );
     }
   }
   return ScooterStatus(

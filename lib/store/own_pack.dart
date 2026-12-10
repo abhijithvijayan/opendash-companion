@@ -47,6 +47,40 @@ Map<String, String> _colors(PackColors c) => {
 PackPalette ownPalette(String side) =>
     side == 'light' ? BuiltInGrounds.classicDay : BuiltInGrounds.classicNight;
 
+/// Mirrors OpenDash's translucent range for wallpaper readability surfaces.
+double wallpaperGlassOpacity(double strength) => strength <= 0
+    ? 0
+    : 0.10 + (0.42 - 0.10) * strength.clamp(0.0, 1.0).toDouble();
+
+/// The palettes a wallpaper pack carries under [side]. A `both` pack keeps
+/// one stable theme id and switches palettes with OpenDash's day/night mode.
+List<PackPalette> ownPalettes(String side) => switch (side) {
+  'light' => [BuiltInGrounds.classicDay],
+  'both' => [BuiltInGrounds.classicNight, BuiltInGrounds.classicDay],
+  _ => [BuiltInGrounds.classicNight],
+};
+
+bool _hasOwnPalettes(Pack pack) {
+  final expected = ownPalettes(pack.appearance);
+  return expected.length == pack.palettes.length &&
+      expected.every(
+        (palette) => pack.palettes.any(
+          (actual) =>
+              actual.id == (palette.light ? 'day' : 'night') &&
+              actual.light == palette.light,
+        ),
+      );
+}
+
+List<Map<String, Object>> _paletteJson(String side) => [
+  for (final palette in ownPalettes(side))
+    {
+      'id': palette.light ? 'day' : 'night',
+      'light': palette.light,
+      'colors': _colors(palette.colors),
+    },
+];
+
 bool _isOwnPictureGround(PackGround? ground) => switch (ground) {
   PackImage(asset: 'picture') => true,
   _ => false,
@@ -57,7 +91,6 @@ bool _isOwnPictureGround(PackGround? ground) => switch (ground) {
 /// general theme file may contain details this editor cannot represent.
 bool isEditableOwnPack(Pack pack) {
   if (pack.blurb != 'My picture under Classic' ||
-      pack.appearance == 'both' ||
       pack.family != null ||
       pack.baseable ||
       pack.ownPicture ||
@@ -70,8 +103,7 @@ bool isEditableOwnPack(Pack pack) {
       pack.credits.thirdParty.isNotEmpty ||
       pack.assets.length != 1 ||
       pack.assets['picture']?.type != 'image/png' ||
-      pack.palettes.length != 1 ||
-      pack.palettes.single.light != (pack.appearance == 'light')) {
+      !_hasOwnPalettes(pack)) {
     return false;
   }
   if (pack.dash is! PackBase || (pack.dash as PackBase).id != 'classic') {
@@ -111,11 +143,9 @@ bool isEditablePhotoFirstPack(Pack pack) {
       pack.credits.license != 'All rights reserved' ||
       pack.credits.note.isNotEmpty ||
       pack.credits.thirdParty.isNotEmpty ||
-      pack.appearance == 'both' ||
       pack.assets.length != 1 ||
       pack.assets['picture']?.type != 'image/png' ||
-      pack.palettes.length != 1 ||
-      pack.palettes.single.light != (pack.appearance == 'light') ||
+      !_hasOwnPalettes(pack) ||
       pack.dash is! PackElements) {
     return false;
   }
@@ -234,18 +264,12 @@ Future<Uint8List> photoFirstPackBytes({
   final j = jsonDecode(
     await rootBundle.loadString('assets/theme-templates/photo-first.json'),
   ) as Map<String, dynamic>;
-  final palette = ownPalette(side);
+  final palettes = _paletteJson(side);
   j['id'] = id;
   j['version'] = version;
   j['name'] = cleanText(name, 24);
   j['appearance'] = side;
-  j['palettes'] = [
-    {
-      'id': side == 'light' ? 'day' : 'night',
-      'light': palette.light,
-      'colors': _colors(palette.colors),
-    },
-  ];
+  j['palettes'] = palettes;
   j['assets'] = {
     'picture': {'type': 'image/png', 'data': base64.encode(png)},
   };
@@ -283,7 +307,6 @@ Uint8List ownPackBytes({
   required bool lock,
   String author = 'Me',
 }) {
-  final p = ownPalette(side);
   return utf8.encode(
     jsonEncode({
       'format': 1,
@@ -293,13 +316,7 @@ Uint8List ownPackBytes({
       'blurb': 'My picture under Classic',
       'credits': {'author': author, 'license': 'All rights reserved'},
       'appearance': side,
-      'palettes': [
-        {
-          'id': side == 'light' ? 'day' : 'night',
-          'light': p.light,
-          'colors': _colors(p.colors),
-        },
-      ],
+      'palettes': _paletteJson(side),
       'assets': {
         'picture': {'type': 'image/png', 'data': base64.encode(png)},
       },
@@ -314,7 +331,8 @@ Uint8List ownPackBytes({
 }
 
 /// A picture under built-in [theme]'s dash and / or lock, for [side], as
-/// OpenDash will check it when it arrives.
+/// OpenDash checks it when it arrives. The dashboard photo remains visible
+/// while riding and uses the same locally frosted readability surfaces.
 /// [palettes] in place of [theme]'s: a pack's own, for a pack of the rider's.
 GroundChecked checkOwnPicture(
   String theme,
@@ -329,14 +347,12 @@ GroundChecked checkOwnPicture(
   final refusals = <PackRefusal>[];
   final scrims = <String, double>{};
   if (dash) {
-    // Dashboard wallpaper is replaced by the theme surface while moving.
     final r = checkGroundUnder(
       BuiltInGrounds.regions(theme),
       palettes,
       picture,
       where: 'picture',
       extra: extra,
-      riding: false,
     );
     refusals.addAll(r.refusals);
     scrims.addAll({for (final e in r.scrims.entries) 'dash.${e.key}': e.value});
@@ -348,7 +364,6 @@ GroundChecked checkOwnPicture(
       picture,
       where: 'lock',
       extra: extra,
-      riding: false,
     );
     refusals.addAll(r.refusals);
     scrims.addAll({for (final e in r.scrims.entries) 'lock.${e.key}': e.value});
@@ -437,7 +452,6 @@ Future<PackChecked> checkPackBytes(
           [p],
           picture,
           where: 'lock',
-          riding: false,
         );
         if (r.refusals.isNotEmpty) return (pack: pack, refusals: r.refusals);
       }
@@ -456,26 +470,79 @@ const _areas = {
   'mode': 'the ride mode',
   'panel': 'the side panel',
   'card': 'the range card',
-  'keypad': 'the keypad',
   'emergency': 'Emergency',
   'way-out': 'the way out',
   'heading': 'the heading',
   'brightness': 'the brightness key',
   'face': 'the lock face',
+  'face-time': 'the lock-screen time',
+  'face-date': 'the lock-screen date',
+  'face-battery': 'the lock-screen battery reading',
+  'face-range': 'the lock-screen range reading',
+  'face-charge': 'the lock-screen charging status',
+  'face-status': 'the lock-screen status',
+  'keypad': 'the passcode keypad',
 };
 
 /// [r] in words a rider can act on.
 String plainRefusal(PackRefusal r) {
+  if (r.rule == PackRule.textFit) {
+    final block = RegExp(
+      r'Core draws ([a-zA-Z]+) in at least (\d+)x(\d+); the rect is (\d+)x(\d+)\.',
+    ).firstMatch(r.message);
+    if (block != null) {
+      final label = switch (block.group(1)) {
+        'temps' => 'temperature readings',
+        'todayModes' => 'ride modes',
+        'chargeRanges' => 'charging ranges',
+        'chargeHistory' => 'charge history',
+        _ => 'this display',
+      };
+      return 'OpenDash needs at least ${block.group(2)} × ${block.group(3)} layout pixels for the $label; this layout gives them ${block.group(4)} × ${block.group(5)}. Choose Balanced or give these readings more room.';
+    }
+    final text = RegExp(r'takes (\d+)x(\d+); the rect is (\d+)x(\d+)\.')
+        .firstMatch(r.message);
+    if (text != null) {
+      final label = _readingName(r.where);
+      return 'OpenDash needs at least ${text.group(1)} × ${text.group(2)} layout pixels for the $label; its box is ${text.group(3)} × ${text.group(4)}. Choose Balanced or give this reading more room.';
+    }
+  }
+  if (r.rule == PackRule.textFloor) {
+    final sizes = RegExp(r'Text of (\d+) px; text is at least (\d+) px')
+        .firstMatch(r.message);
+    if (sizes != null) {
+      return 'The text is ${sizes.group(1)} px high; OpenDash needs at least ${sizes.group(2)} px for a readable dashboard. Increase its size or choose Balanced.';
+    }
+  }
   if (r.rule != PackRule.picture) return r.message;
   if (r.message.contains('theme surface')) {
     return 'This theme’s colours do not meet contrast on its own background. Choose another palette or theme.';
   }
   if (!r.message.contains('scrim')) return r.message;
   final parts = r.where.split('.');
-  final area = _areas[parts.last] ?? parts.last;
+  final area = parts.last.startsWith('keypad-')
+      ? 'the passcode keys'
+      : _areas[parts.last] ?? parts.last;
   final screen = parts.first == 'lock'
       ? 'on the lock screen'
       : 'on the dashboard';
   return 'Text would not be readable over ${area.startsWith('the') ? area : 'the $area'} $screen, even under the most scrim OpenDash adds. '
       'Try a calmer part of the picture, zoom in, or the other side (dark or light).';
+}
+
+String _readingName(String where) {
+  final element = RegExp(r'\((?:readout|label) ([^)]+)\)')
+      .firstMatch(where)
+      ?.group(1);
+  final binding = element?.split(' ').first;
+  return switch (binding) {
+    'hero.text' => 'speed reading',
+    'hero.unit' => 'speed unit',
+    'battery.soc' || 'battery.value' => 'battery reading',
+    'range.value' || 'range.unit' => 'range reading',
+    'power.kw' => 'power reading',
+    'mode.label' => 'ride mode',
+    'temps.text' || 'temps.unit' => 'temperature reading',
+    _ => 'reading',
+  };
 }

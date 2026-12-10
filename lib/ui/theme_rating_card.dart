@@ -8,9 +8,15 @@ class ThemeRatingCard extends ConsumerStatefulWidget {
     super.key,
     required this.themeId,
     required this.themeName,
+    this.pairing = false,
+    this.paired = true,
+    this.capable = true,
+    this.onRetryPair,
   });
 
   final String themeId, themeName;
+  final bool pairing, paired, capable;
+  final VoidCallback? onRetryPair;
 
   @override
   ConsumerState<ThemeRatingCard> createState() => _ThemeRatingCardState();
@@ -18,6 +24,18 @@ class ThemeRatingCard extends ConsumerStatefulWidget {
 
 class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
   int _draft = 0;
+  String? _status;
+  bool _statusIsError = false;
+
+  @override
+  void didUpdateWidget(covariant ThemeRatingCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.themeId != widget.themeId) {
+      _draft = 0;
+      _status = null;
+      _statusIsError = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +58,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
             ),
             const SizedBox(height: 4),
             Text(
-              'You can rate the theme your connected scooter is using. A random app ID keeps this one editable rating per theme.',
+              'One editable vote per theme. OpenDash and Companion share it after pairing.',
               style: t.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -50,11 +68,18 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
               children: [
                 for (var star = 1; star <= 5; star++)
                   IconButton(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 56,
+                      height: 56,
+                    ),
                     tooltip: '$star ${star == 1 ? 'star' : 'stars'}',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: ratings.submitting
+                    onPressed: ratings.submitting || !widget.paired
                         ? null
-                        : () => setState(() => _draft = star),
+                        : () => setState(() {
+                            _draft = star;
+                            _status = null;
+                            _statusIsError = false;
+                          }),
                     icon: Icon(
                       star <= selected
                           ? Icons.star_rounded
@@ -68,26 +93,55 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
               previous == null ? 'Your rating' : 'Your rating: $previous/5',
               style: t.textTheme.bodySmall,
             ),
+            if (ratings.submitting || _status != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                ratings.submitting ? 'Saving your rating…' : _status!,
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: _statusIsError ? cs.error : cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (widget.pairing || !widget.paired) ...[
+              const SizedBox(height: 4),
+              Text(
+                widget.pairing
+                    ? 'Linking your rating to OpenDash…'
+                    : widget.capable
+                    ? 'Pair with OpenDash to rate and sync the same vote.'
+                    : 'Update OpenDash to sync your vote between apps.',
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              if (!widget.pairing &&
+                  widget.capable &&
+                  widget.onRetryPair != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: widget.onRetryPair,
+                    icon: const Icon(Icons.link_rounded),
+                    label: const Text('Retry pairing'),
+                  ),
+                ),
+            ],
             const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.tonalIcon(
-                onPressed: selected == 0 || ratings.submitting
+                onPressed: selected == 0 || ratings.submitting || !widget.paired
                     ? null
                     : () async {
                         final error = await ref
                             .read(themeRatingsProvider.notifier)
                             .rate(widget.themeId, selected);
                         if (!context.mounted) return;
-                        if (error == null) {
-                          setState(() => _draft = 0);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Rating saved')),
-                          );
-                        } else {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(SnackBar(content: Text(error)));
-                        }
+                        setState(() {
+                          _statusIsError = error != null;
+                          _status = error ?? 'Rating saved.';
+                          if (error == null) _draft = 0;
+                        });
                       },
                 icon: ratings.submitting
                     ? const SizedBox(

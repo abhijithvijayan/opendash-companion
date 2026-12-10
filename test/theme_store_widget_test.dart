@@ -270,7 +270,7 @@ void main() {
   );
 
   testWidgets(
-    'a dark picture under Classic passes the live check and goes as the rider\'s own picture',
+    'a Classic-style wallpaper becomes a separate named pack without changing Classic',
     (t) async {
       final adb = await connected(t);
       await t.scrollUntilVisible(
@@ -297,25 +297,35 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.textContaining('Readings are protected'), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('theme-name')));
+      await t.enterText(find.byKey(const ValueKey('theme-name')), 'River Sky');
+      for (var i = 0; i < 30; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await t.pump(const Duration(milliseconds: 200));
+      }
       await t.ensureVisible(find.byKey(const ValueKey('send-own')));
       await t.pump();
       await t.tap(find.byKey(const ValueKey('send-own')));
       await settleIo(
         t,
         () => adb.pushedBytes.containsKey(
-          '$kOpenDashInbox/own-picture-pending.json.part',
+          '$kOpenDashInbox/theme-pack-pending.json.part',
         ),
       );
       final pending = jsonDecode(
         utf8.decode(
-          adb.pushedBytes['$kOpenDashInbox/own-picture-pending.json.part']!,
+          adb.pushedBytes['$kOpenDashInbox/theme-pack-pending.json.part']!,
         ),
       ) as Map;
-      expect(
-        [pending['theme'], pending['side'], pending['lock'], pending['extra']],
-        ['classic', 'dark', null, 0.0],
-      );
-      expect(pending['dash'], hasLength(64));
+      final sha = pending['packs'][0]['sha256'] as String;
+      final bytes = adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
+      final pack = parsePack(bytes).pack!;
+      expect(pack.id, 'river-sky');
+      expect(pack.dash, isA<PackBase>());
+      expect(isEditableOwnPack(pack), isTrue);
+      expect(adb.pushedBytes.containsKey('$kOpenDashInbox/own-picture-pending.json.part'), isFalse);
     },
   );
 

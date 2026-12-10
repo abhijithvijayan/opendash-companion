@@ -43,7 +43,9 @@ class ThemeStoreCard extends ConsumerWidget {
                 _BetaTag(),
               ],
             ),
-            subtitle: const Text('Classic, Apex, or the Photo First layout'),
+            subtitle: const Text(
+              'Create a new theme with a Balanced or Photo First layout. Classic and Apex stay untouched.',
+            ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => open(
               MakeThemeScreen(

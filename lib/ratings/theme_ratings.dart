@@ -5,8 +5,11 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../releases/release.dart' show kUserAgent;
+import '../adb/adb.dart';
 import '../scooter/catalog.dart';
 import '../scooter/ids.dart';
+import '../scooter/known_apps.dart' show SignerCheck;
+import '../scooter/rating_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
 import '../usage/companion_usage.dart' show usageProofAsync;
@@ -121,6 +124,7 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
         loading: false,
         clearError: true,
       );
+      await _refreshMyRatings();
     } catch (_) {
       if (!ref.mounted) return;
       state = state.copyWith(
@@ -142,9 +146,10 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
     if (state.submitting) return 'A rating is already being sent.';
 
     state = state.copyWith(submitting: true, clearError: true);
+    String? voter;
     try {
       final prefs = ref.read(prefsProvider);
-      final voter = await _ratingId(prefs);
+      voter = await _ratingId(prefs);
       final vote = jsonEncode({'theme': theme, 'stars': stars, 'voter': voter});
       final nonce = await usageProofAsync(vote, bits: kThemeRatingProofBits);
       final response = await ref
@@ -170,9 +175,72 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
       unawaited(refresh());
       return null;
     } catch (_) {
+      if (voter != null) {
+        await _refreshMyRatings(voter: voter);
+        if (ref.mounted && state.votes[theme] == stars) return null;
+      }
       return 'Could not send the rating. Check your connection and try again.';
     } finally {
       if (ref.mounted) state = state.copyWith(submitting: false);
+    }
+  }
+
+  /// Pairs this phone's identity with the connected genuine OpenDash. The
+  /// capability flag keeps older scooter builds from receiving an unreadable
+  /// request. Repeated pairing is safe and keeps both apps on the same id.
+  Future<bool> pairWithOpenDash(Adb adb) async {
+    final connection = ref.read(connectionProvider);
+    if (!connection.connected ||
+        connection.busy ||
+        connection.status?.openDashSigner != SignerCheck.genuine ||
+        connection.status?.accepts?.themeRatings != 1) {
+      return false;
+    }
+    try {
+      final prefs = ref.read(prefsProvider);
+      final voter = await _ratingId(prefs);
+      final paired = await pairThemeRatingIdentity(adb, voter);
+      if (paired && ref.mounted) await _refreshMyRatings(voter: voter);
+      return paired;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _refreshMyRatings({String? voter}) async {
+    final endpoint = themeRatingsEndpoint('my-ratings');
+    if (endpoint == null) return;
+    try {
+      final id = voter ?? await _ratingId(ref.read(prefsProvider));
+      final response = await ref
+          .read(httpProvider)
+          .get(
+            endpoint,
+            headers: {'user-agent': kUserAgent, 'authorization': 'Bearer $id'},
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['votes'] is! Map) return;
+      final allowed = {
+        for (final entry in CompanionCatalog.themes)
+          if (entry['id'] is String) entry['id']! as String,
+      };
+      final votes = <String, int>{};
+      for (final entry in (body['votes'] as Map).entries) {
+        if (entry.key is String &&
+            allowed.contains(entry.key) &&
+            entry.value is int &&
+            entry.value >= 1 &&
+            entry.value <= 5) {
+          votes[entry.key as String] = entry.value as int;
+        }
+      }
+      if (!ref.mounted) return;
+      await ref.read(prefsProvider).setThemeRatingVotes(votes);
+      if (ref.mounted) state = state.copyWith(votes: votes);
+    } catch (_) {
+      // The saved vote remains available offline; aggregates still refresh.
     }
   }
 

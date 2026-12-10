@@ -24,10 +24,20 @@ const kUsagePingUrl = String.fromEnvironment('USAGE_PING_URL');
 
 /// Ratings share the usage worker but are independent of install-count consent.
 Uri? themeRatingsEndpoint(String endpoint) {
-  if (endpoint != 'ratings' && endpoint != 'rating') return null;
+  if (!const {
+    'ratings',
+    'rating',
+    'my-ratings',
+    'rating/pair',
+  }.contains(endpoint))
+    return null;
   final ping = Uri.tryParse(kUsagePingUrl);
   const suffix = '/v1/ping';
-  if (ping == null || ping.scheme != 'https' || ping.host.isEmpty || !ping.path.endsWith(suffix)) return null;
+  if (ping == null ||
+      ping.scheme != 'https' ||
+      ping.host.isEmpty ||
+      !ping.path.endsWith(suffix))
+    return null;
   final prefix = ping.path.substring(0, ping.path.length - suffix.length);
   return ping.replace(path: '$prefix/v1/$endpoint', query: '', fragment: '');
 }
@@ -38,7 +48,8 @@ Uri? themeRatingsEndpoint(String endpoint) {
 const kOpenDashHandoffBuild = 39951;
 
 /// Whether OpenDash build [build] takes a theme or channel from this app.
-bool takesHandoffs(int? build) => build != null && build >= kOpenDashHandoffBuild;
+bool takesHandoffs(int? build) =>
+    build != null && build >= kOpenDashHandoffBuild;
 
 const kOpenDashPackage = 'in.abhijithvijayan.opendash';
 const kOpenDashActivity = 'in.abhijithvijayan.opendash/.MainActivity';
@@ -104,8 +115,10 @@ bool isStockPackage(String pkg) =>
 
 /// The package prefix of OpenDash's developer (`in.abhijithvijayan.`), from
 /// [kOpenDashPackage] so a fork's is its own.
-final kOpenDashDeveloperPrefix = '${kOpenDashPackage.substring(0, kOpenDashPackage.lastIndexOf('.'))}.';
+final kOpenDashDeveloperPrefix =
+    '${kOpenDashPackage.substring(0, kOpenDashPackage.lastIndexOf('.'))}.';
 
 /// Named under OpenDash's developer's domain. A name alone proves nothing:
 /// only OpenDash's release key on it does.
-bool byOpenDashDeveloper(String pkg) => pkg.startsWith(kOpenDashDeveloperPrefix) && pkg != kCompanionPackage;
+bool byOpenDashDeveloper(String pkg) =>
+    pkg.startsWith(kOpenDashDeveloperPrefix) && pkg != kCompanionPackage;

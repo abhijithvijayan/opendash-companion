@@ -13,7 +13,8 @@ import 'ids.dart';
 
 /// When the package was last installed or updated, as `dumpsys package` prints
 /// it. It changes with every install, also one of the same build.
-String? parseLastUpdateTime(String out) => RegExp(r'lastUpdateTime=(.+)').firstMatch(out)?.group(1)?.trim();
+String? parseLastUpdateTime(String out) =>
+    RegExp(r'lastUpdateTime=(.+)').firstMatch(out)?.group(1)?.trim();
 
 String? parseHomeActivity(String out) {
   final lines = out
@@ -53,6 +54,7 @@ class OpenDashAccepts {
     this.usage,
     this.beta,
     this.themeReceipts,
+    this.themeRatings,
   });
   final bool auto;
   final int installed;
@@ -64,6 +66,7 @@ class OpenDashAccepts {
 
   /// Protocol version for correlated theme and picture handoff results.
   final int? themeReceipts;
+  final int? themeRatings;
 }
 
 Map<String, Object?>? _json(String out) {
@@ -88,7 +91,10 @@ OpenDashAccepts? parseAccepts(String out) {
     skipped: skipped,
     usage: usage is Map ? usage.cast<String, Object?>() : null,
     beta: m?['beta'] is bool ? m!['beta'] as bool : null,
-    themeReceipts: m?['themeReceipts'] is int ? m!['themeReceipts'] as int : null,
+    themeReceipts: m?['themeReceipts'] is int
+        ? m!['themeReceipts'] as int
+        : null,
+    themeRatings: m?['themeRatings'] is int ? m!['themeRatings'] as int : null,
   );
 }
 
@@ -101,16 +107,23 @@ int? parseStagedBuild(String out) => switch (_json(out)?['build']) {
 String? parsePmPath(String out) {
   final paths = [
     for (final l in const LineSplitter().convert(out))
-      if (l.trim().startsWith('package:')) l.trim().substring('package:'.length),
+      if (l.trim().startsWith('package:'))
+        l.trim().substring('package:'.length),
   ];
-  return paths.where((p) => p.endsWith('/base.apk')).firstOrNull ?? paths.firstOrNull;
+  return paths.where((p) => p.endsWith('/base.apk')).firstOrNull ??
+      paths.firstOrNull;
 }
 
 /// What OpenDash said when asked, over adb, whether the scooter may restart
 /// (its `CompanionQuery.kt`). [answered] false: no OpenDash, one from before
 /// the question, one not running, or one too stuck to answer in time.
 class RestartCheck {
-  const RestartCheck({required this.answered, this.live = false, this.ok = false, this.why});
+  const RestartCheck({
+    required this.answered,
+    this.live = false,
+    this.ok = false,
+    this.why,
+  });
   static const unknown = RestartCheck(answered: false);
 
   final bool answered;
@@ -138,7 +151,10 @@ String restartRefusal(RestartCheck c) =>
 /// The JSON object an OpenDash that answered an ordered broadcast left as
 /// its result (`result=1, data="{…}"`); null for anything else.
 Map<String, Object?>? parseBroadcastAnswer(String out) {
-  final m = RegExp(r'^Broadcast completed: result=(-?\d+)(?:, data="(.*)")?\s*$', multiLine: true).firstMatch(out);
+  final m = RegExp(
+    r'^Broadcast completed: result=(-?\d+)(?:, data="(.*)")?\s*$',
+    multiLine: true,
+  ).firstMatch(out);
   if (m == null || m.group(1) != '1' || m.group(2) == null) return null;
   try {
     final j = jsonDecode(m.group(2)!);
@@ -152,7 +168,13 @@ Map<String, Object?>? parseBroadcastAnswer(String out) {
 /// data="{…}"` from an OpenDash that answered, `result=0` otherwise.
 RestartCheck parseRestartCheck(String out) {
   final j = parseBroadcastAnswer(out);
-  if (j == null || j['live'] is! bool || j['ok'] is! bool) return RestartCheck.unknown;
+  if (j == null || j['live'] is! bool || j['ok'] is! bool)
+    return RestartCheck.unknown;
   final why = j['why'];
-  return RestartCheck(answered: true, live: j['live'] as bool, ok: j['ok'] as bool, why: why is String && why.isNotEmpty ? why : null);
+  return RestartCheck(
+    answered: true,
+    live: j['live'] as bool,
+    ok: j['ok'] as bool,
+    why: why is String && why.isNotEmpty ? why : null,
+  );
 }

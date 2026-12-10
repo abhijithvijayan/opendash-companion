@@ -35,9 +35,18 @@ abstract final class PackCore {
       touchPrimary = 88.0,
       touchCritical = 112.0;
   static const textContrast = 4.5, gaugeContrast = 3.0;
-  // A photo is decoration. If needed, a reading's safe surface may cover it
-  // completely; the rest of the photo remains visible around that surface.
-  static const scrimStep = 0.05, scrimMax = 1.0, ridingDim = 0.30;
+  // A photo is decoration. If a reading needs contrast, use a translucent
+  // local frost; never replace the picture with an opaque per-element card.
+  /// Small local frost used to keep readings legible over rider wallpapers.
+  /// A checker strength of 0..1 maps to this deliberately translucent range.
+  static const glassBlur = 12.0, glassMinOpacity = 0.10, glassMaxOpacity = 0.42;
+  static const scrimStep = 0.05, scrimMax = 1.0;
+
+  static double glassOpacity(double strength) => strength <= 0
+      ? 0
+      : glassMinOpacity +
+            (glassMaxOpacity - glassMinOpacity) *
+                strength.clamp(0.0, 1.0).toDouble();
 
   static const maxBytes = 3 * 1024 * 1024,
       maxElements = 80,
@@ -121,6 +130,11 @@ abstract final class PackCore {
   /// `StripStyle.band`.
   static const stripBand = Rect.fromLTWH(0, 696, 1280, 72);
 
+  /// Core's fallback Trunk key for layout packs that do not provide one. It
+  /// stays clear of the bottom navigation bar and the right-edge panel.
+  static const trunkKeyRect = Rect.fromLTWH(1100, 536, 112, 80);
+  static const trunkKeyGlassStrength = 0.68;
+
   /// `StripStyle.slotControls`, and the least room each takes a touch in
   /// there: the strip's height, never under the trip's floor.
   static const slotControls = {
@@ -172,6 +186,7 @@ abstract final class PackCore {
     required Set<String> appsEntry,
     required PackScene scene,
     bool stripOnCharging = false,
+    bool reserveTrunkKey = true,
   }) {
     final dash = scene.face == PackFace.dash;
     final bottom =
@@ -198,6 +213,8 @@ abstract final class PackCore {
           'quick controls handle',
           Rect.fromLTRB(1016, 0, 1072, 116),
         ),
+      if (dash && reserveTrunkKey)
+        const CoreLayer('core trunk key', trunkKeyRect),
       if (dash && nav == 'bar' && scene.nav)
         const CoreLayer('nav bar', Rect.fromLTRB(0, 632, 1280, 696)),
       if (dash && !bottom && appsEntry.contains('swipeUp') && !scene.moving)
@@ -215,24 +232,40 @@ abstract final class PackCore {
   /// is measured: the keypad, Emergency and the way out beside it, the
   /// heading over the keys, brightness, and the face. Held to the lock
   /// screen by `core_data_test.dart`.
-  static const lockRegions = <CoreRegion>[
-    CoreRegion('keypad', Rect.fromLTWH(772, 160, 376, 496), 'text'),
+  static final lockRegions = <CoreRegion>[
+    for (var row = 0; row < 4; row++)
+      for (var col = 0; col < 3; col++)
+        if (row != 3 || col != 0)
+          CoreRegion(
+            'keypad-$row-$col',
+            Rect.fromLTWH(772 + col * 132, 160 + row * 128, 112, 112),
+            'text',
+          ),
     CoreRegion('emergency', Rect.fromLTRB(96, 592, 247, 704), 'text'),
     CoreRegion('way-out', Rect.fromLTRB(247, 592, 676, 704), 'text'),
     CoreRegion('heading', Rect.fromLTRB(772, 40, 1148, 96), 'text'),
     CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
-    CoreRegion('face', Rect.fromLTRB(96, 88, 676, 592), 'text'),
+    CoreRegion('face-time', Rect.fromLTRB(96, 130, 652, 306), 'text'),
+    CoreRegion('face-date', Rect.fromLTRB(96, 312, 396, 350), 'text'),
+    CoreRegion('face-battery', Rect.fromLTRB(96, 368, 280, 456), 'text'),
+    CoreRegion('face-range', Rect.fromLTRB(328, 368, 672, 456), 'text'),
+    CoreRegion('face-charge', Rect.fromLTRB(96, 472, 676, 524), 'text'),
   ];
 
   /// [lockRegions] with the keys in the middle: Emergency left of them, the
   /// way out and Lock handlebar right of them, the face in a band under.
-  static const lockRegionsCentre = <CoreRegion>[
-    CoreRegion('keypad', Rect.fromLTWH(452, 160, 376, 496), 'text'),
+  static final lockRegionsCentre = <CoreRegion>[
+    for (final r in lockRegions)
+      if (r.id.startsWith('keypad-'))
+        CoreRegion(r.id, r.rect.shift(const Offset(-320, 0)), r.kind),
     CoreRegion('emergency', Rect.fromLTRB(96, 544, 247, 656), 'text'),
     CoreRegion('way-out', Rect.fromLTRB(852, 160, 1184, 656), 'text'),
     CoreRegion('heading', Rect.fromLTRB(452, 40, 828, 96), 'text'),
     CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
-    CoreRegion('face', lockFaceCentre, 'text'),
+    CoreRegion('face-time', Rect.fromLTRB(96, 672, 330, 752), 'text'),
+    CoreRegion('face-status', Rect.fromLTRB(350, 672, 690, 752), 'text'),
+    CoreRegion('face-battery', Rect.fromLTRB(730, 672, 900, 752), 'text'),
+    CoreRegion('face-range', Rect.fromLTRB(900, 672, 1144, 752), 'text'),
   ];
 
   /// With [faceLeft], the face and Emergency start there and the way out
@@ -267,12 +300,16 @@ abstract final class PackCore {
                 ),
                 r.kind,
               ),
-              'face' => CoreRegion(
+              'face-time' ||
+              'face-date' ||
+              'face-battery' ||
+              'face-range' ||
+              'face-charge' => CoreRegion(
                 r.id,
                 Rect.fromLTRB(
                   faceLeft,
                   r.rect.top,
-                  r.rect.right,
+                  faceLeft + r.rect.width,
                   r.rect.bottom,
                 ),
                 r.kind,
@@ -284,9 +321,22 @@ abstract final class PackCore {
   /// Classic's protected regions, held equal to its system pack and code
   /// fallback by conformance checks.
   static const classicProtected = <CoreRegion>[
-    CoreRegion('speed', Rect.fromLTWH(300, 90, 680, 560), 'gauge'),
-    CoreRegion('mode-ladder', Rect.fromLTWH(72, 120, 200, 360), 'accentText'),
-    CoreRegion('widget-pages', Rect.fromLTWH(960, 100, 300, 560), 'text'),
-    CoreRegion('trip-strip', Rect.fromLTWH(0, 668, 1280, 100), 'text'),
+    // The speed's numerals sit in the centre of its dial. The ring and labels
+    // are drawn with their own edge contrast; shading the entire 680 px dial
+    // used to turn a rider's whole photograph into a dark circular panel.
+    CoreRegion('speed', Rect.fromLTWH(470, 300, 340, 190), 'gauge'),
+    // Frost the labels where they sit, leaving the gaps between gear labels
+    // clear so this never becomes a tall panel over the rider's picture.
+    CoreRegion('mode-ladder-0', Rect.fromLTWH(72, 128, 232, 60), 'accentText'),
+    CoreRegion('mode-ladder-1', Rect.fromLTWH(72, 198, 232, 60), 'accentText'),
+    CoreRegion('mode-ladder-2', Rect.fromLTWH(72, 268, 232, 60), 'accentText'),
+    CoreRegion('mode-ladder-3', Rect.fromLTWH(72, 338, 232, 60), 'accentText'),
+    CoreRegion('mode-ladder-4', Rect.fromLTWH(72, 408, 232, 60), 'accentText'),
+    // A single low-opacity glass column groups the side panel's changing
+    // readings. It starts at its content rather than blurring empty space.
+    CoreRegion('widget-pages', Rect.fromLTWH(1016, 168, 200, 428), 'text'),
+    CoreRegion('trip-odometer', Rect.fromLTWH(72, 680, 290, 64), 'text'),
+    CoreRegion('trip-value', Rect.fromLTWH(398, 680, 300, 64), 'text'),
+    CoreRegion('trip-aside', Rect.fromLTWH(820, 680, 396, 64), 'text'),
   ];
 }

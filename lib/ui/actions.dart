@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../adb/adb_api.g.dart';
 import '../flows.dart';
@@ -39,7 +39,9 @@ const _uninstallNote =
 /// with its settings and inbox, so the install is a first one.
 ScooterStatus? _statusFor(WidgetRef ref, bool replace) {
   final status = ref.read(connectionProvider).status;
-  return status == null || !replace ? status : ScooterStatus(isOlaHeadUnit: status.isOlaHeadUnit);
+  return status == null || !replace
+      ? status
+      : ScooterStatus(isOlaHeadUnit: status.isOlaHeadUnit);
 }
 
 /// The theme picked on the scooter screen that an install hands OpenDash;
@@ -50,19 +52,34 @@ ScooterStatus? _statusFor(WidgetRef ref, bool replace) {
 String? _themeSent(WidgetRef ref, int? build, {bool replace = false}) {
   final status = _statusFor(ref, replace);
   if (status == null || !takesHandoffs(build)) return null;
-  return themeToSend(status, ref.read(themePickProvider),
-      beta: ref.read(betaChannelProvider), build: max(build!, status.openDashBuild ?? 0));
+  return themeToSend(
+    status,
+    ref.read(themePickProvider),
+    beta: ref.read(betaChannelProvider),
+    build: max(build!, status.openDashBuild ?? 0),
+  );
 }
 
 /// [_themeSent] as an install step.
-({HandoffStep? theme, HandoffStep? themePack}) _themeSteps(WidgetRef ref, int? build, {bool replace = false}) {
+({HandoffStep? theme, HandoffStep? themePack}) _themeSteps(
+  WidgetRef ref,
+  int? build, {
+  bool replace = false,
+}) {
   final status = _statusFor(ref, replace);
   final theme = _themeSent(ref, build, replace: replace);
   if (status == null || theme == null) return (theme: null, themePack: null);
   if (theme != 'classic' && build != null && build >= kOpenDashPackBuild) {
     return (theme: null, themePack: _galleryThemePackStep(ref, theme, build));
   }
-  return (theme: themeHandoffStep(ref.read(adbProvider), theme, inboxThere: status.accepts != null), themePack: null);
+  return (
+    theme: themeHandoffStep(
+      ref.read(adbProvider),
+      theme,
+      inboxThere: status.accepts != null,
+    ),
+    themePack: null,
+  );
 }
 
 HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
@@ -72,39 +89,75 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
     (step, changed) async {
       try {
         final adb = ref.read(adbProvider);
-        final result = await ref.read(sourcesProvider.notifier).prepareGalleryTheme(
+        final result = await ref
+            .read(sourcesProvider.notifier)
+            .prepareGalleryTheme(
               id,
               scooterBuild: build,
               beta: ref.read(betaChannelProvider),
             );
         final theme = result.theme;
-        if (theme == null) throw StepWarning(result.error ?? 'The selected theme could not be prepared.');
+        if (theme == null)
+          throw StepWarning(
+            result.error ?? 'The selected theme could not be prepared.',
+          );
         var there = false;
         for (var i = 0; i < kInboxTries && !there; i++) {
           if (step.cancelled) throw const StepError('Stopped.');
-          there = (await adb.shell('[ -f $kOpenDashInbox/accepts.json ]')).exitCode == 0;
+          there =
+              (await adb.shell('[ -f $kOpenDashInbox/accepts.json ]'))
+                  .exitCode ==
+              0;
           if (!there) await Future<void>.delayed(kInboxPoll);
         }
-        if (!there) throw const StepWarning('OpenDash started, but did not make its theme inbox. The selected theme was not sent.');
-        final request = await packHandoff(adb, [theme.file], tryIt: theme.file.sha, galleryIndex: theme.index);
+        if (!there)
+          throw const StepWarning(
+            'OpenDash started, but did not make its theme inbox. The selected theme was not sent.',
+          );
+        final request = await packHandoff(
+          adb,
+          [theme.file],
+          tryIt: theme.file.sha,
+          galleryIndex: theme.index,
+        );
         OpenDashAccepts? accepts;
         try {
-          accepts = parseAccepts((await adb.shell('cat $kOpenDashInbox/accepts.json')).output);
+          accepts = parseAccepts(
+            (await adb.shell('cat $kOpenDashInbox/accepts.json')).output,
+          );
         } catch (_) {
           // If the new build has not published its capability yet, preserve the send behavior.
         }
         if (accepts?.themeReceipts == 1) {
-          final receipt = await waitForThemeHandoffReceipt(adb, request, cancelled: () => step.cancelled);
-          if (receipt == null) throw const StepWarning('OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.');
-          final issue = packReceiptProblem(receipt, names: {theme.file.sha: theme.name}, tryIt: theme.file.sha);
+          final receipt = await waitForThemeHandoffReceipt(
+            adb,
+            request,
+            cancelled: () => step.cancelled,
+          );
+          if (receipt == null)
+            throw const StepWarning(
+              'OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.',
+            );
+          final issue = packReceiptProblem(
+            receipt,
+            names: {theme.file.sha: theme.name},
+            tryIt: theme.file.sha,
+          );
           if (issue != null) throw StepWarning(issue);
-          step.detail = 'OpenDash accepted ${theme.name} and started its 30-second trial. Tap Keep on the scooter to keep it.';
+          step.detail =
+              'OpenDash accepted ${theme.name} and started its 30-second trial. Tap Keep on the scooter to keep it.';
           changed();
         }
         final scooter = ref.read(scooterKeyProvider);
         if (scooter != null) {
           await ref.read(storeBookProvider).recordSent(scooter, [
-            SentPack(space: theme.file.space, id: theme.id, version: theme.version, sha256: theme.file.sha, name: theme.name),
+            SentPack(
+              space: theme.file.space,
+              id: theme.id,
+              version: theme.version,
+              sha256: theme.file.sha,
+              name: theme.name,
+            ),
           ]);
         }
       } on StepError {
@@ -112,7 +165,9 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
       } on StepWarning {
         rethrow;
       } catch (_) {
-        throw const StepWarning('OpenDash was installed, but the selected theme could not be sent. Open Themes and try again.');
+        throw const StepWarning(
+          'OpenDash was installed, but the selected theme could not be sent. Open Themes and try again.',
+        );
       }
     },
   ),
@@ -123,9 +178,15 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
 /// can't read it.
 HandoffStep? _channelStep(WidgetRef ref, int? build, {bool replace = false}) {
   final status = _statusFor(ref, replace);
-  final beta = status == null || !takesHandoffs(build) ? null : channelToSend(status, ref.read(betaPickProvider));
+  final beta = status == null || !takesHandoffs(build)
+      ? null
+      : channelToSend(status, ref.read(betaPickProvider));
   if (status == null || beta == null) return null;
-  return channelHandoffStep(ref.read(adbProvider), beta, inboxThere: status.accepts != null);
+  return channelHandoffStep(
+    ref.read(adbProvider),
+    beta,
+    inboxThere: status.accepts != null,
+  );
 }
 
 /// The rider's acceptance of the terms, for an OpenDash [build] that takes
@@ -134,7 +195,10 @@ HandoffStep? _channelStep(WidgetRef ref, int? build, {bool replace = false}) {
 HandoffStep? _termsStep(WidgetRef ref, int? build, {bool replace = false}) {
   final status = _statusFor(ref, replace);
   if (status == null || !takesHandoffs(build)) return null;
-  return termsHandoffStep(ref.read(adbProvider), inboxThere: status.accepts != null);
+  return termsHandoffStep(
+    ref.read(adbProvider),
+    inboxThere: status.accepts != null,
+  );
 }
 
 /// Whether a progress screen is up. One started from it (the companion's
@@ -162,7 +226,8 @@ Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
 }
 
 /// Runs [op] on the progress screen, as every action here does.
-Future<void> runOperation(BuildContext context, WidgetRef ref, Operation op) => _run(context, ref, op);
+Future<void> runOperation(BuildContext context, WidgetRef ref, Operation op) =>
+    _run(context, ref, op);
 
 /// Asks before an install removes the OpenDash on the scooter, which is
 /// signed by another key. In place of the install's own question, so the
@@ -178,13 +243,15 @@ Future<bool> confirmReplace(BuildContext context, ReplaceKind kind) => confirm(
 const kReplaceTitle = 'Replace the OpenDash on the scooter?';
 
 String replaceBody(ReplaceKind kind) => switch (kind) {
-  ReplaceKind.official => "The OpenDash on the scooter isn't signed with OpenDash's release key, so it can't be updated. "
-      'It will be removed first, with its settings, and the official OpenDash installed.',
+  ReplaceKind.official =>
+    "The OpenDash on the scooter isn't signed with OpenDash's release key, so it can't be updated. "
+        'It will be removed first, with its settings, and the official OpenDash installed.',
   ReplaceKind.yoursOverOfficial => 'This removes the official OpenDash first, with its settings, and installs your build.',
   ReplaceKind.yours => 'This removes the OpenDash on the scooter first, with its settings, and installs your build.',
 };
 
-void _logReplace(WidgetRef ref, String outcome) => ref.read(appLogProvider).add('replace OpenDash: $outcome');
+void _logReplace(WidgetRef ref, String outcome) =>
+    ref.read(appLogProvider).add('replace OpenDash: $outcome');
 
 /// The failure screen's Replace: the install that Android refused for its
 /// key, again with the OpenDash there removed first, after the same
@@ -208,7 +275,10 @@ Future<void> installFromGitHub(
   required bool update,
 }) async {
   final status = ref.read(connectionProvider).status;
-  final decision = replaceDecisionForRelease(present: status?.openDashInstalled ?? false, signer: status?.openDashSigner);
+  final decision = replaceDecisionForRelease(
+    present: status?.openDashInstalled ?? false,
+    signer: status?.openDashSigner,
+  );
   final replace = decision == ReplaceDecision.ask;
   final bool ok;
   if (replace) {
@@ -241,9 +311,12 @@ Future<void> installFromGitHub(
       terms: _termsStep(ref, r.build, replace: replace),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       replace: replace,
-      replaceRetry: replace ? null : (op: () => op(replace: true), kind: ReplaceKind.official),
+      replaceRetry: replace
+          ? null
+          : (op: () => op(replace: true), kind: ReplaceKind.official),
     );
   }
+
   _run(context, ref, op(replace: replace));
 }
 
@@ -290,15 +363,26 @@ void sendToScooter(BuildContext context, WidgetRef ref, Release r) => _run(
   ),
 );
 
-Future<void> installFromFile(BuildContext context, WidgetRef ref, {Release? release}) async {
-  final url = releasePage(kOpenDashRepo, release: release, beta: ref.read(betaChannelProvider));
+Future<void> installFromFile(
+  BuildContext context,
+  WidgetRef ref, {
+  Release? release,
+}) async {
+  final url = releasePage(
+    kOpenDashRepo,
+    release: release,
+    beta: ref.read(betaChannelProvider),
+  );
   final choose = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('Install from a file'),
       content: const SingleChildScrollView(child: Text(openDashFileHint)),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('Cancel'),
+        ),
         TextButton.icon(
           onPressed: () => openUrl(c, ref, url),
           icon: const Icon(Icons.open_in_new_rounded),
@@ -394,17 +478,24 @@ Future<bool> _installPicked(
   List<String>? installedKeys;
   if (status?.openDashInstalled ?? false) {
     try {
-      installedKeys = await installedSigners(ref.read(adbProvider).shell, kOpenDashPackage);
+      installedKeys = await installedSigners(
+        ref.read(adbProvider).shell,
+        kOpenDashPackage,
+      );
     } catch (_) {}
   }
   if (!context.mounted) return false;
-  final decision = replaceDecision(present: status?.openDashInstalled ?? false, apk: apkKeys, installed: installedKeys);
+  final decision = replaceDecision(
+    present: status?.openDashInstalled ?? false,
+    apk: apkKeys,
+    installed: installedKeys,
+  );
   final replace = decision == ReplaceDecision.ask;
   final kind = official
       ? ReplaceKind.official
       : installedKeys != null && installedKeys.contains(openDashCertDigest)
-          ? ReplaceKind.yoursOverOfficial
-          : ReplaceKind.yours;
+      ? ReplaceKind.yoursOverOfficial
+      : ReplaceKind.yours;
   final bool ok;
   if (replace) {
     ok = await confirmReplace(context, kind);
@@ -475,28 +566,37 @@ Future<void> launchOpenDash(
 }
 
 /// Restarts OpenDash with [theme] left for it to keep as it starts.
-Future<void> applyTheme(
+Future<bool> applyTheme(
   BuildContext context,
   WidgetRef ref,
   String theme, {
   required bool viaHome,
+  bool ask = true,
 }) async {
   // Only a theme on offer to the OpenDash there now, on the channel it is
   // on: no channel goes with it.
   final status = ref.read(connectionProvider).status;
   if (status == null ||
-      !themeOffered(theme, beta: status.accepts?.beta ?? false, build: status.openDashBuild ?? 0)) {
-    return;
+      !themeOffered(
+        theme,
+        beta: status.accepts?.beta ?? false,
+        build: status.openDashBuild ?? 0,
+      )) {
+    return false;
   }
   final name = themeName(theme);
-  final ok = await confirm(
-    context,
-    title: 'Use $name on the scooter?',
-    body: '$kParkedWarning\n\nOpenDash restarts with $name.',
-    confirm: 'Use $name',
-  );
-  if (!ok || !context.mounted) return;
-  _run(context, ref, themeOps(ref.read(adbProvider), theme, viaHome: viaHome));
+  if (ask) {
+    final ok = await confirm(
+      context,
+      title: 'Use $name on the scooter?',
+      body: '$kParkedWarning\n\nOpenDash restarts with $name.',
+      confirm: 'Use $name',
+    );
+    if (!ok || !context.mounted) return false;
+  }
+  final operation = themeOps(ref.read(adbProvider), theme, viaHome: viaHome);
+  await _run(context, ref, operation);
+  return operation.steps.every((step) => step.state == StepState.done);
 }
 
 /// For an OpenDash that is installed while the stock dashboard is still the
@@ -616,7 +716,8 @@ Future<void> cleanUpWarned(
   final ok = await confirm(
     context,
     title: packages.length == 1 ? 'Remove this app?' : 'Remove these apps?',
-    body: '$kParkedWarning\n\nThis:\n'
+    body:
+        '$kParkedWarning\n\nThis:\n'
         '${[for (final p in packages) '• uninstalls $p and its data'].join('\n')}'
         '${helper ? '\n• switches OpenDash Helper back on, keeping every other accessibility service as it is' : ''}'
         '\n\nThe scooter stays in service mode if one of these apps switched it on: '
@@ -625,7 +726,11 @@ Future<void> cleanUpWarned(
     danger: true,
   );
   if (!ok || !context.mounted) return;
-  _run(context, ref, cleanUpWarnedOps(ref.read(adbProvider), packages, helper: helper));
+  _run(
+    context,
+    ref,
+    cleanUpWarnedOps(ref.read(adbProvider), packages, helper: helper),
+  );
 }
 
 Future<void> updateCompanion(
