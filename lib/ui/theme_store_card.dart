@@ -6,8 +6,7 @@ import 'make_theme_screen.dart';
 import 'open_pack_screen.dart';
 import 'sources_screen.dart';
 
-/// Ways to more themes than OpenDash carries: the rider's own picture, a
-/// theme file they were given, sources of themes.
+/// Create a wallpaper theme, open a theme someone shared, or browse themes.
 class ThemeStoreCard extends ConsumerWidget {
   const ThemeStoreCard({super.key, this.onConnect, this.onManageScooter});
 
@@ -18,47 +17,71 @@ class ThemeStoreCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final updates = ref.watch(themeUpdatesProvider).length;
-    void open(Widget screen, {String? name}) => Navigator.of(context).push(MaterialPageRoute<void>(
-          settings: name == null ? null : RouteSettings(name: name),
-          builder: (_) => screen,
-        ));
+    void open(Widget screen, {String? name}) => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: name == null ? null : RouteSettings(name: name),
+        builder: (_) => screen,
+      ),
+    );
     return Card(
       key: const ValueKey('theme-store'),
-      child: Column(children: [
-        ListTile(
-          key: const ValueKey('make-own'),
-          leading: const Icon(Icons.wallpaper_rounded),
-          title: const Row(children: [
-            Expanded(child: Text('Make your own', maxLines: 1, overflow: TextOverflow.ellipsis)),
-            SizedBox(width: 8),
-            _BetaTag(),
-          ]),
-          subtitle: const Text('Early access · dashboard wallpaper is hidden while moving'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => open(
-            MakeThemeScreen(onConnect: onConnect, onManageScooter: onManageScooter),
-            name: 'make-theme',
+      child: Column(
+        children: [
+          ListTile(
+            key: const ValueKey('make-own'),
+            leading: const Icon(Icons.wallpaper_rounded),
+            title: const Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Create a wallpaper theme',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                SizedBox(width: 8),
+                _BetaTag(),
+              ],
+            ),
+            subtitle: const Text('Classic, Apex, or the Photo First layout'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => open(
+              MakeThemeScreen(
+                onConnect: onConnect,
+                onManageScooter: onManageScooter,
+              ),
+              name: 'make-theme',
+            ),
           ),
-        ),
-        ListTile(
-          key: const ValueKey('open-pack'),
-          leading: const Icon(Icons.file_open_outlined),
-          title: const Text('Open a theme file'),
-          subtitle: const Text('An .odtheme someone gave you'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => open(const OpenPackScreen()),
-        ),
-        ListTile(
-          key: const ValueKey('theme-sources'),
-          leading: const Icon(Icons.travel_explore_rounded),
-          title: const Text('Theme sources'),
-          subtitle: Text(updates == 0 ? 'Themes others publish' : updates == 1 ? 'An update to send' : '$updates updates to send'),
-          trailing: updates == 0
-              ? const Icon(Icons.chevron_right_rounded)
-              : Badge(label: Text('$updates'), child: const Icon(Icons.chevron_right_rounded)),
-          onTap: () => open(const SourcesScreen()),
-        ),
-      ]),
+          ListTile(
+            key: const ValueKey('open-pack'),
+            leading: const Icon(Icons.file_open_outlined),
+            title: const Text('Open a theme file'),
+            subtitle: const Text('An .odtheme someone gave you'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => open(const OpenPackScreen()),
+          ),
+          ListTile(
+            key: const ValueKey('theme-sources'),
+            leading: const Icon(Icons.travel_explore_rounded),
+            title: const Text('Browse themes'),
+            subtitle: Text(
+              updates == 0
+                  ? 'OpenDash gallery and theme sources'
+                  : updates == 1
+                  ? 'An update to send'
+                  : '$updates updates to send',
+            ),
+            trailing: updates == 0
+                ? const Icon(Icons.chevron_right_rounded)
+                : Badge(
+                    label: Text('$updates'),
+                    child: const Icon(Icons.chevron_right_rounded),
+                  ),
+            onTap: () => open(const SourcesScreen()),
+          ),
+        ],
+      ),
     );
   }
 }

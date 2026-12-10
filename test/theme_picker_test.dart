@@ -150,7 +150,8 @@ void main() {
     await _open(t, adb);
     await _reveal(t, find.byKey(const ValueKey('theme-apex')), 200);
     expect(_selected(t, 'apex'), isTrue);
-    expect(find.byKey(const ValueKey('apply-theme')), findsNothing);
+    expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget);
+    expect(find.text('Choose a different theme'), findsOneWidget);
     await _tap(t, find.byKey(const ValueKey('theme-classic')));
     expect(find.text('Use Classic now'), findsOneWidget);
     await _tap(t, find.byKey(const ValueKey('apply-theme')));
@@ -181,8 +182,9 @@ void main() {
     expect(find.text('OpenDash 0.4.0 is out'), findsOneWidget);
     await _reveal(t, find.byKey(const ValueKey('theme-apex')), 200);
     await _tap(t, find.byKey(const ValueKey('theme-apex')));
-    expect(find.textContaining('OpenDash switches to Apex with the next install or update.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'the installed OpenDash would ignore it');
+    expect(find.textContaining('Update OpenDash on the scooter before changing its theme here.'), findsOneWidget);
+    expect(find.text('Update OpenDash first'), findsOneWidget);
+    expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget, reason: 'the disabled button explains why this OpenDash cannot take the theme yet');
   });
 
   testWidgets('an older OpenDash installed and nothing newer: no theme to pick', (t) async {
@@ -232,7 +234,7 @@ void main() {
       await _tap(t, tile('nova'));
       expect(_selected(t, 'nova'), isTrue);
       expect(find.textContaining('OpenDash switches to Nova with the next install or update.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'OpenDash, still on stable, would refuse it');
+      expect(find.text('Update OpenDash first'), findsOneWidget, reason: 'OpenDash, still on stable, would refuse it');
       await _tap(t, tile('apex'));
       expect(find.text('Use Apex now'), findsOneWidget, reason: 'a stable theme can still be used now');
     });
@@ -271,7 +273,8 @@ void main() {
       await _reveal(t, tile('mono'), 200);
       await _tap(t, tile('mono'));
       expect(find.textContaining('OpenDash switches to Mono with the next install or update.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('apply-theme')), findsNothing);
+      expect(find.text('Update OpenDash first'), findsOneWidget);
+      expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget);
     });
   });
 }

@@ -6,32 +6,67 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/store/own_pack.dart';
 import 'package:opendash_companion/theme_pack/pack_format.dart';
 
-PackPicture flat(int r, int g, int b) => PackPicture(32, 20, Uint8List.fromList([for (var i = 0; i < 640; i++) ...[r, g, b, 255]]));
+PackPicture flat(int r, int g, int b) => PackPicture(
+  32,
+  20,
+  Uint8List.fromList([
+    for (var i = 0; i < 640; i++) ...[r, g, b, 255],
+  ]),
+);
 
-final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+final png = Uint8List.fromList([
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0,
+  0,
+  0,
+  0,
+]);
 
-Future<PackPicture?> Function(Uint8List) decodesAs(PackPicture p) => (_) async => p;
+Future<PackPicture?> Function(Uint8List) decodesAs(PackPicture p) =>
+    (_) async => p;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('an id is made from the name the rider types', () {
     expect(packIdFrom('Dusk'), 'dusk');
     expect(packIdFrom('  My Night Sky!! '), 'my-night-sky');
     expect(packIdFrom('Go'), 'go-theme');
     expect(packIdFrom('2 Wheels'), 'my-2-wheels');
     expect(packIdFrom('Apex'), 'my-apex');
-    expect(packIdFrom('A very long name for a theme indeed'), 'a-very-long-name-for-a-t');
+    expect(
+      packIdFrom('A very long name for a theme indeed'),
+      'a-very-long-name-for-a-t',
+    );
     expect(packIdFrom('!!!'), isNull);
     expect(packIdFrom('ഇരുട്ട്'), isNull);
   });
 
   test("a theme of the rider's own is Classic's layout, one Classic palette and the picture", () {
-    final bytes = ownPackBytes(id: 'dusk', version: 3, name: 'Dusk', side: 'dark', png: png, dash: true, lock: true);
+    final bytes = ownPackBytes(
+      id: 'dusk',
+      version: 3,
+      name: 'Dusk',
+      side: 'dark',
+      png: png,
+      dash: true,
+      lock: true,
+    );
     final j = jsonDecode(utf8.decode(bytes)) as Map;
     expect(j['dash'], {'base': 'classic'});
     expect(j['appearance'], 'dark');
     expect(j['version'], 3);
     expect(j['background'], {'image': 'picture'});
-    expect(j['lock'], {'background': {'image': 'picture'}});
+    expect(j['lock'], {
+      'background': {'image': 'picture'},
+    });
     expect((j['palettes'] as List).single['colors']['ink'], '#05070A');
     final parsed = parsePack(bytes);
     expect(parsed.refusals, isEmpty);
@@ -39,37 +74,120 @@ void main() {
     expect(isEditableOwnPack(parsed.pack!), isTrue);
   });
 
-  test('a light one takes the day palette; a lock-only one has no dash picture', () {
-    final j = jsonDecode(utf8.decode(ownPackBytes(id: 'snow', version: 1, name: 'Snow', side: 'light', png: png, dash: false, lock: true))) as Map;
-    expect(j['appearance'], 'light');
-    expect((j['palettes'] as List).single['colors']['ink'], '#F2F4F7');
-    expect(j.containsKey('background'), isFalse);
-    expect(parsePack(utf8.encode(jsonEncode(j))).refusals, isEmpty);
-    expect(isEditableOwnPack(parsePack(utf8.encode(jsonEncode(j))).pack!), isTrue);
+  test('Photo First creates a named custom-layout theme with local wallpaper and contrast checks', () async {
+    final bytes = await photoFirstPackBytes(
+      id: 'river-photo',
+      version: 2,
+      name: 'River ride',
+      side: 'dark',
+      png: png,
+      dash: true,
+      lock: true,
+    );
+    final parsed = parsePack(bytes);
+    expect(parsed.refusals, isEmpty, reason: parsed.refusals.join('\n'));
+    final pack = parsed.pack!;
+    expect(pack.id, 'river-photo');
+    expect(pack.name, 'River ride');
+    expect(pack.appearance, 'dark');
+    expect(pack.dash, isA<PackElements>());
+    expect(pack.backgrounds.single.dark, isA<PackImage>());
+    expect(pack.lock!.background!.dark, isA<PackImage>());
+    expect(isEditableCompanionPack(pack), isTrue);
   });
 
+  test(
+    'a light one takes the day palette; a lock-only one has no dash picture',
+    () {
+      final j = jsonDecode(
+        utf8.decode(
+          ownPackBytes(
+            id: 'snow',
+            version: 1,
+            name: 'Snow',
+            side: 'light',
+            png: png,
+            dash: false,
+            lock: true,
+          ),
+        ),
+      ) as Map;
+      expect(j['appearance'], 'light');
+      expect((j['palettes'] as List).single['colors']['ink'], '#F2F4F7');
+      expect(j.containsKey('background'), isFalse);
+      expect(parsePack(utf8.encode(jsonEncode(j))).refusals, isEmpty);
+      expect(
+        isEditableOwnPack(parsePack(utf8.encode(jsonEncode(j))).pack!),
+        isTrue,
+      );
+    },
+  );
+
   test('only the supported own-picture shape is editable', () {
-    final minimal = parsePack(File('test/fixtures/theme_packs/minimal.odtheme').readAsBytesSync()).pack!;
+    final minimal = parsePack(
+      File('test/fixtures/theme_packs/minimal.odtheme').readAsBytesSync(),
+    ).pack!;
     expect(isEditableOwnPack(minimal), isFalse);
 
-    final noPicture = parsePack(ownPackBytes(id: 'night', version: 1, name: 'Night', side: 'dark', png: png, dash: false, lock: false)).pack!;
+    final noPicture = parsePack(
+      ownPackBytes(
+        id: 'night',
+        version: 1,
+        name: 'Night',
+        side: 'dark',
+        png: png,
+        dash: false,
+        lock: false,
+      ),
+    ).pack!;
     expect(isEditableOwnPack(noPicture), isFalse);
 
-    final altered = jsonDecode(utf8.decode(ownPackBytes(id: 'night', version: 1, name: 'Night', side: 'dark', png: png, dash: true, lock: true))) as Map;
+    final altered = jsonDecode(
+      utf8.decode(
+        ownPackBytes(
+          id: 'night',
+          version: 1,
+          name: 'Night',
+          side: 'dark',
+          png: png,
+          dash: true,
+          lock: true,
+        ),
+      ),
+    ) as Map;
     altered['lock'] = {'elements': []};
-    final withExtraStructure = parsePack(utf8.encode(jsonEncode(altered))).pack!;
+    final withExtraStructure = parsePack(utf8.encode(jsonEncode(altered)))
+        .pack!;
     expect(isEditableOwnPack(withExtraStructure), isFalse);
   });
 
-  test('an edited pack advances past both its file and locally recorded versions', () {
-    expect(nextOwnPackVersion(1, previous: 4), 5);
-    expect(nextOwnPackVersion(8, previous: 4), 8);
-    expect(nextOwnPackVersion(1), 1);
-  });
+  test(
+    'an edited pack advances past both its file and locally recorded versions',
+    () {
+      expect(nextOwnPackVersion(1, previous: 4), 5);
+      expect(nextOwnPackVersion(8, previous: 4), 8);
+      expect(nextOwnPackVersion(1), 1);
+    },
+  );
 
   test('own picture: dark and white pictures pass with per-region darkening under Classic and Apex', () {
-    expect(checkOwnPicture('classic', 'dark', flat(8, 10, 14), dash: true, lock: true).refusals, isEmpty);
-    final r = checkOwnPicture('apex', 'dark', flat(255, 255, 255), dash: false, lock: true);
+    expect(
+      checkOwnPicture(
+        'classic',
+        'dark',
+        flat(8, 10, 14),
+        dash: true,
+        lock: true,
+      ).refusals,
+      isEmpty,
+    );
+    final r = checkOwnPicture(
+      'apex',
+      'dark',
+      flat(255, 255, 255),
+      dash: false,
+      lock: true,
+    );
     expect(r.refusals, isEmpty);
     expect(r.scrims.keys, contains('lock.keypad'));
     expect(r.scrims.values.any((s) => s > 0), isTrue);
@@ -77,69 +195,137 @@ void main() {
   });
 
   test('an invalid picture still receives an actionable refusal', () {
-    final r = checkOwnPicture('classic', 'dark', PackPicture(2, 2, Uint8List(1)), dash: true, lock: false);
+    final r = checkOwnPicture(
+      'classic',
+      'dark',
+      PackPicture(2, 2, Uint8List(1)),
+      dash: true,
+      lock: false,
+    );
     expect(r.refusals, isNotEmpty);
     expect(plainRefusal(r.refusals.first), contains('pixels do not match'));
   });
 
   group('a pack file', () {
     test("OpenDash's minimal example passes", () async {
-      final r = await checkPackBytes(File('test/fixtures/theme_packs/minimal.odtheme').readAsBytesSync());
+      final r = await checkPackBytes(
+        File('test/fixtures/theme_packs/minimal.odtheme').readAsBytesSync(),
+      );
       expect(r.refusals, isEmpty);
       expect(r.pack!.name, 'Dusk');
     });
 
-    test('one with a layout of its own passes: OpenDash draws layouts', () async {
-      // Text is measured in the faces OpenDash bundles, as on the phone.
-      for (final (family, files) in const [
-        ('Archivo', ['Archivo-Variable.ttf']),
-        ('Barlow Condensed', ['BarlowCondensed-Regular.ttf', 'BarlowCondensed-SemiBold.ttf']),
-        ('Chakra Petch', ['ChakraPetch-Bold.ttf']),
-      ]) {
-        final loader = FontLoader(family);
-        for (final f in files) {
-          loader.addFont(Future.value(ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync())));
+    test(
+      'one with a layout of its own passes: OpenDash draws layouts',
+      () async {
+        // Text is measured in the faces OpenDash bundles, as on the phone.
+        for (final (family, files) in const [
+          ('Archivo', ['Archivo-Variable.ttf']),
+          (
+            'Barlow Condensed',
+            ['BarlowCondensed-Regular.ttf', 'BarlowCondensed-SemiBold.ttf'],
+          ),
+          ('Chakra Petch', ['ChakraPetch-Bold.ttf']),
+        ]) {
+          final loader = FontLoader(family);
+          for (final f in files) {
+            loader.addFont(
+              Future.value(
+                ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync()),
+              ),
+            );
+          }
+          await loader.load();
         }
-        await loader.load();
-      }
-      final r = await checkPackBytes(File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync(), decode: decodesAs(flat(8, 10, 14)));
-      expect(r.refusals, isEmpty);
-    });
+        final r = await checkPackBytes(
+          File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync(),
+          decode: decodesAs(flat(8, 10, 14)),
+        );
+        expect(r.refusals, isEmpty);
+      },
+    );
 
-    test("one on another pack's layout is held back: OpenDash cannot draw one yet", () async {
-      final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
-      j['dash'] = {'base': 'someone-else'};
-      final r = await checkPackBytes(utf8.encode(jsonEncode(j)));
-      expect(r.refusals.single.rule, PackRule.format);
-    });
+    test(
+      "one on another pack's layout is held back: OpenDash cannot draw one yet",
+      () async {
+        final j = jsonDecode(
+          File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync(),
+        ) as Map;
+        j['dash'] = {'base': 'someone-else'};
+        final r = await checkPackBytes(utf8.encode(jsonEncode(j)));
+        expect(r.refusals.single.rule, PackRule.format);
+      },
+    );
 
     test("a built-in theme's id that moved to the gallery passes only as a gallery pack", () async {
-      final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
+      final j = jsonDecode(
+        File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync(),
+      ) as Map;
       j['id'] = 'cockpit';
       final bytes = utf8.encode(jsonEncode(j));
       expect((await checkPackBytes(bytes)).pack, isNull);
-      expect((await checkPackBytes(bytes, fromGallery: true)).refusals, isEmpty);
+      expect(
+        (await checkPackBytes(bytes, fromGallery: true)).refusals,
+        isEmpty,
+      );
     });
 
     test('its pictures are measured as OpenDash would draw them', () async {
-      final bytes = ownPackBytes(id: 'dusk', version: 1, name: 'Dusk', side: 'dark', png: png, dash: true, lock: true);
-      expect((await checkPackBytes(bytes, decode: decodesAs(flat(8, 10, 14)))).refusals, isEmpty);
-      final white = await checkPackBytes(bytes, decode: decodesAs(flat(255, 255, 255)));
+      final bytes = ownPackBytes(
+        id: 'dusk',
+        version: 1,
+        name: 'Dusk',
+        side: 'dark',
+        png: png,
+        dash: true,
+        lock: true,
+      );
+      expect(
+        (await checkPackBytes(
+          bytes,
+          decode: decodesAs(flat(8, 10, 14)),
+        )).refusals,
+        isEmpty,
+      );
+      final white = await checkPackBytes(
+        bytes,
+        decode: decodesAs(flat(255, 255, 255)),
+      );
       expect(white.refusals, isEmpty);
-      expect((await checkPackBytes(bytes, decode: (_) async => null)).refusals.single.rule, PackRule.picture);
+      expect(
+        (await checkPackBytes(
+          bytes,
+          decode: (_) async => null,
+        )).refusals.single.rule,
+        PackRule.picture,
+      );
     });
 
     test('one for a newer OpenDash than the scooter has', () async {
-      final j = jsonDecode(File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync()) as Map;
+      final j = jsonDecode(
+        File('test/fixtures/theme_packs/minimal.odtheme').readAsStringSync(),
+      ) as Map;
       j['minOpenDash'] = 70000;
       final bytes = utf8.encode(jsonEncode(j));
-      expect((await checkPackBytes(bytes, scooterBuild: 60000)).refusals.single.message, contains('newer OpenDash'));
-      expect((await checkPackBytes(bytes, scooterBuild: 70000)).refusals, isEmpty);
+      expect(
+        (await checkPackBytes(
+          bytes,
+          scooterBuild: 60000,
+        )).refusals.single.message,
+        contains('newer OpenDash'),
+      );
+      expect(
+        (await checkPackBytes(bytes, scooterBuild: 70000)).refusals,
+        isEmpty,
+      );
       expect((await checkPackBytes(bytes)).refusals, isEmpty);
     });
 
     test('a file that is not a pack', () async {
-      expect((await checkPackBytes(utf8.encode('hello'))).refusals.single.rule, PackRule.unreadable);
+      expect(
+        (await checkPackBytes(utf8.encode('hello'))).refusals.single.rule,
+        PackRule.unreadable,
+      );
     });
   });
 }

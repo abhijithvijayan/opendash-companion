@@ -39,6 +39,7 @@ flutter:
     - assets/fonts/OFL-ChakraPetch.txt
     - assets/licenses/
     - assets/themes/
+    - assets/theme-templates/
   fonts:
     - family: Archivo
       fonts:

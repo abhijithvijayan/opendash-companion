@@ -1,0 +1,208 @@
+{
+  "format": 1,
+  "id": "photo-first-template",
+  "version": 1,
+  "name": "Photo First",
+  "blurb": "A photo-first layout with compact readings",
+  "credits": {
+    "author": "Me",
+    "license": "All rights reserved"
+  },
+  "appearance": "dark",
+  "palettes": [
+    {
+      "id": "night",
+      "light": false,
+      "colors": {
+        "ink": "#05070A",
+        "inkLift": "#0B0E13",
+        "bone": "#ECEEF1",
+        "ash": "#8A919C",
+        "slate": "#232932",
+        "eco": "#35D39E",
+        "normal": "#78AEFF",
+        "sport": "#FF7A1A",
+        "hyper": "#D65CFF",
+        "charging": "#4CE0D2",
+        "parked": "#6E7886",
+        "critical": "#FF3B4E",
+        "warning": "#FFC53D",
+        "diy": "#F0559A"
+      }
+    }
+  ],
+  "assets": {
+    "picture": {
+      "type": "image/png",
+      "data": ""
+    }
+  },
+  "background": {
+    "image": "picture"
+  },
+  "dash": {
+    "elements": [
+      {
+        "kind": "control",
+        "name": "modeBadge",
+        "rect": [
+          76,
+          232,
+          220,
+          80
+        ],
+        "style": {
+          "radius": 24
+        },
+        "child": [
+          {
+            "kind": "readout",
+            "bind": "mode.label",
+            "rect": [
+              0,
+              0,
+              220,
+              80
+            ],
+            "size": 26,
+            "family": "Chakra Petch",
+            "weight": 600,
+            "color": "mode",
+            "align": "center"
+          }
+        ]
+      },
+      {
+        "kind": "readout",
+        "bind": "hero.text",
+        "rect": [
+          72,
+          316,
+          500,
+          180
+        ],
+        "size": 132,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "bone",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "readout",
+        "bind": "hero.unit",
+        "rect": [
+          88,
+          500,
+          220,
+          42
+        ],
+        "size": 27,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "ash",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "readout",
+        "bind": "battery.soc",
+        "rect": [
+          80,
+          544,
+          220,
+          56
+        ],
+        "size": 42,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "bone",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "label",
+        "text": "BATTERY",
+        "rect": [
+          84,
+          600,
+          200,
+          26
+        ],
+        "size": 20,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "ash",
+        "align": "left"
+      },
+      {
+        "kind": "readout",
+        "bind": "range.value",
+        "rect": [
+          338,
+          544,
+          220,
+          56
+        ],
+        "size": 42,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "bone",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "readout",
+        "bind": "range.unit",
+        "rect": [
+          342,
+          600,
+          200,
+          26
+        ],
+        "size": 20,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "ash",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "readout",
+        "bind": "power.kw",
+        "rect": [
+          596,
+          544,
+          250,
+          56
+        ],
+        "size": 38,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "bone",
+        "align": "left",
+        "tabular": true
+      },
+      {
+        "kind": "label",
+        "text": "POWER",
+        "rect": [
+          600,
+          600,
+          220,
+          26
+        ],
+        "size": 20,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "ash",
+        "align": "left"
+      }
+    ]
+  },
+  "lock": {
+    "background": {
+      "image": "picture"
+    }
+  }
+}
