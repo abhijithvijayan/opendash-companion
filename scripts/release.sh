@@ -20,6 +20,7 @@
 # Output, in dist/:
 #   opendash-companion-<version>.apk
 #   companion-release.json   {version, build, apk, sha256, git_sha, min_build}
+#   release-notes.md         rendered from versioned Dart notes plus key fingerprint
 #
 # COMPANION_MIN_BUILD (optional, default 0): the oldest companion build
 # this release lets go on working. A companion older than it shows only
@@ -51,6 +52,8 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   exit 1
 fi
 
+RELEASE_NOTES="$(dart run scripts/release_notes.dart "$VERSION" "$PIN")"
+
 BUILD="$(git rev-list --count HEAD)"
 GIT_SHA="$(git rev-parse --short HEAD)"
 APK="opendash-companion-$VERSION.apk"
@@ -67,7 +70,7 @@ flutter build apk --release --target-platform android-arm,android-arm64 \
   --dart-define=USAGE_PING_URL="${USAGE_PING_URL:-}"
 
 mkdir -p dist
-rm -f dist/opendash-companion-*.apk dist/companion-release.json
+rm -f dist/opendash-companion-*.apk dist/companion-release.json dist/release-notes.md
 cp build/app/outputs/flutter-apk/app-release.apk "dist/$APK"
 
 APKSIGNER="$(ls "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
@@ -103,6 +106,8 @@ cat > dist/companion-release.json <<JSON
   "sha256": "$SHA256", "git_sha": "$GIT_SHA", "min_build": $MIN_BUILD }
 JSON
 
+printf '%s\n' "$RELEASE_NOTES" > dist/release-notes.md
+
 echo
 echo "Built:"
 echo "  dist/$APK"
@@ -111,8 +116,8 @@ echo "Signed by (SHA-256 of the certificate): $CERT"
 echo
 if [[ "$VERSION" == *-* ]]; then
   echo "To publish, as a pre-release (offered only to riders who turned on Beta updates):"
-  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file <notes.md> --prerelease"
+  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file dist/release-notes.md --generate-notes --prerelease"
 else
   echo "To publish, as a full release (offered to everyone):"
-  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file <notes.md>"
+  echo "  gh release create v$VERSION dist/$APK dist/companion-release.json --title \"OpenDash Companion $VERSION\" --notes-file dist/release-notes.md --generate-notes"
 fi

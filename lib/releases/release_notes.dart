@@ -1,0 +1,63 @@
+/// Rider-facing Companion release notes, kept as versioned Dart data.
+///
+/// `scripts/release_notes.dart` renders the matching entry to Markdown for the
+/// GitHub release. The Markdown file is a build artifact, never a source file.
+class ReleaseNoteSection {
+  const ReleaseNoteSection(this.heading, this.bullets);
+
+  final String heading;
+  final List<String> bullets;
+}
+
+const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.4': [
+    ReleaseNoteSection('Wallpaper themes', [
+      'Create a separate theme from your photo; Classic and Apex stay untouched.',
+      'Choose Balanced or Photo First, set light and dark palettes, and put the photo on the dashboard, lock screen, or both.',
+      'Check the crop and contrast before sending. After a successful trial send, view a read-only scooter screen capture that refreshes about every two seconds.',
+      'Restore bundled Classic clears legacy wallpaper overrides and preserves saved pictures.',
+    ]),
+    ReleaseNoteSection('Theme ratings and browsing', [
+      'Rate once, then edit the same vote in Companion and OpenDash after pairing.',
+      'Preview and install gallery themes as separate themes.',
+    ]),
+  ],
+};
+
+/// Formats the in-code notes and verified signing certificate for a release.
+String renderCompanionReleaseNotes(String version, String certificate) {
+  final sections = companionReleaseNotes[version];
+  if (sections == null) {
+    throw FormatException(
+      'No Companion release notes are defined for $version.',
+    );
+  }
+
+  final hex = certificate.replaceAll(':', '').toUpperCase();
+  if (!RegExp(r'^[0-9A-F]{64}$').hasMatch(hex)) {
+    throw const FormatException(
+      'The certificate fingerprint must be 64 hex digits.',
+    );
+  }
+  final fingerprint = [
+    for (var i = 0; i < hex.length; i += 2) hex.substring(i, i + 2),
+  ].join(':');
+
+  final lines = <String>[];
+  for (final section in sections) {
+    lines
+      ..add('### ${section.heading}')
+      ..add('')
+      ..addAll(section.bullets.map((bullet) => '- $bullet'))
+      ..add('');
+  }
+  lines
+    ..add('---')
+    ..add('')
+    ..add('Signed by the release key. SHA-256 of its certificate:')
+    ..add('')
+    ..add('```')
+    ..add(fingerprint)
+    ..add('```');
+  return '${lines.join('\n')}\n';
+}
