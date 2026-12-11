@@ -211,11 +211,12 @@ jobs:
         run: |
           [ -n "$CERT" ] || { echo "The build job did not report a certificate fingerprint."; exit 1; }
           [ -s dist/release-notes.md ] || { echo "The build artifact has no release notes."; exit 1; }
+          RELEASE_NOTES="$(cat dist/release-notes.md)"
           # A pre-release is offered only to riders who turned on Beta updates.
           case "$VERSION" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
           gh release create "v$VERSION" "dist/opendash-companion-$VERSION.apk" dist/companion-release.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "OpenDash Companion $VERSION" --notes-file dist/release-notes.md --generate-notes --draft $PRE
+            --title "OpenDash Companion $VERSION" --notes "$RELEASE_NOTES" --generate-notes --draft $PRE
           echo "A draft release v$VERSION is waiting on the Releases page. Read it, then publish it." >> "$GITHUB_STEP_SUMMARY"
           cat dist/companion-release.json >> "$GITHUB_STEP_SUMMARY"
 
