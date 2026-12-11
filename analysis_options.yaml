@@ -4,3 +4,5 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # Promo experiments can import OpenDash internals and are not app sources.
+    - research/**
