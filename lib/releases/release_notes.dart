@@ -10,6 +10,11 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.5': [
+    ReleaseNoteSection('Wallpaper themes', [
+      'Photo First layouts keep the speed, mode, battery and Trunk controls clear.',
+    ]),
+  ],
   '0.5.4-beta.4': [
     ReleaseNoteSection('Wallpaper themes', [
       'Create a separate theme from your photo; Classic and Apex stay untouched.',
