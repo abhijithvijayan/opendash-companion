@@ -134,8 +134,9 @@ class Prefs {
       final m = jsonDecode(_p.getString('update_source') ?? '{}');
       if (m is! Map ||
           jsonEncode(m['sources']) != jsonEncode(sources) ||
-          m['last'] is! String)
+          m['last'] is! String) {
         return null;
+      }
       return m['last'] as String;
     } catch (_) {
       return null;

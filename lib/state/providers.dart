@@ -265,8 +265,9 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       (o) => o == ConnectOutcome.busy,
       stop,
     );
-    if (outcome != ConnectOutcome.unauthorized)
+    if (outcome != ConnectOutcome.unauthorized) {
       return (outcome: outcome, provision: null);
+    }
     if (!allowProvision) return (outcome: outcome, provision: null);
     onProvision?.call();
     final (prov, detail) = await _adb.provision(host);
@@ -310,8 +311,9 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     for (final seconds in waits) {
       if (outcome == ConnectOutcome.ok ||
           !retry(outcome) ||
-          (stop?.call() ?? false))
+          (stop?.call() ?? false)) {
         break;
+      }
       await ref.read(pauseProvider)(Duration(seconds: seconds));
       outcome = await attempt();
     }
@@ -339,8 +341,9 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
           return true;
         }
         if (r.provision == ProvisionOutcome.unimplemented ||
-            r.provision == ProvisionOutcome.failed)
+            r.provision == ProvisionOutcome.failed) {
           break;
+        }
       } catch (e) {
         _log(
           'reconnect $_label failed: ${e.runtimeType}: ${maskAddresses('$e')}',
@@ -485,8 +488,9 @@ final companionUpdateRequiredProvider = Provider<Release?>((ref) {
   if (kCompanionCertSha256.isEmpty) return null;
   final check = ref.watch(companionReleaseProvider).value;
   if (check is! ReleaseFound ||
-      !updateRequired(check.release, installedBuild: kCompanionBuild))
+      !updateRequired(check.release, installedBuild: kCompanionBuild)) {
     return null;
+  }
   return check.release;
 });
 
@@ -617,8 +621,9 @@ class OperationNotifier extends Notifier<OperationState?> {
     _current = null;
     final log = ref.read(appLogProvider);
     log.add(describeOperation(op.title, state!.steps, background: background));
-    if (state!.steps.any((s) => s.id == kReplaceStepId))
+    if (state!.steps.any((s) => s.id == kReplaceStepId)) {
       log.add('replace OpenDash: ${replaceOutcome(state!.steps)}');
+    }
     op.background?.then(
       log.add,
       onError: (Object e) => log.add('after "${op.title}": ${e.runtimeType}'),

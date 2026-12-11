@@ -29,15 +29,17 @@ Uri? themeRatingsEndpoint(String endpoint) {
     'rating',
     'my-ratings',
     'rating/pair',
-  }.contains(endpoint))
+  }.contains(endpoint)) {
     return null;
+  }
   final ping = Uri.tryParse(kUsagePingUrl);
   const suffix = '/v1/ping';
   if (ping == null ||
       ping.scheme != 'https' ||
       ping.host.isEmpty ||
-      !ping.path.endsWith(suffix))
+      !ping.path.endsWith(suffix)) {
     return null;
+  }
   final prefix = ping.path.substring(0, ping.path.length - suffix.length);
   return ping.replace(path: '$prefix/v1/$endpoint', query: '', fragment: '');
 }

@@ -1169,12 +1169,13 @@ class _Reader {
       return null;
     }
     for (final k in v.keys) {
-      if (!allowed.contains(k))
+      if (!allowed.contains(k)) {
         refuse(
           PackRule.unknownKey,
           _join(where, k),
           '"$k" is not something this OpenDash knows: the pack $_newer.',
         );
+      }
     }
     for (final k in required) {
       if (!v.containsKey(k)) bad(_join(where, k), 'Missing.');
@@ -1466,8 +1467,9 @@ class _Reader {
         );
         final fname = str(fm, 'name', 'family', required: true, max: 24);
         final fblurb = str(fm, 'blurb', 'family', max: 80) ?? '';
-        if (fid != null && fname != null)
+        if (fid != null && fname != null) {
           family = PackFamily(fid, fname, fblurb);
+        }
       }
     }
     final baseable = boolean(m, 'baseable', '') ?? false;
@@ -1483,21 +1485,24 @@ class _Reader {
         'light' => lights == palettes.length,
         _ => lights > 0 && lights < palettes.length,
       };
-      if (!fits)
+      if (!fits) {
         refuse(
           PackRule.appearance,
           'appearance',
           'Says "$appearance", but the palettes are $lights light of ${palettes.length}.',
         );
+      }
     }
 
-    if (m.containsKey('background') && m.containsKey('backgrounds'))
+    if (m.containsKey('background') && m.containsKey('backgrounds')) {
       bad('background', 'Give "background" or "backgrounds", not both.');
+    }
     final backgrounds = <PackBackground>[];
     if (m['background'] != null) {
       if (_background(m['background'], 'background', 'default', '')
-          case final b?)
+          case final b?) {
         backgrounds.add(b);
+      }
     } else if (list(m, 'backgrounds', '', max: PackCore.maxBackgrounds)
         case final l?) {
       final ids = <String>{};
@@ -1512,14 +1517,16 @@ class _Reader {
         if (bm == null) continue;
         final bid = str(bm, 'id', at, required: true, max: 24, pattern: _key);
         final bname = str(bm, 'name', at, required: true, max: 24);
-        if (bid != null && !ids.add(bid))
+        if (bid != null && !ids.add(bid)) {
           bad(_join(at, 'id'), 'Two backgrounds are "$bid".');
+        }
         final rest = {...bm}
           ..remove('id')
           ..remove('name');
         if (bid != null && bname != null) {
-          if (_background(rest, at, bid, bname) case final g?)
+          if (_background(rest, at, bid, bname) case final g?) {
             backgrounds.add(g);
+          }
         }
       }
     }
@@ -1545,8 +1552,9 @@ class _Reader {
     final preview = asset(m, 'preview', '');
 
     for (final (key, at) in usedAssets) {
-      if (!assetKeys.contains(key))
+      if (!assetKeys.contains(key)) {
         bad(at, '"$key" is not one of the pack\'s pictures.');
+      }
     }
 
     if (refusals.isNotEmpty) return null;
@@ -1602,8 +1610,9 @@ class _Reader {
             a = str(tm, 'author', at, required: true);
         final l2 = str(tm, 'license', at, required: true),
             url = str(tm, 'url', at) ?? '';
-        if (what != null && a != null && l2 != null)
+        if (what != null && a != null && l2 != null) {
           third.add(PackThirdParty(what, a, l2, url));
+        }
       }
     }
     if (author == null || license == null) return null;
@@ -1715,12 +1724,14 @@ class _Reader {
       );
       if (pm == null) continue;
       final pid = str(pm, 'id', at, required: true, max: 24, pattern: _key);
-      if (pid != null && !ids.add(pid))
+      if (pid != null && !ids.add(pid)) {
         bad(_join(at, 'id'), 'Two palettes are "$pid".');
+      }
       final light = boolean(pm, 'light', at);
       final pname = str(pm, 'name', at, max: 24);
-      if (!names.add(pname ?? pid ?? '$i'))
+      if (!names.add(pname ?? pid ?? '$i')) {
         bad(_join(at, 'name'), 'Two palettes read "${pname ?? pid}".');
+      }
       final cm = map(pm['colors'], _join(at, 'colors'), {
         ..._roles,
         'brand',
@@ -1848,8 +1859,9 @@ class _Reader {
                 required: true,
                 live: false,
               )
-              case final s?)
+              case final s?) {
             colors.add(s);
+          }
         }
         List<double>? stops;
         if (list(gm, 'stops', gat, max: 4) case final sl?) {
@@ -1939,13 +1951,14 @@ class _Reader {
           );
           if (slm != null) {
             for (final name in PackCore.stripSlots.keys) {
-              if (slm[name] != null)
+              if (slm[name] != null) {
                 slots[name] = _face(
                   slm[name],
                   'host.strip.slots.$name',
                   PackFace.dash,
                   slot: true,
                 );
+              }
             }
           }
         }
@@ -2000,8 +2013,9 @@ class _Reader {
               number(lm, 'emergencyHeight', at, min: 56, max: 112) ?? 56,
           faceLeft: number(lm, 'faceLeft', at, min: 24, max: 96) ?? 96,
         );
-        if (lockLayout == 'centre' && lm['faceLeft'] != null)
+        if (lockLayout == 'centre' && lm['faceLeft'] != null) {
           bad('$at.faceLeft', 'The centred lock has its face under the keys.');
+        }
       }
     }
     var settings = const PackSettingsLook();
@@ -2118,8 +2132,9 @@ class _Reader {
               required: true,
               oneOf: PackHost.entries,
             )
-            case final s?)
+            case final s?) {
           entries.add(s);
+        }
       }
     }
     var shade = false;
@@ -2493,11 +2508,12 @@ class _Reader {
     if (m['when'] != null) {
       final w = m['when'];
       final given = w is List ? w : [w];
-      if (given.isEmpty || given.length > 3)
+      if (given.isEmpty || given.length > 3) {
         bad(
           _join(at, 'when'),
           'One condition, or a list of up to three that must all hold.',
         );
+      }
       for (final g in given.take(3)) {
         final one = g is String ? PackWhen.parse(g) : null;
         if (one == null) {
@@ -2528,13 +2544,15 @@ class _Reader {
       final others = ctx.tags.putIfAbsent(tag, () => []);
       if (others.any(
         (o) => !o.any((a) => mine.any((b) => PackWhen.apart(a, b))),
-      ))
+      )) {
         bad(_join(at, 'id'), 'Two elements that can show together are "$tag".');
+      }
       others.add(mine);
     }
     if (refusals.where((r) => r.rule == PackRule.unknownKey).length >
-        unknownBefore)
+        unknownBefore) {
       return null;
+    }
 
     String? bind(BindKind want) {
       final b = m['bind'];
@@ -2590,8 +2608,9 @@ class _Reader {
         PackCore.families.first;
     int weight() {
       final w = integer(m, 'weight', at, min: 100, max: 900) ?? 500;
-      if (w % 100 != 0)
+      if (w % 100 != 0) {
         bad(_join(at, 'weight'), 'A weight is a hundred from 100 to 900.');
+      }
       return w;
     }
 
@@ -2667,8 +2686,9 @@ class _Reader {
           number(sm, 'size', sat, required: true, min: 1, max: 400) ?? 0;
       final sc = colour(sm, 'color', sat, required: true);
       final sw = integer(sm, 'weight', sat, min: 100, max: 900) ?? weightOfHost;
-      if (sw % 100 != 0)
+      if (sw % 100 != 0) {
         bad(_join(sat, 'weight'), 'A weight is a hundred from 100 to 900.');
+      }
       final ssp = number(sm, 'spacing', sat, min: -10, max: 20) ?? 0;
       final gap = number(sm, 'gap', sat, max: 64) ?? 0;
       if (sc == null) return null;
@@ -2696,8 +2716,9 @@ class _Reader {
       final v = m['suffix'];
       if (v == null) return const [];
       final given = v is List ? v : [v];
-      if (given.isEmpty || given.length > 3)
+      if (given.isEmpty || given.length > 3) {
         bad(_join(at, 'suffix'), 'One suffix, or a list of up to three.');
+      }
       return [
         for (final (i, g) in given.take(3).indexed)
           ?one(
@@ -2737,11 +2758,12 @@ class _Reader {
           }
           out.add(o);
         }
-        if (pl.length < least)
+        if (pl.length < least) {
           bad(
             _join(at, key),
             'At least $least points, up to ${PackCore.maxPolyPoints}.',
           );
+        }
       }
       return out;
     }
@@ -2759,15 +2781,18 @@ class _Reader {
         final lines = integer(m, 'lines', at, min: 1, max: 2) ?? 1;
         final parked = colour(m, 'colorParked', at, live: false);
         if (b == null || c == null || rect == null) return null;
-        if (lines > 1 && packBindings[b]!.widest != null)
+        if (lines > 1 && packBindings[b]!.widest != null) {
           bad(
             _join(at, 'lines'),
             'Only free text (an instruction, a title) runs onto a second line.',
           );
-        if (lines > 1 && sfx.isNotEmpty)
+        }
+        if (lines > 1 && sfx.isNotEmpty) {
           bad(_join(at, 'suffix'), 'Text on two lines has no suffix.');
-        if (parked != null && b != 'hero.text')
+        }
+        if (parked != null && b != 'hero.text') {
           bad(_join(at, 'colorParked'), 'Only the speed (hero.text) reads P.');
+        }
         return PackReadout(
           at,
           rect,
@@ -2865,11 +2890,12 @@ class _Reader {
         final inner = kind == 'band'
             ? points(2, key: 'inner')
             : const <Offset>[];
-        if (kind == 'band' && inner.length != pts.length)
+        if (kind == 'band' && inner.length != pts.length) {
           bad(
             _join(at, 'inner'),
             'A band\'s inner edge has as many points as its outer one.',
           );
+        }
         var fade = const [1.0, 1.0];
         if ((kind == 'band' ? list(m, 'fade', at, max: 2) : null)
             case final fl?) {
@@ -2886,11 +2912,12 @@ class _Reader {
         final rail = kind == 'band' ? colour(m, 'rail', at) : null;
         final glow = kind == 'band' ? number(m, 'glow', at, max: 32) ?? 0 : 0.0;
         final flow = kind == 'band' && (boolean(m, 'flow', at) ?? false);
-        if (flow && m['bind'] != 'charging.level')
+        if (flow && m['bind'] != 'charging.level') {
           bad(
             _join(at, 'flow'),
             'Only a band of the charge (charging.level) runs while the charge goes in.',
           );
+        }
         final zones = <PackZone>[];
         if (list(m, 'zones', at, max: 4) case final zl?) {
           var last = 0.0;
@@ -2915,28 +2942,31 @@ class _Reader {
             final zf = redline
                 ? packRedline
                 : colour(zm, 'fill', zat, required: true);
-            if (from != null && from <= last && i > 0)
+            if (from != null && from <= last && i > 0) {
               bad(
                 _join(zat, 'from'),
                 'Zones go along the gauge: each starts after the one before.',
               );
+            }
             if (from != null) last = from;
             if (from != null && zf != null) zones.add(PackZone(from, zf));
           }
-          if (byLevel && zones.isNotEmpty)
+          if (byLevel && zones.isNotEmpty) {
             bad(
               _join(at, 'zones'),
               'A gauge filled by its level has no zones: the level\'s colour is core\'s.',
             );
+          }
         }
         final roundUp = boolean(m, 'roundUp', at) ?? false;
         final segRadius = number(m, 'radius', at, max: 40) ?? 0;
         final regenFill = colour(m, 'regenFill', at, live: false);
-        if (regenFill != null && b != null && b != 'power.fraction')
+        if (regenFill != null && b != null && b != 'power.fraction') {
           bad(
             _join(at, 'regenFill'),
             'Only power (power.fraction) goes back in.',
           );
+        }
         PackTicks? ticks;
         if (m['ticks'] != null) {
           final tat = _join(at, 'ticks');
@@ -2961,18 +2991,21 @@ class _Reader {
             required: const {'color'},
           );
           if (tm != null) {
-            if (kind != 'arc' && kind != 'band')
+            if (kind != 'arc' && kind != 'band') {
               bad(tat, 'Only an arc or a band has a scale.');
+            }
             final scaled = PackTicks.scaled.contains(b);
             if (b != null &&
                 !scaled &&
-                (tm['numerals'] == true || tm['step'] != null))
+                (tm['numerals'] == true || tm['step'] != null)) {
               bad(
                 tat,
                 'Only a binding with a scale (${PackTicks.scaled.join(', ')}) has numerals or a step core can count.',
               );
-            if (tm['count'] == null && tm['step'] == null)
+            }
+            if (tm['count'] == null && tm['step'] == null) {
               bad(tat, 'Ticks need a count or a step.');
+            }
             final tc = colour(tm, 'color', tat, required: true, live: false);
             final nc = colour(tm, 'numeralColor', tat, live: false);
             if (tc != null) {
@@ -3072,20 +3105,23 @@ class _Reader {
               }
               points.add(o);
             }
-            if (pl.length < 3)
+            if (pl.length < 3) {
               bad(
                 _join(at, 'points'),
                 'A poly has 3 to ${PackCore.maxPolyPoints} points.',
               );
+            }
           }
         } else if (m.containsKey('points')) {
           bad(_join(at, 'points'), 'Only a poly has points.');
         }
         final edge = colour(m, 'edge', at);
-        if (edge != null && shape != 'rect' && shape != 'rrect')
+        if (edge != null && shape != 'rect' && shape != 'rrect') {
           bad(_join(at, 'edge'), 'Only a rect or an rrect has an edge.');
-        if (fill == null && stroke == null)
+        }
+        if (fill == null && stroke == null) {
           bad(at, 'A shape is filled, stroked or both.');
+        }
         final opacity = number(m, 'opacity', at, min: 0.05, max: 1) ?? 1;
         final blur = number(m, 'blur', at, max: 24) ?? 0;
         final appearance = str(
@@ -3122,14 +3158,16 @@ class _Reader {
             }
 
             final op = unit('opacity'), st = unit('stops');
-            if (op != null && st != null && st.length != op.length)
+            if (op != null && st != null && st.length != op.length) {
               bad(_join(fat, 'stops'), 'One stop for each opacity.');
-            if (to != null && op != null)
+            }
+            if (to != null && op != null) {
               fade = PackFade(
                 to,
                 op,
                 st ?? [for (var i = 0; i < op.length; i++) i / (op.length - 1)],
               );
+            }
           }
         }
         if (shape == null || rect == null) return null;
@@ -3208,22 +3246,26 @@ class _Reader {
               if (colour(sm, k, _join(at, 'style')) case final c?) style[k] = c;
             }
             if (number(sm, 'radius', _join(at, 'style'), max: 400)
-                case final r?)
+                case final r?) {
               style['radius'] = r;
+            }
             if (number(sm, 'labelSize', _join(at, 'style'), min: 1, max: 400)
-                case final s?)
+                case final s?) {
               style['labelSize'] = s;
+            }
             if (str(
                   sm,
                   'fontFamily',
                   _join(at, 'style'),
                   oneOf: PackCore.families.toSet(),
                 )
-                case final f?)
+                case final f?) {
               style['fontFamily'] = f;
+            }
             for (final k in const ['upperCase', 'onGround']) {
-              if (boolean(sm, k, _join(at, 'style')) case final b?)
+              if (boolean(sm, k, _join(at, 'style')) case final b?) {
                 style[k] = b;
+              }
             }
             if (sm['flow'] != null) {
               if (name != 'trip') {
@@ -3266,8 +3308,9 @@ class _Reader {
                 for (final k in const ['fill', 'foreground', 'border']) {
                   if (colour(pm, k, pat) case final c?) primary[k] = c;
                 }
-                if (number(pm, 'radius', pat, max: 400) case final r?)
+                if (number(pm, 'radius', pat, max: 400) case final r?) {
                   primary['radius'] = r;
+                }
                 style['primary'] = primary;
               }
             }
@@ -3342,8 +3385,9 @@ class _Reader {
                   max: 16,
                   pattern: RegExp(r'^[a-z][a-z ]{1,15}$'),
                 )
-                case final w?)
+                case final w?) {
               names.add(w);
+            }
           }
         }
         final trip = integer(m, 'trip', at, max: PackCore.maxPages - 1);
@@ -3354,10 +3398,12 @@ class _Reader {
           max: PackCore.maxPages,
           required: true,
         );
-        if (pl != null && m['names'] != null && names.length != pl.length)
+        if (pl != null && m['names'] != null && names.length != pl.length) {
           bad(_join(at, 'names'), 'One name for each page.');
-        if (pl != null && trip != null && trip >= pl.length)
+        }
+        if (pl != null && trip != null && trip >= pl.length) {
           bad(_join(at, 'trip'), 'Not one of the pages.');
+        }
         final pages = <List<PackElement>>[];
         if (pl != null) {
           for (final (i, p) in pl.indexed) {
@@ -3494,18 +3540,20 @@ class _Reader {
         if (list(m, 'colors', at, max: 4) case final cl?) {
           for (final (i, c) in cl.indexed) {
             if (colour({'c': c}, 'c', '$at.colors[$i]', required: true)
-                case final s?)
+                case final s?) {
               colors.add(s);
+            }
           }
         }
         final fields =
             str(m, 'fields', at, oneOf: const {'readouts', 'art'}) ??
             'readouts';
-        if (fields == 'art' && !waived(PackWaiver.artOwnFields))
+        if (fields == 'art' && !waived(PackWaiver.artOwnFields)) {
           bad(
             _join(at, 'fields'),
             'Art keeps every readout clear: only "readouts".',
           );
+        }
         if (rect == null) return null;
         return PackArt(
           at,

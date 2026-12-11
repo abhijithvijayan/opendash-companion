@@ -63,15 +63,18 @@ Future<String> packHandoff(
   String? tryIt,
   ({String json, String sig})? galleryIndex,
 }) async {
-  if (packs.isEmpty || packs.length > PackCore.maxPacks)
+  if (packs.isEmpty || packs.length > PackCore.maxPacks) {
     throw ArgumentError('1 to ${PackCore.maxPacks} packs');
+  }
   for (final p in packs) {
     if (!_space.hasMatch(p.space)) throw ArgumentError('space ${p.space}');
-    if (p.bytes.length > PackCore.maxBytes)
+    if (p.bytes.length > PackCore.maxBytes) {
       throw ArgumentError('a pack is at most 3 MB');
+    }
   }
-  if (tryIt != null && !packs.any((p) => p.sha == tryIt))
+  if (tryIt != null && !packs.any((p) => p.sha == tryIt)) {
     throw ArgumentError('try is not one of the packs');
+  }
   if (galleryIndex != null &&
       (utf8.encode(galleryIndex.json).length > kGalleryIndexMaxBytes ||
           utf8.encode(galleryIndex.sig).length > kGallerySigMaxBytes)) {
@@ -129,20 +132,26 @@ Future<String> ownPictureHandoff(
   double extra = 0,
   String side = 'both',
 }) async {
-  if (theme != 'classic' && theme != 'apex')
+  if (theme != 'classic' && theme != 'apex') {
     throw ArgumentError('only Classic and Apex take a picture');
-  if (dash == null && lock == null && remove.isEmpty)
+  }
+  if (dash == null && lock == null && remove.isEmpty) {
     throw ArgumentError('no picture or removal');
+  }
   if (remove.toSet().length != remove.length ||
-      remove.any((p) => !const {'dash', 'lock'}.contains(p)))
+      remove.any((p) => !const {'dash', 'lock'}.contains(p))) {
     throw ArgumentError('remove must name dash and/or lock');
-  if (!extra.isFinite || extra < 0 || extra > 0.4)
+  }
+  if (!extra.isFinite || extra < 0 || extra > 0.4) {
     throw ArgumentError('extra is 0 to 0.4');
-  if (!const {'dark', 'light', 'both'}.contains(side))
+  }
+  if (!const {'dark', 'light', 'both'}.contains(side)) {
     throw ArgumentError('side $side');
+  }
   for (final b in [?dash, ?lock]) {
-    if (b.length > kPictureMaxBytes)
+    if (b.length > kPictureMaxBytes) {
       throw ArgumentError('a picture is at most 8 MB');
+    }
   }
 
   final request = newThemeRequestId();
@@ -170,8 +179,9 @@ Future<String> ownPictureHandoff(
 }
 
 Future<void> _mkdir(Adb adb, String dir) async {
-  if ((await adb.shell('mkdir -p $kOpenDashInbox/$dir')).exitCode != 0)
+  if ((await adb.shell('mkdir -p $kOpenDashInbox/$dir')).exitCode != 0) {
     throw StateError('the scooter refused the folder');
+  }
 }
 
 /// The pending packs OpenDash has not taken yet, when they read.
@@ -192,8 +202,9 @@ Future<({List<Map<String, Object?>> packs, String? tryIt})?> _unreadPending(
           !_sha.hasMatch(sha) ||
           space is! String ||
           !_space.hasMatch(space) ||
-          name is! String)
+          name is! String) {
         return null;
+      }
       packs.add({
         'sha256': sha,
         'space': space,

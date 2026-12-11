@@ -168,8 +168,9 @@ Map<String, Object?>? parseBroadcastAnswer(String out) {
 /// data="{…}"` from an OpenDash that answered, `result=0` otherwise.
 RestartCheck parseRestartCheck(String out) {
   final j = parseBroadcastAnswer(out);
-  if (j == null || j['live'] is! bool || j['ok'] is! bool)
+  if (j == null || j['live'] is! bool || j['ok'] is! bool) {
     return RestartCheck.unknown;
+  }
   final why = j['why'];
   return RestartCheck(
     answered: true,

@@ -93,8 +93,9 @@ ReplaceDecision replaceDecision({
   List<String>? installed,
 }) {
   if (!present) return ReplaceDecision.none;
-  if (apk == null || installed == null || installed.isEmpty)
+  if (apk == null || installed == null || installed.isEmpty) {
     return ReplaceDecision.androidDecides;
+  }
   return installed.any(apk.contains)
       ? ReplaceDecision.none
       : ReplaceDecision.ask;
@@ -1050,8 +1051,9 @@ StepAction _helperBackOn(Adb adb) => (step, changed) async {
     final after = await adb.shell(
       'settings get secure enabled_accessibility_services',
     );
-    if (withHelperService(after.output) != null)
+    if (withHelperService(after.output) != null) {
       throw const StepWarning(kHelperNotOn);
+    }
   } on StepWarning {
     rethrow;
   } catch (e) {

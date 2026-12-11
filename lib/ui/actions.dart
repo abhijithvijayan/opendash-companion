@@ -97,10 +97,11 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
               beta: ref.read(betaChannelProvider),
             );
         final theme = result.theme;
-        if (theme == null)
+        if (theme == null) {
           throw StepWarning(
             result.error ?? 'The selected theme could not be prepared.',
           );
+        }
         var there = false;
         for (var i = 0; i < kInboxTries && !there; i++) {
           if (step.cancelled) throw const StepError('Stopped.');
@@ -110,10 +111,11 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
               0;
           if (!there) await Future<void>.delayed(kInboxPoll);
         }
-        if (!there)
+        if (!there) {
           throw const StepWarning(
             'OpenDash started, but did not make its theme inbox. The selected theme was not sent.',
           );
+        }
         final request = await packHandoff(
           adb,
           [theme.file],
@@ -134,10 +136,11 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
             request,
             cancelled: () => step.cancelled,
           );
-          if (receipt == null)
+          if (receipt == null) {
             throw const StepWarning(
               'OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.',
             );
+          }
           final issue = packReceiptProblem(
             receipt,
             names: {theme.file.sha: theme.name},

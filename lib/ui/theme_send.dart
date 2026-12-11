@@ -99,10 +99,11 @@ Future<void> sendPacks(
                 request,
                 cancelled: () => step.cancelled,
               );
-              if (receipt == null)
+              if (receipt == null) {
                 throw const StepWarning(
                   'OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.',
                 );
+              }
               final issue = packReceiptProblem(
                 receipt,
                 names: {for (final p in packs) p.file.sha: p.name},
@@ -259,10 +260,11 @@ Future<bool> _sendOwnPicture(
               request,
               cancelled: () => step.cancelled,
             );
-            if (receipt == null)
+            if (receipt == null) {
               throw const StepWarning(
                 'OpenDash has not confirmed the change. Stop and unlock the scooter, then check its screen before trying again.',
               );
+            }
             final issue = pictureReceiptProblem(receipt, parts: parts);
             if (issue != null) throw StepWarning(issue);
             step.detail = remove.isEmpty

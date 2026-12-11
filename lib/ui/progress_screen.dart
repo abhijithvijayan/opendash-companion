@@ -18,8 +18,9 @@ class ProgressScreen extends ConsumerWidget {
     // OpenDash is on the scooter: the moment to ask, once, for update
     // alerts; the card below asks again after each install until they're on.
     ref.listen(operationProvider, (prev, next) {
-      if ((prev?.running ?? false) && next != null && _installed(next))
+      if ((prev?.running ?? false) && next != null && _installed(next)) {
         askForUpdateAlertsOnce(ref);
+      }
     });
     final t = Theme.of(context);
     if (op == null) return const Scaffold();
