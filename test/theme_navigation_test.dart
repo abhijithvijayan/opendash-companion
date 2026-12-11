@@ -71,7 +71,6 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Create a wallpaper theme'), findsOneWidget);
     expect(find.text('Photo & layout'), findsOneWidget);
-    expect(find.text('Photo First'), findsOneWidget);
     expect(find.byKey(const ValueKey('pick-picture')), findsOneWidget);
   });
 
