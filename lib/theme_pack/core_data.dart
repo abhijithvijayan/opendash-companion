@@ -130,9 +130,10 @@ abstract final class PackCore {
   /// `StripStyle.band`.
   static const stripBand = Rect.fromLTWH(0, 696, 1280, 72);
 
-  /// Core's fallback Trunk key for layout packs that do not provide one. It
-  /// stays clear of the bottom navigation bar and the right-edge panel.
-  static const trunkKeyRect = Rect.fromLTWH(1100, 536, 112, 80);
+  /// Core's fallback Trunk key for layout packs that do not provide one.
+  /// The left gutter below the hero readout is reserved across dashboard
+  /// layouts; navigation arrows begin below it.
+  static const trunkKeyRect = Rect.fromLTWH(0, 488, 112, 80);
   static const trunkKeyGlassStrength = 0.68;
 
   /// `StripStyle.slotControls`, and the least room each takes a touch in

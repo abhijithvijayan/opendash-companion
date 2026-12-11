@@ -76,7 +76,7 @@
         "kind": "readout",
         "bind": "hero.text",
         "rect": [
-          72,
+          120,
           316,
           500,
           180
@@ -92,7 +92,7 @@
         "kind": "readout",
         "bind": "hero.unit",
         "rect": [
-          88,
+          120,
           500,
           220,
           42
@@ -108,7 +108,7 @@
         "kind": "readout",
         "bind": "battery.soc",
         "rect": [
-          80,
+          116,
           544,
           220,
           56

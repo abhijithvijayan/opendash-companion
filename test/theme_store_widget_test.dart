@@ -203,21 +203,15 @@ void main() {
         () => find.byKey(const ValueKey('crop')).evaluate().isNotEmpty,
       );
       expect(find.text('Edit your theme'), findsOneWidget);
-      await t.scrollUntilVisible(
-        find.text('Editing Saved ride'),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('Editing Saved ride'), findsOneWidget);
+      expect(find.byKey(const ValueKey('theme-studio-step-0')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pumpAndSettle();
       final parts = t.widget<SegmentedButton<MakeParts>>(
         find.byType(SegmentedButton<MakeParts>),
       );
       expect(parts.selected, {MakeParts.both});
-      await t.scrollUntilVisible(
-        find.byKey(const ValueKey('theme-name')),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
+      await t.ensureVisible(find.byKey(const ValueKey('theme-name')));
+      await t.pumpAndSettle();
       final name = t.widget<TextField>(
         find.byKey(const ValueKey('theme-name')),
       );
@@ -286,17 +280,9 @@ void main() {
         );
         await t.pump(const Duration(milliseconds: 300));
       }
-      await t.scrollUntilVisible(
-        find.textContaining('Picked from how light the picture is'),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await t.scrollUntilVisible(
-        find.byKey(const ValueKey('send-own')),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.textContaining('Readings are protected'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('own-result')), findsOneWidget);
       await t.ensureVisible(find.byKey(const ValueKey('theme-name')));
       await t.enterText(find.byKey(const ValueKey('theme-name')), 'River Sky');
       for (var i = 0; i < 30; i++) {
@@ -305,8 +291,8 @@ void main() {
         );
         await t.pump(const Duration(milliseconds: 200));
       }
-      await t.ensureVisible(find.byKey(const ValueKey('send-own')));
-      await t.pump();
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('send-own')));
       await settleIo(
         t,
@@ -320,12 +306,18 @@ void main() {
         ),
       ) as Map;
       final sha = pending['packs'][0]['sha256'] as String;
-      final bytes = adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
+      final bytes =
+          adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
       final pack = parsePack(bytes).pack!;
       expect(pack.id, 'river-sky');
       expect(pack.dash, isA<PackBase>());
       expect(isEditableOwnPack(pack), isTrue);
-      expect(adb.pushedBytes.containsKey('$kOpenDashInbox/own-picture-pending.json.part'), isFalse);
+      expect(
+        adb.pushedBytes.containsKey(
+          '$kOpenDashInbox/own-picture-pending.json.part',
+        ),
+        isFalse,
+      );
     },
   );
 
@@ -346,32 +338,29 @@ void main() {
         );
         await t.pump(const Duration(milliseconds: 200));
       }
-      await t.scrollUntilVisible(
-        find.byKey(const ValueKey('make-for-photoFirst')),
-        200,
-        scrollable: find.byType(Scrollable).last,
+      final photoFirstOption = find.byKey(
+        const ValueKey('make-for-photoFirst'),
       );
-      await t.tap(find.byKey(const ValueKey('make-for-photoFirst')));
+      await t.ensureVisible(photoFirstOption);
+      await t.pumpAndSettle();
+      await t.tap(photoFirstOption);
       await t.pumpAndSettle();
       expect(
-        t
-            .widget<ChoiceChip>(
-              find.byKey(const ValueKey('make-for-photoFirst')),
-            )
-            .selected,
-        isTrue,
+        find.descendant(
+          of: photoFirstOption,
+          matching: find.byIcon(Icons.radio_button_checked_rounded),
+        ),
+        findsOneWidget,
       );
       expect(find.byKey(const ValueKey('extra-shade')), findsNothing);
-      await t.scrollUntilVisible(
-        find.textContaining('compact readings, a custom layout'),
-        200,
-        scrollable: find.byType(Scrollable).last,
+      expect(
+        find.text('Compact readings leave more of the image clear.'),
+        findsOneWidget,
       );
-      await t.scrollUntilVisible(
-        find.byKey(const ValueKey('theme-name')),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const ValueKey('theme-name')));
+      await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('theme-name')), findsOneWidget);
       await t.enterText(find.byKey(const ValueKey('theme-name')), 'River Sky');
       for (var i = 0; i < 30; i++) {
@@ -398,6 +387,8 @@ void main() {
         isNotNull,
         reason: resultText,
       );
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('send-own')));
       await settleIo(
         t,

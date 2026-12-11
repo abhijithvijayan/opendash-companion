@@ -142,6 +142,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
         ],
       ),
       body: ListView(
+        key: const ValueKey('themes-screen-list'),
         padding: EdgeInsets.fromLTRB(
           20,
           8,

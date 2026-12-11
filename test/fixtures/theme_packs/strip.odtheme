@@ -165,7 +165,7 @@
     "kind": "shape",
     "shape": "rrect",
     "rect": [
-     80,
+     120,
      224,
      232,
      400
@@ -177,7 +177,7 @@
     "kind": "shape",
     "shape": "line",
     "rect": [
-     96,
+     120,
      488,
      200,
      2
@@ -289,7 +289,7 @@
     "kind": "readout",
     "bind": "battery.soc",
     "rect": [
-     96,
+     120,
      336,
      200,
      72
@@ -301,7 +301,7 @@
     "kind": "label",
     "text": "Battery",
     "rect": [
-     96,
+     120,
      416,
      200,
      32
@@ -313,7 +313,7 @@
     "kind": "bar",
     "bind": "power.fraction",
     "rect": [
-     96,
+     120,
      456,
      200,
      16
@@ -326,7 +326,7 @@
     "kind": "segments",
     "bind": "battery.level",
     "rect": [
-     96,
+     120,
      500,
      200,
      20
@@ -341,7 +341,7 @@
     "kind": "control",
     "name": "temps",
     "rect": [
-     96,
+     120,
      544,
      200,
      80

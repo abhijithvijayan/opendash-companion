@@ -906,11 +906,28 @@ class Pack {
 
   /// Whether this layout has an unconditional dashboard Trunk key. If not,
   /// core draws one in its fixed reserved location.
-  bool get hasDashboardTrunk => switch (dash) {
-    PackElements(:final elements) =>
-      _hasAlwaysTrunk(elements) || host.slots.values.any(_hasAlwaysTrunk),
-    _ => false,
-  };
+  bool get hasDashboardTrunk {
+    if (systemClassic) return true;
+    return switch (dash) {
+      PackElements(:final elements) =>
+        _hasAlwaysTrunk(elements) || host.slots.values.any(_hasAlwaysTrunk),
+      _ => false,
+    };
+  }
+
+  /// Whether a dashboard Trunk key appears while navigation is idle. Core
+  /// supplies its fallback only in the complementary navigation state.
+  bool get hasNavIdleDashboardTrunk {
+    if (systemClassic) return false;
+    return switch (dash) {
+      PackElements(:final elements) =>
+        _hasTrunkWhen(elements, 'navIdle') ||
+            host.slots.values.any(
+              (elements) => _hasTrunkWhen(elements, 'navIdle'),
+            ),
+      _ => false,
+    };
+  }
 
   /// Host layout actually used by the runtime and conformance check. The
   /// bundled Classic keeps its authored host; installed packs keep their
@@ -929,6 +946,20 @@ bool _hasAlwaysTrunk(List<PackElement> elements) {
         if (_hasAlwaysTrunk(children)) return true;
       default:
         break;
+    }
+  }
+  return false;
+}
+
+bool _hasTrunkWhen(List<PackElement> elements, String when) {
+  for (final element in elements) {
+    if (element is PackControl &&
+        element.name == 'trunkKey' &&
+        element.whens.any((condition) => condition.kind == when)) {
+      return true;
+    }
+    if (element case PackGroup(:final children)) {
+      if (_hasTrunkWhen(children, when)) return true;
     }
   }
   return false;

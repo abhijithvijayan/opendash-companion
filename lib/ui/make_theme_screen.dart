@@ -1018,9 +1018,9 @@ class _Result extends StatelessWidget {
 
 const _photoFirstRegions = <CoreRegion>[
   CoreRegion('elements[0].child[0]', Rect.fromLTWH(76, 232, 220, 80), 'text'),
-  CoreRegion('elements[1]', Rect.fromLTWH(72, 316, 500, 180), 'text'),
-  CoreRegion('elements[2]', Rect.fromLTWH(88, 500, 220, 42), 'text'),
-  CoreRegion('elements[3]', Rect.fromLTWH(80, 544, 220, 56), 'text'),
+  CoreRegion('elements[1]', Rect.fromLTWH(120, 316, 500, 180), 'text'),
+  CoreRegion('elements[2]', Rect.fromLTWH(120, 500, 220, 42), 'text'),
+  CoreRegion('elements[3]', Rect.fromLTWH(116, 544, 220, 56), 'text'),
   CoreRegion('elements[4]', Rect.fromLTWH(84, 600, 200, 26), 'text'),
   CoreRegion('elements[5]', Rect.fromLTWH(338, 544, 220, 56), 'text'),
   CoreRegion('elements[6]', Rect.fromLTWH(342, 600, 200, 26), 'text'),

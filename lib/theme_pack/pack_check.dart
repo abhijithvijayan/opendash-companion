@@ -796,7 +796,9 @@ class _Check {
             appsEntry: host.appsEntry,
             scene: scene,
             stripOnCharging: host.stripOnCharging,
-            reserveTrunkKey: !pack.hasDashboardTrunk,
+            reserveTrunkKey:
+                !pack.hasDashboardTrunk &&
+                (!pack.hasNavIdleDashboardTrunk || scene.nav),
           );
     for (final p in shown) {
       if (!p.coreCovers) continue;

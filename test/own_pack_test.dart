@@ -170,7 +170,7 @@ void main() {
     },
   );
 
-  test('own picture: dark and white pictures pass with per-region darkening under Classic and Apex', () {
+  test('own picture: dark photos pass and white photos are refused when contrast cannot be kept', () {
     expect(
       checkOwnPicture(
         'classic',
@@ -188,9 +188,9 @@ void main() {
       dash: false,
       lock: true,
     );
-    expect(r.refusals, isEmpty);
-    expect(r.scrims.keys, contains('lock.keypad'));
-    expect(r.scrims.values.any((s) => s > 0), isTrue);
+    expect(r.refusals, isNotEmpty);
+    expect(r.refusals.any((x) => x.where.contains('lock.keypad')), isTrue);
+    expect(r.refusals.every((x) => x.rule == PackRule.picture), isTrue);
     expect(r.scrims.values.every((s) => s <= PackCore.scrimMax), isTrue);
   });
 
@@ -291,7 +291,8 @@ void main() {
         bytes,
         decode: decodesAs(flat(255, 255, 255)),
       );
-      expect(white.refusals, isEmpty);
+      expect(white.refusals, isNotEmpty);
+      expect(white.refusals.every((x) => x.rule == PackRule.picture), isTrue);
       expect(
         (await checkPackBytes(
           bytes,
