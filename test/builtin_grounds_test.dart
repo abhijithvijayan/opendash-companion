@@ -78,28 +78,39 @@ void main() {
     expect(BuiltInGrounds.regions('apex'), BuiltInGrounds.apexProtected);
   });
 
-  test('near-ink pictures pass and unsafe white pictures are refused for every dark palette', () {
-    for (final theme in ['classic', 'apex']) {
-      expect(
-        checkGroundUnder(
+  test(
+    'near-ink pictures pass and local glass uses safe built-in palettes',
+    () {
+      for (final theme in ['classic', 'apex']) {
+        expect(
+          checkGroundUnder(
+            BuiltInGrounds.regions(theme),
+            BuiltInGrounds.palettes(theme, 'dark'),
+            flat(8, 10, 14),
+          ).refusals,
+          isEmpty,
+        );
+        final white = checkGroundUnder(
           BuiltInGrounds.regions(theme),
           BuiltInGrounds.palettes(theme, 'dark'),
-          flat(8, 10, 14),
-        ).refusals,
-        isEmpty,
-      );
-      final white = checkGroundUnder(
-        BuiltInGrounds.regions(theme),
-        BuiltInGrounds.palettes(theme, 'dark'),
-        flat(255, 255, 255),
-      );
-      expect(white.refusals, isNotEmpty, reason: theme);
-      expect(
-        white.refusals.every((r) => r.rule == PackRule.picture),
-        isTrue,
-        reason: theme,
-      );
-      expect(white.scrims.values.every((s) => s <= PackCore.scrimMax), isTrue);
-    }
-  });
+          flat(255, 255, 255),
+        );
+        if (theme == 'classic') {
+          expect(white.refusals, isNotEmpty, reason: theme);
+          expect(
+            white.refusals.every((r) => r.rule == PackRule.picture),
+            isTrue,
+            reason: theme,
+          );
+        } else {
+          expect(white.refusals, isEmpty, reason: white.refusals.join('\n'));
+          expect(white.scrims.values.any((strength) => strength > 0), isTrue);
+        }
+        expect(
+          white.scrims.values.every((s) => s <= PackCore.scrimMax),
+          isTrue,
+        );
+      }
+    },
+  );
 }

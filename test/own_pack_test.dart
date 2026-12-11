@@ -113,7 +113,7 @@ void main() {
         ),
       ) as Map;
       expect(j['appearance'], 'light');
-      expect((j['palettes'] as List).single['colors']['ink'], '#F2F4F7');
+      expect((j['palettes'] as List).single['colors']['ink'], '#EAF1F8');
       expect(j.containsKey('background'), isFalse);
       expect(parsePack(utf8.encode(jsonEncode(j))).refusals, isEmpty);
       expect(
@@ -170,7 +170,7 @@ void main() {
     },
   );
 
-  test('own picture: dark photos pass and white photos are refused when contrast cannot be kept', () {
+  test('own picture: local glass keeps white photos readable', () {
     expect(
       checkOwnPicture(
         'classic',
@@ -188,9 +188,8 @@ void main() {
       dash: false,
       lock: true,
     );
-    expect(r.refusals, isNotEmpty);
-    expect(r.refusals.any((x) => x.where.contains('lock.keypad')), isTrue);
-    expect(r.refusals.every((x) => x.rule == PackRule.picture), isTrue);
+    expect(r.refusals, isEmpty, reason: r.refusals.join('\n'));
+    expect(r.scrims.values.any((strength) => strength > 0), isTrue);
     expect(r.scrims.values.every((s) => s <= PackCore.scrimMax), isTrue);
   });
 
@@ -291,8 +290,7 @@ void main() {
         bytes,
         decode: decodesAs(flat(255, 255, 255)),
       );
-      expect(white.refusals, isNotEmpty);
-      expect(white.refusals.every((x) => x.rule == PackRule.picture), isTrue);
+      expect(white.refusals, isEmpty, reason: white.refusals.join('\n'));
       expect(
         (await checkPackBytes(
           bytes,

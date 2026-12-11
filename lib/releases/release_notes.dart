@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.6': [
+    ReleaseNoteSection('Wallpaper themes', [
+      'The editor finds a readable layout and palette for more photos.',
+      'Auto dimming uses only what is needed to keep dashboard readings clear.',
+    ]),
+  ],
   '0.5.4-beta.5': [
     ReleaseNoteSection('Wallpaper themes', [
       'Photo First layouts keep the speed, mode, battery and Trunk controls clear.',

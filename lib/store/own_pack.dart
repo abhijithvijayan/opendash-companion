@@ -17,6 +17,17 @@ typedef GroundChecked = ({
   Map<String, double> scrims,
 });
 
+String? _photoFirstTemplate;
+
+Future<String> _loadPhotoFirstTemplate() async {
+  final cached = _photoFirstTemplate;
+  if (cached != null) return cached;
+  final loaded = await rootBundle.loadString(
+    'assets/theme-templates/photo-first.json',
+  );
+  return _photoFirstTemplate ??= loaded;
+}
+
 /// An id for a pack named [name]: lower case, dashes, 3 to 24, starting with
 /// a letter and never a built-in theme's. Null when [name] has no letter or
 /// digit to make one from.
@@ -43,20 +54,21 @@ Map<String, String> _colors(PackColors c) => {
   if (c.brand case final b?) 'brand': _hex(b),
 };
 
-/// Classic's palette a picture for [side] (`dark` or `light`) goes under.
+/// Palette a picture theme uses for [side] (`dark` or `light`). The day
+/// variant separates NORMAL and HYPER for riders with deuteranopia.
 PackPalette ownPalette(String side) =>
-    side == 'light' ? BuiltInGrounds.classicDay : BuiltInGrounds.classicNight;
+    side == 'light' ? BuiltInGrounds.wallpaperDay : BuiltInGrounds.classicNight;
 
-/// Mirrors OpenDash's translucent range for wallpaper readability surfaces.
+/// Mirrors OpenDash's local-glass range for wallpaper readability surfaces.
 double wallpaperGlassOpacity(double strength) => strength <= 0
     ? 0
-    : 0.10 + (0.42 - 0.10) * strength.clamp(0.0, 1.0).toDouble();
+    : 0.10 + (0.90 - 0.10) * strength.clamp(0.0, 1.0).toDouble();
 
 /// The palettes a wallpaper pack carries under [side]. A `both` pack keeps
 /// one stable theme id and switches palettes with OpenDash's day/night mode.
 List<PackPalette> ownPalettes(String side) => switch (side) {
-  'light' => [BuiltInGrounds.classicDay],
-  'both' => [BuiltInGrounds.classicNight, BuiltInGrounds.classicDay],
+  'light' => [BuiltInGrounds.wallpaperDay],
+  'both' => [BuiltInGrounds.classicNight, BuiltInGrounds.wallpaperDay],
   _ => [BuiltInGrounds.classicNight],
 };
 
@@ -174,48 +186,30 @@ bool isEditableCompanionPack(Pack pack) =>
 Future<GroundChecked> checkPackPictureOffThread(
   Pack pack,
   Map<String, PackPicture> pictures,
+) async => (await checkPackPicturesOffThread(pack, [pictures])).single;
+
+/// Measures the layout once, then checks several candidate image treatments
+/// in one worker isolate.
+Future<List<GroundChecked>> checkPackPicturesOffThread(
+  Pack pack,
+  List<Map<String, PackPicture>> pictures,
+) async => (await checkPackOptionPicturesOffThread([pack], [pictures])).single;
+
+/// Measures each layout on the UI isolate, then checks all layout and picture
+/// combinations together in one worker isolate.
+Future<List<List<GroundChecked>>> checkPackOptionPicturesOffThread(
+  List<Pack> packs,
+  List<List<Map<String, PackPicture>>> picturesByPack,
 ) async {
   final sizes = <String, Size>{};
   const pixel = [0, 0, 0, 255];
-  checkPackFully(
-    pack,
-    pictures: {
-      for (final key in pictures.keys)
-        key: PackPicture(1, 1, Uint8List.fromList(pixel)),
-    },
-    measure:
-        (
-          text, {
-          required family,
-          required size,
-          required weight,
-          required tabular,
-          spacing = 0,
-          height,
-        }) {
-          return sizes[_measureKey(
-            text,
-            family,
-            size,
-            weight,
-            tabular,
-            spacing,
-            height,
-          )] = painterMeasure(
-            text,
-            family: family,
-            size: size,
-            weight: weight,
-            tabular: tabular,
-            spacing: spacing,
-            height: height,
-          );
-        },
-  );
-  return Isolate.run(
-    () => checkPackFully(
-      pack,
-      pictures: pictures,
+  for (var i = 0; i < packs.length; i++) {
+    checkPackFully(
+      packs[i],
+      pictures: {
+        for (final key in picturesByPack[i].expand((p) => p.keys).toSet())
+          key: PackPicture(1, 1, Uint8List.fromList(pixel)),
+      },
       measure:
           (
             text, {
@@ -225,18 +219,58 @@ Future<GroundChecked> checkPackPictureOffThread(
             required tabular,
             spacing = 0,
             height,
-          }) =>
-              sizes[_measureKey(
-                text,
-                family,
-                size,
-                weight,
-                tabular,
-                spacing,
-                height,
-              )] ??
-              Size.infinite,
-    ),
+          }) {
+            return sizes[_measureKey(
+              text,
+              family,
+              size,
+              weight,
+              tabular,
+              spacing,
+              height,
+            )] = painterMeasure(
+              text,
+              family: family,
+              size: size,
+              weight: weight,
+              tabular: tabular,
+              spacing: spacing,
+              height: height,
+            );
+          },
+    );
+  }
+  return Isolate.run(
+    () => [
+      for (var i = 0; i < packs.length; i++)
+        [
+          for (final pictureSet in picturesByPack[i])
+            checkPackFully(
+              packs[i],
+              pictures: pictureSet,
+              measure:
+                  (
+                    text, {
+                    required family,
+                    required size,
+                    required weight,
+                    required tabular,
+                    spacing = 0,
+                    height,
+                  }) =>
+                      sizes[_measureKey(
+                        text,
+                        family,
+                        size,
+                        weight,
+                        tabular,
+                        spacing,
+                        height,
+                      )] ??
+                      Size.infinite,
+            ),
+        ],
+    ],
   );
 }
 
@@ -261,9 +295,7 @@ Future<Uint8List> photoFirstPackBytes({
   required bool dash,
   required bool lock,
 }) async {
-  final j = jsonDecode(
-    await rootBundle.loadString('assets/theme-templates/photo-first.json'),
-  ) as Map<String, dynamic>;
+  final j = jsonDecode(await _loadPhotoFirstTemplate()) as Map<String, dynamic>;
   final palettes = _paletteJson(side);
   j['id'] = id;
   j['version'] = version;

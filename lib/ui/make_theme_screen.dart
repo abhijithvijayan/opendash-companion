@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -66,6 +65,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   String? _side;
   bool _sideChosen = false;
   bool _previewLight = false;
+  bool _autoOptions = true;
+  double _shade = 0;
+  bool _autoShade = true;
   final _name = TextEditingController();
   String? _pickError;
 
@@ -90,9 +92,13 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _side = pack.appearance;
       _sideChosen = true;
       _name.text = pack.name;
-      _load(pack.assets['picture']!.data, preserveSide: true);
+      _load(
+        pack.assets['picture']!.data,
+        preserveSide: true,
+        autoOptions: false,
+      );
     } else if (widget.initial case final b?) {
-      _load(b);
+      _load(b, autoOptions: true);
     }
     _name.addListener(() => setState(() {}));
   }
@@ -133,10 +139,14 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       );
       return;
     }
-    await _load(picked.bytes!, preserveSide: widget.editing != null);
+    await _load(picked.bytes!, autoOptions: true);
   }
 
-  Future<void> _load(Uint8List bytes, {bool preserveSide = false}) async {
+  Future<void> _load(
+    Uint8List bytes, {
+    bool preserveSide = false,
+    required bool autoOptions,
+  }) async {
     final img = await decodePicture(bytes);
     if (!mounted) return img?.dispose();
     if (img == null) {
@@ -150,6 +160,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _pickError = null;
       _image = img;
       _frame = CropFrame(Size(img.width.toDouble(), img.height.toDouble()));
+      _autoOptions = autoOptions;
+      _shade = 0;
+      _autoShade = true;
       if (!preserveSide) {
         _sideChosen = false;
         _side = null;
@@ -160,6 +173,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   }
 
   void _changed() {
+    _generation++;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 250), _check);
     setState(() => _checking = true);
@@ -169,31 +183,313 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     final img = _image, frame = _frame;
     if (img == null || frame == null) return;
     final gen = ++_generation;
-    final plain = await renderCrop(img, frame.rect, size: _liveSize);
-    if (!_sideChosen) _side = sideFor(plain.rgba);
-    final side = _sideNow, theme = _theme, dash = _dash, lock = _lock;
-    final result = _for == MakeFor.photoFirst
-        ? await _livePhotoFirstCheck(
+    final dash = _dash, lock = _lock;
+
+    if (_autoOptions) {
+      final choice = await _autoChooseOptions(
+        img,
+        frame,
+        dash: dash,
+        lock: lock,
+      );
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _for = choice.layout;
+        _side = choice.side;
+        _sideChosen = true;
+        _previewLight = choice.previewLight;
+        _shade = choice.shade;
+        _result = choice.result;
+        _checking = false;
+      });
+      return;
+    }
+
+    const autoShades = [
+      0.0,
+      0.05,
+      0.10,
+      0.15,
+      0.20,
+      0.25,
+      0.30,
+      0.35,
+      0.40,
+      0.45,
+      0.50,
+      0.55,
+      0.60,
+      0.65,
+      0.70,
+      0.75,
+      0.80,
+    ];
+    var shades = _autoShade ? autoShades : [_shade];
+    final base = await renderCrop(
+      img,
+      frame.rect,
+      size: _liveSize,
+      scrim: const Color(0xFF000000),
+      scrimAlpha: _autoShade ? 0 : _shade,
+    );
+    final side = _sideChosen ? _sideNow : sideFor(base.rgba);
+    final bytes = _for == MakeFor.photoFirst
+        ? await photoFirstPackBytes(
+            id: 'photo-preview',
+            version: 1,
+            name: 'Photo First preview',
             side: side,
-            png: plain.png,
-            picture: plain.rgba,
+            png: base.png,
             dash: dash,
             lock: lock,
           )
-        : await _liveCheck(
-            pack: true,
-            theme: theme,
+        : ownPackBytes(
+            id: 'photo-preview',
+            version: 1,
+            name: 'Photo preview',
             side: side,
-            picture: plain.rgba,
+            png: base.png,
             dash: dash,
             lock: lock,
-            extra: 0,
           );
+    final parsed = parsePack(bytes);
+    final pack = parsed.pack;
+    late final List<GroundChecked> checked;
+    if (pack == null) {
+      checked = List<GroundChecked>.generate(
+        shades.length,
+        (_) => (refusals: parsed.refusals, scrims: const <String, double>{}),
+      );
+    } else if (!_autoShade) {
+      checked = [
+        await checkPackPictureOffThread(pack, {'picture': base.rgba}),
+      ];
+    } else {
+      final zero = await checkPackPictureOffThread(pack, {
+        'picture': base.rgba,
+      });
+      if (zero.refusals.isEmpty) {
+        shades = const [0];
+        checked = [zero];
+      } else {
+        final laterShades = autoShades.skip(1).toList();
+        final laterChecks = await checkPackPicturesOffThread(pack, [
+          for (final shade in laterShades)
+            {'picture': _shadePicture(base.rgba, shade)},
+        ]);
+        checked = [zero, ...laterChecks];
+      }
+    }
+    var selected = 0;
+    for (var i = 0; i < checked.length; i++) {
+      if (checked[i].refusals.isEmpty) {
+        selected = i;
+        break;
+      }
+      if (checked[i].refusals.length < checked[selected].refusals.length) {
+        selected = i;
+      }
+    }
+    final alpha = shades[selected];
+    final chosen = checked[selected];
     if (!mounted || gen != _generation) return;
     setState(() {
-      _result = result;
+      _shade = alpha;
+      if (!_sideChosen) _side = side;
+      _result = chosen;
       _checking = false;
     });
+  }
+
+  /// Try every layout and palette at several overlay strengths, then start
+  /// with the least intrusive combination that passes the same checker used
+  /// when the finished pack is sent.
+  Future<
+    ({
+      MakeFor layout,
+      String side,
+      bool previewLight,
+      double shade,
+      GroundChecked result,
+    })
+  >
+  _autoChooseOptions(
+    ui.Image image,
+    CropFrame frame, {
+    required bool dash,
+    required bool lock,
+  }) async {
+    final rendered = await renderCrop(image, frame.rect, size: _liveSize);
+    const shades = [
+      0.0,
+      0.05,
+      0.10,
+      0.15,
+      0.20,
+      0.25,
+      0.30,
+      0.35,
+      0.40,
+      0.45,
+      0.50,
+      0.55,
+      0.60,
+      0.65,
+      0.70,
+      0.75,
+      0.80,
+    ];
+    final prepared =
+        <
+          ({
+            MakeFor layout,
+            String side,
+            Pack? pack,
+            List<PackRefusal> refusals,
+          })
+        >[];
+
+    for (final layout in MakeFor.values) {
+      for (final side in const ['both', 'dark', 'light']) {
+        final bytes = layout == MakeFor.photoFirst
+            ? await photoFirstPackBytes(
+                id: 'photo-preview',
+                version: 1,
+                name: 'Photo First preview',
+                side: side,
+                png: rendered.png,
+                dash: dash,
+                lock: lock,
+              )
+            : ownPackBytes(
+                id: 'photo-preview',
+                version: 1,
+                name: 'Photo preview',
+                side: side,
+                png: rendered.png,
+                dash: dash,
+                lock: lock,
+              );
+        final parsed = parsePack(bytes);
+        prepared.add((
+          layout: layout,
+          side: side,
+          pack: parsed.pack,
+          refusals: parsed.refusals,
+        ));
+      }
+    }
+
+    GroundChecked withLayoutScrims(MakeFor layout, GroundChecked result) =>
+        layout == MakeFor.photoFirst && dash
+        ? (
+            refusals: result.refusals,
+            scrims: {
+              ...result.scrims,
+              'dash.host.trunkKey': PackCore.trunkKeyGlassStrength,
+            },
+          )
+        : result;
+
+    final validOptions = prepared
+        .where((option) => option.pack != null)
+        .toList();
+    final validZeroChecks = await checkPackOptionPicturesOffThread(
+      [for (final option in validOptions) option.pack!],
+      [
+        for (final _ in validOptions)
+          [
+            {'picture': rendered.rgba},
+          ],
+      ],
+    );
+    final options =
+        <({MakeFor layout, String side, double shade, GroundChecked result})>[];
+    var validIndex = 0;
+    for (final option in prepared) {
+      final result = option.pack == null
+          ? (refusals: option.refusals, scrims: const <String, double>{})
+          : validZeroChecks[validIndex++].single;
+      options.add((
+        layout: option.layout,
+        side: option.side,
+        shade: 0,
+        result: withLayoutScrims(option.layout, result),
+      ));
+    }
+
+    // Zero overlay is the least-dimmed result possible. If any option passes,
+    // choose among those now and avoid checking darker versions needlessly.
+    if (options.any((option) => option.result.refusals.isEmpty)) {
+      options.removeWhere((option) => option.result.refusals.isNotEmpty);
+    } else {
+      final shadedOptions = prepared
+          .where((option) => option.pack != null)
+          .toList();
+      final validShadedChecks = await checkPackOptionPicturesOffThread(
+        [for (final option in shadedOptions) option.pack!],
+        [
+          for (final _ in shadedOptions)
+            [
+              for (final shade in shades.skip(1))
+                {'picture': _shadePicture(rendered.rgba, shade)},
+            ],
+        ],
+      );
+      var shadedIndex = 0;
+      for (var optionIndex = 0; optionIndex < prepared.length; optionIndex++) {
+        final option = prepared[optionIndex];
+        final checks = option.pack == null
+            ? [
+                for (final _ in shades.skip(1))
+                  (refusals: option.refusals, scrims: const <String, double>{}),
+              ]
+            : validShadedChecks[shadedIndex++];
+        for (var shadeIndex = 1; shadeIndex < shades.length; shadeIndex++) {
+          options.add((
+            layout: option.layout,
+            side: option.side,
+            shade: shades[shadeIndex],
+            result: withLayoutScrims(option.layout, checks[shadeIndex - 1]),
+          ));
+        }
+      }
+    }
+
+    double glassCost(GroundChecked result) =>
+        result.scrims.values.fold(0, (total, strength) => total + strength);
+    int compare(
+      ({MakeFor layout, String side, double shade, GroundChecked result}) a,
+      ({MakeFor layout, String side, double shade, GroundChecked result}) b,
+    ) {
+      final aPasses = a.result.refusals.isEmpty;
+      final bPasses = b.result.refusals.isEmpty;
+      if (aPasses != bPasses) return aPasses ? -1 : 1;
+      if (!aPasses && a.result.refusals.length != b.result.refusals.length) {
+        return a.result.refusals.length.compareTo(b.result.refusals.length);
+      }
+      final shadeOrder = a.shade.compareTo(b.shade);
+      if (shadeOrder != 0) return shadeOrder;
+      final glassOrder = glassCost(a.result).compareTo(glassCost(b.result));
+      if (glassOrder != 0) return glassOrder;
+      final paletteOrder = (a.side == 'both' ? 0 : 1).compareTo(
+        b.side == 'both' ? 0 : 1,
+      );
+      if (paletteOrder != 0) return paletteOrder;
+      return (a.layout == MakeFor.photoFirst ? 0 : 1).compareTo(
+        b.layout == MakeFor.photoFirst ? 0 : 1,
+      );
+    }
+
+    options.sort(compare);
+    final best = options.first;
+    return (
+      layout: best.layout,
+      side: best.side,
+      previewLight: best.side == 'light',
+      shade: best.shade,
+      result: best.result,
+    );
   }
 
   String? get _packId => widget.editing?.id ?? packIdFrom(_name.text);
@@ -215,29 +511,97 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       previous: widget.editing?.version,
     );
     final side = _sideNow;
+    final name = cleanText(_name.text, 24);
+    final dash = _dash, lock = _lock;
+
+    Future<({Uint8List bytes, String side})> buildAt(
+      double scale,
+      double shade,
+    ) async {
+      final rendered = await renderCrop(
+        img,
+        frame.rect,
+        size: kPanel * scale,
+        scrim: const Color(0xFF000000),
+        scrimAlpha: shade,
+      );
+      final packSide = _sideChosen ? side : sideFor(rendered.rgba);
+      final Uint8List bytes;
+      if (_for == MakeFor.photoFirst) {
+        bytes = await photoFirstPackBytes(
+          id: id,
+          version: version,
+          name: name,
+          side: packSide,
+          png: rendered.png,
+          dash: dash,
+          lock: lock,
+        );
+      } else {
+        bytes = ownPackBytes(
+          id: id,
+          version: version,
+          name: name,
+          side: packSide,
+          png: rendered.png,
+          dash: dash,
+          lock: lock,
+        );
+      }
+      return (bytes: bytes, side: packSide);
+    }
+
     for (final scale in const [1.0, 0.8, 0.64, 0.5]) {
-      final r = await renderCrop(img, frame.rect, size: kPanel * scale);
-      final bytes = _for == MakeFor.photoFirst
-          ? await photoFirstPackBytes(
-              id: id,
-              version: version,
-              name: cleanText(_name.text, 24),
-              side: side,
-              png: r.png,
-              dash: _dash,
-              lock: _lock,
-            )
-          : ownPackBytes(
-              id: id,
-              version: version,
-              name: cleanText(_name.text, 24),
-              side: side,
-              png: r.png,
-              dash: _dash,
-              lock: _lock,
-            );
+      final built = await buildAt(scale, _shade);
+      final bytes = built.bytes;
       if (bytes.length > PackCore.maxBytes) continue;
       final checked = await checkPackBytes(bytes);
+      if (checked.refusals.isNotEmpty && _autoShade && _shade < 0.8) {
+        var lower = _shade;
+        var upper = 0.8;
+        var chosen = await buildAt(scale, upper);
+        var chosenBytes = chosen.bytes;
+        if (chosenBytes.length <= PackCore.maxBytes) {
+          var chosenCheck = await checkPackBytes(chosenBytes);
+          if (chosenCheck.refusals.isEmpty) {
+            for (var i = 0; i < 5; i++) {
+              final middle = (lower + upper) / 2;
+              final candidate = await buildAt(scale, middle);
+              final candidateBytes = candidate.bytes;
+              if (candidateBytes.length > PackCore.maxBytes) {
+                lower = middle;
+                continue;
+              }
+              final candidateCheck = await checkPackBytes(candidateBytes);
+              if (candidateCheck.refusals.isEmpty) {
+                upper = middle;
+                chosenBytes = candidateBytes;
+                chosen = candidate;
+                chosenCheck = candidateCheck;
+              } else {
+                lower = middle;
+              }
+            }
+            if (mounted) {
+              setState(() {
+                _shade = upper;
+                if (!_sideChosen) _side = chosen.side;
+              });
+            }
+            return (
+              bytes: chosenBytes,
+              id: id,
+              version: version,
+              refusal: chosenCheck.refusals.isEmpty
+                  ? null
+                  : plainRefusal(chosenCheck.refusals.first),
+            );
+          }
+        }
+      }
+      if (mounted && !_sideChosen && _side != built.side) {
+        setState(() => _side = built.side);
+      }
       return (
         bytes: bytes,
         id: id,
@@ -366,7 +730,14 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     };
     final primaryLabel = switch (_step) {
       0 => img == null ? 'Choose a photo first' : 'Continue',
-      1 => _passes ? 'Review theme' : 'Fix the checks to continue',
+      1 =>
+        _passes
+            ? 'Review theme'
+            : _checking
+            ? 'Checking photo…'
+            : (_result?.refusals.isNotEmpty ?? false)
+            ? 'Adjust photo to pass checks'
+            : 'Name your theme',
       _ =>
         readyToSend
             ? 'Try on scooter'
@@ -386,6 +757,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           ? BuiltInGrounds.regions(_theme)
           : PackCore.lockRegions,
       scrim: _ink,
+      backgroundShade: _shade,
       scrims: _checking ? const {} : (_result?.scrims ?? const {}),
       scrimPrefix: _dash ? 'dash' : 'lock',
       photoFirst: _for == MakeFor.photoFirst && _dash,
@@ -477,7 +849,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                 layout: option,
                 selected: _for == option,
                 onTap: () {
-                  setState(() => _for = option);
+                  setState(() {
+                    _for = option;
+                    _autoOptions = false;
+                  });
                   _changed();
                 },
               ),
@@ -552,9 +927,62 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                 _side = selection.single;
                 _sideChosen = true;
                 _previewLight = selection.single == 'light';
+                _autoOptions = false;
               });
               _changed();
             },
+          ),
+        ),
+        const SizedBox(height: 12),
+        _StudioSection(
+          title: 'Background dimming',
+          subtitle: _autoShade
+              ? 'Auto applies the least black overlay needed for readable dashboard content.'
+              : 'Darken the photo until the dashboard checks pass.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _checking
+                          ? 'Checking the photo…'
+                          : '${(_shade * 100).round()}% dark overlay',
+                      style: t.textTheme.bodyMedium,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _autoShade
+                        ? null
+                        : () {
+                            setState(() {
+                              _autoShade = true;
+                              _autoOptions = false;
+                            });
+                            _changed();
+                          },
+                    icon: const Icon(Icons.auto_awesome_rounded),
+                    label: const Text('Auto'),
+                  ),
+                ],
+              ),
+              Slider(
+                value: _shade.clamp(0.0, 0.8).toDouble(),
+                min: 0,
+                max: 0.8,
+                divisions: 32,
+                label: '${(_shade * 100).round()}%',
+                onChanged: (value) {
+                  setState(() {
+                    _shade = value;
+                    _autoShade = false;
+                    _autoOptions = false;
+                  });
+                  _changed();
+                },
+              ),
+            ],
           ),
         ),
         if (_sideNow == 'both') ...[
@@ -596,7 +1024,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Only readings that need help get a small frosted glass backing. The wallpaper stays visible while stopped and riding.',
+          'The chosen overlay is included in this theme. Readings can still get their own small frosted glass backing where needed.',
           style: muted,
         ),
       ],
@@ -757,6 +1185,17 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       ),
     );
   }
+}
+
+PackPicture _shadePicture(PackPicture source, double shade) {
+  final pixels = Uint8List.fromList(source.rgba);
+  final brightness = 1 - shade;
+  for (var i = 0; i < pixels.length; i += 4) {
+    pixels[i] = (pixels[i] * brightness).round();
+    pixels[i + 1] = (pixels[i + 1] * brightness).round();
+    pixels[i + 2] = (pixels[i + 2] * brightness).round();
+  }
+  return PackPicture(source.width, source.height, pixels);
 }
 
 class _PhotoEmptyState extends StatelessWidget {
@@ -1011,8 +1450,8 @@ class _Result extends StatelessWidget {
   static String _readable(GroundChecked r) {
     final most = r.scrims.values.fold(0.0, math.max);
     return most == 0
-        ? 'Your photo stays clear behind the dashboard readings.'
-        : 'Only readings that need contrast use frosted glass. Your photo stays visible while stopped and riding.';
+        ? 'Dashboard readings pass the contrast checks.'
+        : 'Dashboard readings pass with frosted glass where needed.';
   }
 }
 
@@ -1043,6 +1482,7 @@ class _CropView extends StatelessWidget {
     required this.frame,
     required this.regions,
     required this.scrim,
+    required this.backgroundShade,
     required this.scrims,
     required this.scrimPrefix,
     required this.photoFirst,
@@ -1054,6 +1494,7 @@ class _CropView extends StatelessWidget {
   final CropFrame frame;
   final List<CoreRegion> regions;
   final Color scrim;
+  final double backgroundShade;
   final Map<String, double> scrims;
   final String scrimPrefix;
   final bool photoFirst, light;
@@ -1075,6 +1516,11 @@ class _CropView extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               CustomPaint(painter: _CropPainter(image, frame.rect)),
+              if (backgroundShade > 0)
+                ColoredBox(
+                  color: const Color(0xFF000000)
+                      .withValues(alpha: backgroundShade),
+                ),
               for (final region in regions)
                 if ((scrims['$scrimPrefix.${region.id}'] ?? 0) > 0)
                   _CropGlass(
@@ -1303,63 +1749,3 @@ class _CropDashboardPainter extends CustomPainter {
       old.photoFirst != photoFirst ||
       old.light != light;
 }
-
-/// Off the UI thread. A pack has its one palette and its shade drawn in.
-Future<GroundChecked> _livePhotoFirstCheck({
-  required String side,
-  required Uint8List png,
-  required PackPicture picture,
-  required bool dash,
-  required bool lock,
-}) async {
-  final bytes = await photoFirstPackBytes(
-    id: 'photo-preview',
-    version: 1,
-    name: 'Photo First preview',
-    side: side,
-    png: png,
-    dash: dash,
-    lock: lock,
-  );
-  final parsed = parsePack(bytes);
-  final pack = parsed.pack;
-  if (pack == null) {
-    return (refusals: parsed.refusals, scrims: const <String, double>{});
-  }
-  final checked = await checkPackPictureOffThread(pack, {'picture': picture});
-  return (
-    refusals: checked.refusals,
-    scrims: {
-      ...checked.scrims,
-      if (dash) 'dash.host.trunkKey': PackCore.trunkKeyGlassStrength,
-    },
-  );
-}
-
-Future<GroundChecked> _liveCheck({
-  required bool pack,
-  required String theme,
-  required String side,
-  required PackPicture picture,
-  required bool dash,
-  required bool lock,
-  required double extra,
-}) => Isolate.run(
-  () => pack
-      ? checkOwnPicture(
-          'classic',
-          side,
-          picture,
-          dash: dash,
-          lock: lock,
-          palettes: ownPalettes(side),
-        )
-      : checkOwnPicture(
-          theme,
-          side,
-          picture,
-          dash: dash,
-          lock: lock,
-          extra: extra,
-        ),
-);

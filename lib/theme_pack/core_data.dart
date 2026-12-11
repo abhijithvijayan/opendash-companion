@@ -35,11 +35,9 @@ abstract final class PackCore {
       touchPrimary = 88.0,
       touchCritical = 112.0;
   static const textContrast = 4.5, gaugeContrast = 3.0;
-  // A photo is decoration. If a reading needs contrast, use a translucent
-  // local frost; never replace the picture with an opaque per-element card.
-  /// Small local frost used to keep readings legible over rider wallpapers.
-  /// A checker strength of 0..1 maps to this deliberately translucent range.
-  static const glassBlur = 12.0, glassMinOpacity = 0.10, glassMaxOpacity = 0.42;
+  // Keep the photo across the screen and shade only the local reading areas.
+  /// The maximum remains translucent so the photo still shows through locally.
+  static const glassBlur = 12.0, glassMinOpacity = 0.10, glassMaxOpacity = 0.90;
   static const scrimStep = 0.05, scrimMax = 1.0;
 
   static double glassOpacity(double strength) => strength <= 0
