@@ -46,9 +46,9 @@
         "kind": "control",
         "name": "modeBadge",
         "rect": [
-          76,
-          232,
-          220,
+          144,
+          216,
+          240,
           80
         ],
         "style": {
@@ -61,14 +61,15 @@
             "rect": [
               0,
               0,
-              220,
+              240,
               80
             ],
             "size": 26,
             "family": "Chakra Petch",
             "weight": 600,
             "color": "mode",
-            "align": "center"
+            "align": "left",
+            "lineHeight": 1.0
           }
         ]
       },
@@ -76,133 +77,106 @@
         "kind": "readout",
         "bind": "hero.text",
         "rect": [
-          120,
-          316,
-          500,
-          180
+          144,
+          304,
+          560,
+          132
         ],
         "size": 132,
         "family": "Chakra Petch",
         "weight": 600,
         "color": "bone",
         "align": "left",
-        "tabular": true
+        "tabular": true,
+        "lineHeight": 1.0
       },
       {
         "kind": "readout",
         "bind": "hero.unit",
         "rect": [
-          120,
-          500,
-          220,
-          42
+          144,
+          469,
+          104,
+          48
         ],
-        "size": 27,
+        "size": 26,
         "family": "Chakra Petch",
         "weight": 600,
         "color": "ash",
         "align": "left",
-        "tabular": true
-      },
-      {
-        "kind": "readout",
-        "bind": "battery.soc",
-        "rect": [
-          116,
-          544,
-          220,
-          56
-        ],
-        "size": 42,
-        "family": "Chakra Petch",
-        "weight": 600,
-        "color": "bone",
-        "align": "left",
-        "tabular": true
-      },
-      {
-        "kind": "label",
-        "text": "BATTERY",
-        "rect": [
-          84,
-          600,
-          200,
-          26
-        ],
-        "size": 20,
-        "family": "Chakra Petch",
-        "weight": 600,
-        "color": "ash",
-        "align": "left"
-      },
-      {
-        "kind": "readout",
-        "bind": "range.value",
-        "rect": [
-          338,
-          544,
-          220,
-          56
-        ],
-        "size": 42,
-        "family": "Chakra Petch",
-        "weight": 600,
-        "color": "bone",
-        "align": "left",
-        "tabular": true
-      },
-      {
-        "kind": "readout",
-        "bind": "range.unit",
-        "rect": [
-          342,
-          600,
-          200,
-          26
-        ],
-        "size": 20,
-        "family": "Chakra Petch",
-        "weight": 600,
-        "color": "ash",
-        "align": "left",
-        "tabular": true
+        "tabular": true,
+        "lineHeight": 1.0
       },
       {
         "kind": "readout",
         "bind": "power.kw",
         "rect": [
-          596,
-          544,
-          250,
-          56
+          256,
+          469,
+          208,
+          48
         ],
-        "size": 38,
+        "size": 26,
         "family": "Chakra Petch",
         "weight": 600,
         "color": "bone",
         "align": "left",
-        "tabular": true
+        "tabular": true,
+        "lineHeight": 1.0,
+        "suffix": {
+          "text": "kW",
+          "size": 20,
+          "color": "ash",
+          "weight": 600,
+          "space": true
+        }
       },
       {
-        "kind": "label",
-        "text": "POWER",
+        "kind": "readout",
+        "bind": "battery.value",
         "rect": [
-          600,
-          600,
-          220,
-          26
+          144,
+          531,
+          400,
+          68
         ],
-        "size": 20,
+        "size": 36,
         "family": "Chakra Petch",
         "weight": 600,
-        "color": "ash",
-        "align": "left"
+        "color": "bone",
+        "align": "left",
+        "tabular": true,
+        "lineHeight": 1.0,
+        "suffix": [
+          {
+            "text": "%",
+            "size": 22,
+            "color": "ash",
+            "weight": 600,
+            "keep": true
+          },
+          {
+            "bind": "range.value",
+            "size": 36,
+            "color": "bone",
+            "weight": 600,
+            "gap": 32
+          },
+          {
+            "bind": "range.unit",
+            "size": 22,
+            "color": "ash",
+            "weight": 600,
+            "space": true,
+            "keep": true
+          }
+        ]
       }
     ]
   },
   "host": {
     "statusStrip": "top",
-    "quickControls": "rightEdge",
+    "quickControls": "topPull",
     "appsEntry": [
       "swipeUp"
     ],
