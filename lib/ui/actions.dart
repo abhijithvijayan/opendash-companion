@@ -305,7 +305,7 @@ Future<void> installFromGitHub(
       title: update
           ? 'Update to OpenDash ${r.version}?'
           : 'Install OpenDash ${r.version}?',
-      body: kParkedWarning,
+      body: '$kInstallHow\n\n$kParkedWarning${update ? ' Your settings and theme stay.' : ''}',
       confirm: update ? 'Update' : 'Install',
     );
   }
@@ -637,7 +637,7 @@ Future<void> launchStockDash(
   final ok = await confirm(
     context,
     title: 'Start the stock dashboard?',
-    body: kParkedWarning,
+    body: 'The scooter shows its own dashboard again. Nothing is removed.\n\n$kParkedWarning',
     confirm: 'Start',
   );
   if (!ok || !context.mounted) return;
@@ -663,7 +663,7 @@ Future<void> restartOpenDash(
   final ok = await confirm(
     context,
     title: 'Restart OpenDash?',
-    body: kParkedWarning,
+    body: 'OpenDash closes and opens again, which clears most blank or stuck screens. Nothing is lost.\n\n$kParkedWarning',
     confirm: 'Restart',
   );
   if (!ok || !context.mounted) return;
