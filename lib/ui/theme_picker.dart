@@ -108,7 +108,11 @@ class ThemePicker extends ConsumerWidget {
               label: Text(sendsPack ? 'Send $name to scooter' : 'Use $name now'),
             ),
           ],
-          if (themeRatingsEnabled && inUse != null && status.openDashSigner == SignerCheck.genuine)
+          // Only a theme the server takes a vote for.
+          if (themeRatingsEnabled &&
+              inUse != null &&
+              ratings.rated.contains(inUse) &&
+              status.openDashSigner == SignerCheck.genuine)
             ThemeRatingCard(themeId: inUse, themeName: themeName(inUse)),
         ]),
       ),

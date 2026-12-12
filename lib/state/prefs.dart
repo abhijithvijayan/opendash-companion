@@ -247,6 +247,20 @@ class Prefs {
   String? get themeRaterId => _p.getString('theme_rater_id');
   Future<void> setThemeRaterId(String id) => _p.setString('theme_rater_id', id);
 
+  /// This phone's rating secret: the pair ids are derived from it and never
+  /// leave the phone.
+  String? get themeRatingSecret => _p.getString('theme_rating_secret');
+  Future<void> setThemeRatingSecret(String s) => _p.setString('theme_rating_secret', s);
+
+  /// The rating key of the scooter last paired, to vote as that pair while
+  /// not connected.
+  String? get lastRatingKey => _p.getString('theme_rating_last_key');
+  Future<void> setLastRatingKey(String k) => _p.setString('theme_rating_last_key', k);
+
+  /// The votes of [themeRaterId] went into a pair's id once: never again.
+  bool get themeRaterOwnMerged => _p.getBool('theme_rater_own_merged') ?? false;
+  Future<void> setThemeRaterOwnMerged() => _p.setBool('theme_rater_own_merged', true);
+
   /// This phone's last submitted rating for each built-in theme.
   Map<String, int> get themeRatingVotes {
     try {
