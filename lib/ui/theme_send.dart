@@ -104,73 +104,100 @@ Future<void> sendPacks(
   final container = ProviderScope.containerOf(context, listen: false);
   final connection = ref.read(connectionProvider.notifier);
   final names = packs.map((p) => p.name).join(', ');
-  await runOperation(
-    context,
-    ref,
-    Operation(
-      packs.length == 1 ? 'Sending ${packs.single.name}' : 'Sending themes',
-      [
-        (
-          OpStep('send', 'Send to the scooter'),
-          (step, changed) async {
-            final request = await sendOverLiveLink(
-              connection,
-              step,
-              () => packHandoff(
-                adb,
-                [for (final p in packs) p.file],
-                tryIt: tryIt,
-                galleryIndex: galleryIndex,
-              ),
-              failure: "Couldn't leave the theme on the scooter. Try again.",
+  String? sentRequest;
+  var answered = false;
+  late final Operation op;
+  op = Operation(
+    packs.length == 1 ? 'Sending ${packs.single.name}' : 'Sending themes',
+    [
+      (
+        OpStep('send', 'Send to the scooter'),
+        (step, changed) async {
+          final request = await sendOverLiveLink(
+            connection,
+            step,
+            () => packHandoff(
+              adb,
+              [for (final p in packs) p.file],
+              tryIt: tryIt,
+              galleryIndex: galleryIndex,
+            ),
+            failure: "Couldn't leave the theme on the scooter. Try again.",
+          );
+          // Stopped while it was being left there: taken back at once.
+          if (step.cancelled) {
+            await withdrawPending(adb, kPackPendingFile, request);
+            return;
+          }
+          sentRequest = request;
+          // In the inbox, OpenDash may take it whatever the answer: the
+          // next one goes out above it.
+          await staged?.call();
+          if (waitsForReceipt) {
+            var taken = false;
+            final receipt = await waitForThemeHandoffReceipt(
+              adb,
+              request,
+              cancelled: () => step.cancelled,
+              pending: kPackPendingFile,
+              onTaken: (now) {
+                taken = now;
+                step.detail = now
+                    ? 'OpenDash is checking it…'
+                    : 'Not taken yet: OpenDash takes it while the scooter is stopped and unlocked.';
+                changed();
+              },
             );
-            // In the inbox, OpenDash may take it whatever the answer: the
-            // next one goes out above it.
-            await staged?.call();
-            if (waitsForReceipt) {
-              final receipt = await waitForThemeHandoffReceipt(
-                adb,
-                request,
-                cancelled: () => step.cancelled,
+            answered = receipt != null;
+            if (receipt == null) {
+              throw StepWarning(
+                taken
+                    ? 'OpenDash took the theme but has not answered yet. Check the scooter screen before sending again.'
+                    : 'OpenDash has not taken the theme yet. Stop and unlock the scooter; it installs it then.',
               );
-              if (receipt == null) {
-                throw const StepWarning(
-                  'OpenDash has not confirmed the theme. If the scooter is moving or locked, stop and unlock it; check the scooter screen before sending again.',
-                );
-              }
-              final issue = packReceiptProblem(
-                receipt,
-                names: {for (final p in packs) p.file.sha: p.name},
-                tryIt: tryIt,
-              );
-              if (issue != null) throw StepWarning(issue);
-              step.detail = tryIt == null
-                  ? 'OpenDash checked and accepted the theme.'
-                  : 'OpenDash accepted the theme and started its 30-second trial. Tap Keep on the scooter to keep it.';
-              changed();
             }
-            if (scooter != null) {
-              await book.recordSent(scooter, [
-                for (final p in packs)
-                  SentPack(
-                    space: p.file.space,
-                    id: p.id,
-                    version: p.version,
-                    sha256: p.file.sha,
-                    name: p.name,
-                  ),
-              ]);
-            }
-            container.invalidate(themeUpdatesProvider);
-            await afterwards?.call();
-          },
-        ),
-      ],
-      doneNote:
-          'Sent $names. $kInstallsAtAStop${tryIt == null ? '' : ' Then it starts a 30-second trial: tap Keep on the scooter to keep it.'}',
-      viewLivePreview: tryIt != null,
-    ),
+            final issue = packReceiptProblem(
+              receipt,
+              names: {for (final p in packs) p.file.sha: p.name},
+              tryIt: tryIt,
+            );
+            if (issue != null) throw StepWarning(issue);
+            step.detail = tryIt == null
+                ? 'OpenDash checked and accepted the theme.'
+                : 'OpenDash accepted the theme and started its 30-second trial. Tap Keep on the scooter to keep it.';
+            changed();
+          }
+          if (scooter != null) {
+            await book.recordSent(scooter, [
+              for (final p in packs)
+                SentPack(
+                  space: p.file.space,
+                  id: p.id,
+                  version: p.version,
+                  sha256: p.file.sha,
+                  name: p.name,
+                ),
+            ]);
+          }
+          container.invalidate(themeUpdatesProvider);
+          await afterwards?.call();
+        },
+      ),
+    ],
+    doneNote:
+        'Sent $names. $kInstallsAtAStop${tryIt == null ? '' : ' Then it starts a 30-second trial: tap Keep on the scooter to keep it.'}',
+    viewLivePreview: tryIt != null,
+    cleanup: () async {
+      if (!op.cancelled || answered) return;
+      final request = sentRequest;
+      op.cancelNote = stoppedSendNote(
+        request,
+        request != null &&
+            await withdrawPending(adb, kPackPendingFile, request),
+      );
+    },
   );
+  await runOperation(context, ref, op);
 }
 
 /// Downloads and sends an official gallery theme the scooter may no longer

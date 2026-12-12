@@ -8,6 +8,10 @@ import 'operations.dart';
 
 const _accepts = '$kOpenDashInbox/accepts.json';
 
+/// The inbox files a theme or picture send leaves for OpenDash to take.
+const kPackPendingFile = 'theme-pack-pending.json';
+const kPicturePendingFile = 'own-picture-pending.json';
+
 /// How often a first install looks for OpenDash's folder, and for how long
 /// (40 s): OpenDash makes it within a second of starting, and covers its
 /// screen until the files come (`kHandoffExtra`), so every look saved is
@@ -16,7 +20,8 @@ const kInboxPoll = Duration(milliseconds: 250);
 const kInboxTries = 160;
 const _themeResultPath = '$kOpenDashInbox/theme-handoff-result.json';
 const _themeResultPoll = Duration(milliseconds: 500);
-const _themeResultTries = 24;
+/// About 30 s: a busy head unit has taken 23 s to answer a picture.
+const _themeResultTries = 60;
 final _requestId = RegExp(r'^[0-9a-f]{32}$');
 final _receiptSha = RegExp(r'^[0-9a-f]{64}$');
 final _receiptUnsafe = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]', unicode: true);
@@ -65,8 +70,17 @@ class ThemeHandoffReceipt {
 
 String _cleanReceiptText(String text) => String.fromCharCodes(text.replaceAll(_receiptUnsafe, '').runes.take(180));
 
+/// OpenDash's answer to [request]; null when none came in time. [pending]:
+/// the inbox file the request went in. While no answer has come, whether
+/// OpenDash has taken that file yet goes to [onTaken] (false: it is still
+/// there, as while the scooter is moving or locked; true: OpenDash is
+/// checking what it took).
 Future<ThemeHandoffReceipt?> waitForThemeHandoffReceipt(Adb adb, String request,
-    {bool Function()? cancelled, Duration poll = _themeResultPoll, int tries = _themeResultTries}) async {
+    {bool Function()? cancelled,
+    String? pending,
+    void Function(bool taken)? onTaken,
+    Duration poll = _themeResultPoll,
+    int tries = _themeResultTries}) async {
   for (var i = 0; i < tries; i++) {
     if (cancelled?.call() ?? false) throw const StepError('Stopped.');
     try {
@@ -75,6 +89,9 @@ Future<ThemeHandoffReceipt?> waitForThemeHandoffReceipt(Adb adb, String request,
         final receipt = ThemeHandoffReceipt.parse(result.output, request: request);
         if (receipt != null) return receipt;
       }
+      if (pending != null && onTaken != null && i % 4 == 0) {
+        onTaken((await adb.shell(_holds(pending, request))).exitCode != 0);
+      }
     } catch (_) {
       // A brief ADB interruption should not turn a missing receipt into a refusal.
     }
@@ -82,6 +99,32 @@ Future<ThemeHandoffReceipt?> waitForThemeHandoffReceipt(Adb adb, String request,
   }
   return null;
 }
+
+/// Exit 0 while the inbox's [file] still holds [request]: OpenDash has not taken it.
+String _holds(String file, String request) =>
+    "grep -q '\"request\":\"$request\"' $kOpenDashInbox/$file";
+
+/// Takes [request] back out of the inbox's [file] if OpenDash has not taken
+/// it yet. True when it was withdrawn; false when OpenDash had it already
+/// (or the scooter did not answer).
+Future<bool> withdrawPending(Adb adb, String file, String request) async {
+  if (!_requestId.hasMatch(request)) return false;
+  try {
+    final r = await adb
+        .shell('${_holds(file, request)} && rm $kOpenDashInbox/$file')
+        .timeout(const Duration(seconds: 5));
+    return r.exitCode == 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// What a stopped send did, for the progress screen.
+String stoppedSendNote(String? request, bool withdrawn) => request == null
+    ? 'Stopped before anything reached the scooter.'
+    : withdrawn
+    ? 'Withdrawn: OpenDash had not taken it yet, so nothing changes on the scooter.'
+    : 'OpenDash had already taken it and may still install it. Check the scooter screen.';
 
 String? packReceiptProblem(ThemeHandoffReceipt receipt, {required Map<String, String> names, required String? tryIt}) {
   if (receipt.kind != 'packs') return 'OpenDash returned a different theme response. Check the scooter screen.';
