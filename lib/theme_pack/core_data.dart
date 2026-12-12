@@ -122,8 +122,13 @@ abstract final class PackCore {
   /// How far core's halo (`haloShadows`, and the dial's under its marks)
   /// darkens, or under dark text lightens, the picture right at a glyph's
   /// or mark's edge: the 10th percentile of the pixels touching a word,
-  /// measured on rendered pixels 0.61-0.64 (`test/themes/halo_model_test.dart`).
-  static const haloOpacity = 0.6;
+  /// measured on rendered pixels (`test/themes/halo_model_test.dart`).
+  /// Glyph coverage differs by rasteriser: macOS measured words at
+  /// 0.61-0.64, Linux's (FreeType, as Android's Skia) below 0.6. Held well
+  /// under both, so the check never trusts a halo the scooter draws
+  /// thinner; the test asks the halo for [haloModelMargin] more.
+  static const haloOpacity = 0.4;
+  static const haloModelMargin = 0.05;
 
   /// A halo is held to its floor this much over: where it only just
   /// reaches it on a busy picture, the glyph reads smudgy and gets a pill.
@@ -133,6 +138,30 @@ abstract final class PackCore {
   /// hold it over that picture: the item gets its own pill.
   static const pillMark = '#pill';
   static String pill(String path) => '$path$pillMark';
+
+  /// Set to 1 beside a lock region's path ([solid]) when what core draws
+  /// there in the fault red holds its floor over that picture neither by
+  /// its halo nor through the most glass: core backs each such item (the
+  /// Emergency key, the dots and the line of a wrong passcode, a low
+  /// battery's figure) with a solid pill in the palette's ink, on which
+  /// the palette holds the red at 4.5:1. The region's other inks keep
+  /// their glass.
+  static const solidMark = '#solid';
+  static String solid(String path) => '$path$solidMark';
+
+  /// The ink a [solid] pill backs, and the lock regions core draws it in.
+  static const solidInk = 'critical';
+  static const solidBacked = {
+    'emergency',
+    'pin-dots',
+    'pin-hint',
+    'face-figures',
+  };
+
+  /// Whether core backs [ink] in the region at [path] with a solid pill.
+  static bool solidBacks(String path, String ink) =>
+      ink == solidInk &&
+      solidBacked.contains(path.substring(path.indexOf('.') + 1));
 
   /// Regions core draws no halo in (the page dots, the brightness key): a
   /// picture that needs anything there gets a pill.
