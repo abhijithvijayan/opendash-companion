@@ -52,9 +52,16 @@ List<DashTheme> themesOffered(ScooterStatus s, {required bool beta, required int
 /// The theme an installed OpenDash says it uses (in its answer for this app),
 /// when it is one the catalogue lists.
 String? themeInUse(ScooterStatus s) {
+  final theme = themeReported(s);
+  return _entry(theme) == null ? null : theme;
+}
+
+/// The theme an installed OpenDash says it uses, whether or not the
+/// catalogue lists it (one of the rider's own, a photo, a file).
+String? themeReported(ScooterStatus s) {
   final payload = s.accepts?.usage?['payload'];
   final theme = payload is Map ? payload['theme'] : null;
-  return _entry(theme) == null ? null : theme as String;
+  return theme is String && theme.isNotEmpty ? theme : null;
 }
 
 /// The theme to show as chosen: the rider's pick, else the one in use, else

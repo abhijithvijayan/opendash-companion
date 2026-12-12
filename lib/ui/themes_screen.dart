@@ -82,7 +82,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
       appBar: AppBar(
         title: const Text('Themes'),
         actions: [
-          if (themeRatingsEnabled)
+          if (ref.watch(themeRatingsEnabledProvider))
             IconButton(
               tooltip: 'Refresh theme ratings',
               onPressed: ratings.loading
@@ -201,7 +201,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
               selected: selected,
               onSelected: (id) => ref.read(themePickProvider.notifier).set(id),
               ratings: ratings.summaries,
-              showRatings: themeRatingsEnabled,
+              showRatings: ref.watch(themeRatingsEnabledProvider),
               ratingsLoading: ratings.loading,
               ratingsError: ratings.error != null,
             ),
