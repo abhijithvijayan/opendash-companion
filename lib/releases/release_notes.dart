@@ -10,6 +10,18 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.7': [
+    ReleaseNoteSection('Photo themes', [
+      'Make one theme from up to eight photos; on the scooter, pick a picture and its colours come with it.',
+      'Add photos from your gallery, a zip or folder you downloaded, or a link.',
+      'Find pictures lists places with free pictures; they open in your browser.',
+      'Day colours stay readable over bright and busy photos, without darkening them.',
+      'The lock screen shows the picture you picked.',
+    ]),
+    ReleaseNoteSection('Theme sources', [
+      'The same source written two ways is added only once.',
+    ]),
+  ],
   '0.5.4-beta.6': [
     ReleaseNoteSection('Wallpaper themes', [
       'The editor finds a readable layout and palette for more photos.',
