@@ -304,13 +304,31 @@ void main() {
     final steps = await finish(uninstallOps(adb));
     expect(adb.log, [
       'cmd package set-home-activity com.olaelectric.hmiclient/.MainActivity',
-      'am start -W -n com.olaelectric.hmiclient/.MainActivity',
+      'am start -n com.olaelectric.hmiclient/.MainActivity',
       'settings get secure enabled_accessibility_services',
       'pm path in.abhijithvijayan.opendash.helper',
       'pm uninstall in.abhijithvijayan.opendash',
     ]);
     expect(adb.log.any((l) => l.contains('density')), isFalse);
     expect(steps.every((s) => s.state == StepState.done), isTrue);
+  });
+
+  test('a stock dashboard slow to start never holds the uninstall', () async {
+    final adb = FakeAdb(answers: {'pm uninstall': 'Success', 'cmd package set-home-activity': 'Success'});
+    adb.beforeShell = (cmd) => cmd.startsWith('am start') ? Completer<void>().future : Future<void>.value();
+    final steps = await finish(uninstallOps(adb, stockStartWithin: const Duration(milliseconds: 50)));
+    expect(steps.firstWhere((s) => s.id == 'stock').state, StepState.warning);
+    expect(steps.firstWhere((s) => s.id == 'uninstall').state, StepState.done);
+  });
+
+  test('a stopped uninstall says what it did and did not do', () {
+    final steps = [
+      OpStep('home', 'Give the home screen back')..state = StepState.done,
+      OpStep('stock', 'Start the stock dashboard')..state = StepState.cancelled,
+      OpStep('uninstall', 'Uninstall OpenDash'),
+    ];
+    expect(stoppedPartWay(steps),
+        'Done before the stop: Give the home screen back. Not done: Start the stock dashboard; Uninstall OpenDash.');
   });
 
   test('uninstall restores the prior mode as the last step', () async {
