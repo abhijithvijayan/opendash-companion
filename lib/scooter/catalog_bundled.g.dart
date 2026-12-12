@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 10,
+  "issued": 11,
   "apps": [
     {
       "id": "android-auto",
@@ -97,6 +97,23 @@ const kBundledCatalogJson = r'''{
       "signer": "cb84069bd68116bafae5ee4ee5b08a567aa6d898404e7cb12f9e756df5cf5cab",
       "license": "GPL-3.0",
       "asset": "NewPipe_v[0-9.]+\\.apk"
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "package": "dev.lelonio.square",
+      "description": "Spotify Premium or YouTube Music, with lyrics",
+      "releaseUrl": "https://github.com/Lelonio/Square/releases",
+      "signer": "9f3469d5049fa93e6b63effd1ad10a1913c9a65b0f7c9a5f2f770cd8ea27cf0c",
+      "license": "GPL-3.0",
+      "asset": "square-[0-9.]+-universal\\.apk",
+      "abiAssets": {
+        "arm64-v8a": "square-[0-9.]+-arm64-v8a\\.apk"
+      },
+      "releaseTitle": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "usableWhileRiding": true,
+      "group": "music",
+      "note": "Unofficial client (GPL-3.0, github.com/Lelonio/Square). YouTube Music plays with no account; Spotify needs Premium and a developer app of the rider's own, and talks Spotify's private protocol, which Spotify's terms forbid. Every head unit in the usage export (W50, 518) is arm64-v8a, so it gets the arm64 APK (about 22 MB) over the universal (34 MB). Its releases page also carries model downloads (\"Voice separation models\") and betas: the title pattern takes plain versions only. It updates itself from the same releases; Android takes only the same signer. Usable while riding (owner, 2026-12-12), filed under Music: its manifest names no audio category."
     },
     {
       "id": "weather",
