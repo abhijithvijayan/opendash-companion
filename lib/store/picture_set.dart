@@ -183,7 +183,8 @@ typedef SetPicture = ({String name, Uint8List bytes, String type, int group});
 
 /// A picture set: [pictures] in order, each a background with its group's
 /// palettes ([groupHues]), on Classic's layout or Photo First's. [lock]
-/// puts the first on the lock screen.
+/// lets the lock screen show the chosen picture; without it the lock is
+/// plain.
 Future<Uint8List> pictureSetBytes({
   required String id,
   required int version,
@@ -258,9 +259,11 @@ Future<Uint8List> pictureSetBytes({
         },
       },
   ];
-  if (lock) {
+  // With the picture on the lock, OpenDash shows the chosen one there (a
+  // set without lock.background); without, the lock stays plain.
+  if (!lock) {
     j['lock'] = {
-      'background': {'image': 'picture1'},
+      'background': {'color': 'ink'},
     };
   }
   return Uint8List.fromList(utf8.encode(jsonEncode(j)));
@@ -296,9 +299,10 @@ bool isEditablePictureSet(Pack pack) {
   }
   final lock = pack.lock;
   if (lock == null) return true;
-  return lock.elements.isEmpty &&
-      lock.background?.dark is PackImage &&
-      (lock.background!.dark as PackImage).asset == 'picture1';
+  if (lock.elements.isNotEmpty) return false;
+  // Plain (made here since 2026-12-13), or the first picture (before).
+  final dark = lock.background?.dark;
+  return dark is PackSolid || (dark is PackImage && dark.asset == 'picture1');
 }
 
 /// A set's pictures in order, each with its name.
@@ -375,9 +379,9 @@ const _stand = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhf
 /// the least dark overlay with which OpenDash's check passes, under its own
 /// palettes, and the layout and side for the whole set that dim the photos
 /// least. Each photo is checked alone: OpenDash judges each background only
-/// with its own palettes. The lock screen, the first photo, is drawn under
-/// every palette of the set. Results are kept, so moving one photo checks
-/// that photo again, not the set.
+/// with its own palettes, on the dash and, with the picture on the lock, on
+/// the lock screen too, where OpenDash shows the chosen one. Results are
+/// kept, so moving one photo checks that photo again, not the set.
 class PictureSetTuner {
   final _base = <String, ({PackPicture rgba, double? hue})>{};
   final _packs = <String, Pack?>{};
@@ -413,10 +417,6 @@ class PictureSetTuner {
     final tunings = <(({bool photoFirst, String side}), List<int>, List<double?>, List<String>)>[];
     for (final o in options) {
       final g = paletteGroups(hues, o.side == 'both' ? 2 : 1);
-      final lockPalettes = [
-        for (final (n, h) in g.hues.indexed)
-          ...setPalettes(o.side, h, 'set${n + 1}', 'set ${n + 1}'),
-      ];
       final keys = <String>[];
       for (final (i, p) in photos.indexed) {
         final gh = g.hues[g.groups[i]];
@@ -428,7 +428,7 @@ class PictureSetTuner {
           o.side,
           gh?.toStringAsFixed(1),
           p.shade,
-          if (lock && i == 0) g.hues.map((h) => h?.toStringAsFixed(1)).join(','),
+          if (lock) 'lock',
         ].join('|');
         keys.add(key);
         if (_done.containsKey(key) || jobs.any((j) => j.key == key)) continue;
@@ -438,7 +438,7 @@ class PictureSetTuner {
             pack,
             bases[i].rgba,
             p.shade,
-            lock && i == 0 ? lockPalettes : null,
+            lock ? setPalettes(o.side, gh, 'set${g.groups[i] + 1}', 'set ${g.groups[i] + 1}') : null,
           ),
         );
       }

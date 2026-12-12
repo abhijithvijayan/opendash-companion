@@ -112,7 +112,11 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _for = isEditablePhotoFirstPack(pack) || pack.blurb == kPhotoFirstSetBlurb
           ? MakeFor.photoFirst
           : MakeFor.classicLayout;
-      _parts = pack.lock == null
+      // A set's lock shows the chosen picture when the pack gives none, and
+      // is plain when it gives a colour (made here since 2026-12-13).
+      _parts = set
+          ? (pack.lock?.background?.dark is PackSolid ? MakeParts.dash : MakeParts.both)
+          : pack.lock == null
           ? MakeParts.dash
           : pack.backgrounds.isEmpty
           ? MakeParts.lock
