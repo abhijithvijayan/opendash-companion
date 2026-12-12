@@ -102,12 +102,6 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
         ),
         children: [
           const NoticeCards(),
-          const SectionLabel('Create, open, or browse themes'),
-          ThemeStoreCard(
-            onConnect: onConnectForEdit,
-            onManageScooter: onManageForEdit,
-          ),
-          const SizedBox(height: 12),
           if (connection.connected && status != null) ...[
             Card(
               child: ListTile(
@@ -120,19 +114,30 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 ),
               ),
             ),
-            if (offersWallpaperRemoval(status))
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.hide_image_outlined, color: cs.primary),
-                  title: const Text('Remove an old wallpaper'),
-                  subtitle: const Text(
-                    'A picture an older version of this app put under Classic or Apex. OpenDash restarts with Classic.',
+            const SizedBox(height: 12),
+            // Choosing, sending and rating come first: what the rider came for.
+            if (handsOver) ...[
+              ThemePicker(
+                status: status,
+                nextBuild: release?.build,
+                enabled: !connection.busy,
+                gallery: true,
+              ),
+            ] else
+              Notice(
+                icon: Icons.system_update_alt_rounded,
+                color: cs.tertiary,
+                title: 'Update OpenDash to use dashboard themes',
+                body: status.openDashInstalled
+                    ? 'This OpenDash is too old for themes. Update it on the Scooter tab, then come back here.'
+                    : 'Install OpenDash on the Scooter tab first, then come back here to pick its theme.',
+                actions: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                    onPressed: onManageScooter,
+                    child: Text(status.openDashInstalled ? 'Update OpenDash' : 'Install OpenDash'),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: connection.busy
-                      ? null
-                      : () => removeOldWallpapers(context, ref),
-                ),
+                ],
               ),
             if (status.openDashSigner == SignerCheck.genuine)
               Align(
@@ -150,30 +155,28 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                   label: const Text('See the scooter screen (parked only)'),
                 ),
               ),
-            if (handsOver) ...[
-              ThemePicker(
-                status: status,
-                nextBuild: release?.build,
-                enabled: !connection.busy,
-                gallery: true,
-              ),
+            const SectionLabel('Make your own, or get more'),
+            ThemeStoreCard(
+              onConnect: onConnectForEdit,
+              onManageScooter: onManageForEdit,
+            ),
+            if (offersWallpaperRemoval(status)) ...[
               const SizedBox(height: 12),
-            ] else
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Notice(
-                  icon: Icons.system_update_alt_rounded,
-                  color: cs.tertiary,
-                  title: 'Update OpenDash to use dashboard themes',
-                  body: 'Themes are available once OpenDash 0.4.0-beta.1 or later is installed. You can prepare a wallpaper below.',
-                  actions: [
-                    TextButton(
-                      onPressed: onManageScooter,
-                      child: const Text('Open scooter controls'),
-                    ),
-                  ],
+              Card(
+                child: ListTile(
+                  leading: Icon(Icons.hide_image_outlined, color: cs.primary),
+                  title: const Text('Remove an old wallpaper'),
+                  subtitle: const Text(
+                    'A picture an older version of this app put under Classic or Apex. OpenDash restarts with Classic.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: connection.busy
+                      ? null
+                      : () => removeOldWallpapers(context, ref),
                 ),
               ),
+            ],
+            const SizedBox(height: 16),
           ] else ...[
             Text(
               'Choose a dashboard theme',
@@ -184,7 +187,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Preview the styles here. Your choice is ready for the next OpenDash install or update.',
+              'Tap one to pick it. OpenDash starts with it when you install or update it from this phone.',
               style: t.textTheme.bodyMedium?.copyWith(
                 color: cs.onSurfaceVariant,
                 height: 1.4,
@@ -209,10 +212,15 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'After connecting, use the scooter tab to install or start OpenDash. You can return here to apply a theme or send a wallpaper.',
+              'Once connected, come back here to send a theme or rate the one you use.',
               style: t.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
+            ),
+            const SectionLabel('Make your own, or get more'),
+            ThemeStoreCard(
+              onConnect: onConnectForEdit,
+              onManageScooter: onManageForEdit,
             ),
             const SizedBox(height: 16),
           ],

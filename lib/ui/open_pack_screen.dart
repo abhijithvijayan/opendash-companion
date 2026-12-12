@@ -146,16 +146,25 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'A theme someone gave you, as an .odtheme file. It is checked here before it is sent, and again on the scooter.',
+            'A theme someone sent you, as an .odtheme file. It is checked here before it is sent, and again on the scooter.',
             style: t.textTheme.bodyMedium,
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(
-            key: const ValueKey('pick-pack'),
-            onPressed: _busy ? null : _pick,
-            icon: const Icon(Icons.file_open_outlined),
-            label: Text(c == null ? 'Pick a theme file' : 'Pick another'),
-          ),
+          // The one thing to do until a file is open; then sending is.
+          if (c == null)
+            FilledButton.icon(
+              key: const ValueKey('pick-pack'),
+              onPressed: _busy ? null : _pick,
+              icon: const Icon(Icons.file_open_outlined),
+              label: const Text('Pick a theme file'),
+            )
+          else
+            OutlinedButton.icon(
+              key: const ValueKey('pick-pack'),
+              onPressed: _busy ? null : _pick,
+              icon: const Icon(Icons.file_open_outlined),
+              label: const Text('Pick another'),
+            ),
           if (_busy) ...[
             const SizedBox(height: 16),
             const Center(child: CircularProgressIndicator()),

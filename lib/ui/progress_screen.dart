@@ -64,6 +64,39 @@ class ProgressScreen extends ConsumerWidget {
                       cancelled: op.cancelled,
                       onScooter: op.onScooter,
                     ),
+                    // The one thing left to do is on the scooter, and it
+                    // can't wait: said first, above the steps.
+                    if (canPreviewTrial) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: t.colorScheme.primary.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: t.colorScheme.primary.withValues(alpha: 0.35)),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              'Tap Keep on the scooter',
+                              key: const ValueKey('tap-keep'),
+                              style: t.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'You have 30 seconds. If you don\'t tap Keep, the scooter goes back to the theme it had.',
+                              style: t.textTheme.bodyMedium?.copyWith(
+                                color: t.colorScheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     Card(
                       child: Column(
@@ -114,6 +147,25 @@ class ProgressScreen extends ConsumerWidget {
                                 Navigator.of(context).pop();
                                 conn.reconnect();
                               },
+                      ),
+                    ],
+                    // Nothing more specific to offer: say how to go on.
+                    if (!running &&
+                        op.failed &&
+                        !op.offersReconnect &&
+                        !op.offersReplace &&
+                        op.manual == null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        op.onScooter
+                            ? 'Check that the scooter is switched on and the phone is still on its network, then try again. '
+                                'If it keeps failing, Share logs on the scooter screen lets you send a report.'
+                            : 'Check the phone\'s internet connection, then try again.',
+                        key: const ValueKey('failed-hint'),
+                        style: t.textTheme.bodyMedium?.copyWith(
+                          color: t.colorScheme.onSurfaceVariant,
+                        ),
+                        textAlign: TextAlign.center,
                       ),
                     ],
                     if (running && op.onScooter) ...[
@@ -204,23 +256,6 @@ class ProgressScreen extends ConsumerWidget {
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            'Tap Keep on the scooter',
-                            key: const ValueKey('tap-keep'),
-                            style: t.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'The trial ends by itself after 30 seconds unless you keep it.',
-                            style: t.textTheme.bodyMedium?.copyWith(
-                              color: t.colorScheme.onSurfaceVariant,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 12),
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
@@ -244,6 +279,16 @@ class ProgressScreen extends ConsumerWidget {
                             child: const Text('See the scooter screen'),
                           ),
                         ],
+                      )
+                    // After a failure the way on is above (Reconnect,
+                    // Choose APK, Replace): Done steps back.
+                    : op.failed
+                    ? OutlinedButton(
+                        onPressed: () {
+                          ref.read(operationProvider.notifier).clear();
+                          Navigator.of(context).pop();
+                        },
+                        child: const Text('Done'),
                       )
                     : FilledButton(
                         onPressed: () {

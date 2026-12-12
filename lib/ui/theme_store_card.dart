@@ -35,8 +35,6 @@ class ThemeStoreCard extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     'Create a wallpaper theme',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 SizedBox(width: 8),
@@ -44,7 +42,7 @@ class ThemeStoreCard extends ConsumerWidget {
               ],
             ),
             subtitle: const Text(
-              'Create a new theme with a Balanced or Photo First layout. Classic and Apex stay untouched.',
+              'Your own photo behind the speed and battery. Your other themes stay as they are.',
             ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => open(
@@ -59,7 +57,7 @@ class ThemeStoreCard extends ConsumerWidget {
             key: const ValueKey('open-pack'),
             leading: const Icon(Icons.file_open_outlined),
             title: const Text('Open a theme file'),
-            subtitle: const Text('An .odtheme someone gave you'),
+            subtitle: const Text('A theme someone sent you (.odtheme)'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => open(const OpenPackScreen()),
           ),
@@ -69,7 +67,7 @@ class ThemeStoreCard extends ConsumerWidget {
             title: const Text('Theme sources'),
             subtitle: Text(
               updates == 0
-                  ? 'Themes other people publish'
+                  ? 'Browse themes other riders publish'
                   : updates == 1
                   ? 'An update to send'
                   : '$updates updates to send',

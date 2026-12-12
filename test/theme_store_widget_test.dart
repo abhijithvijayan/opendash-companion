@@ -491,7 +491,7 @@ void main() {
         await toSources(t);
         // The gallery is built in, but its themes are on the Themes tab:
         // with nothing to update it is not listed again here.
-        expect(find.text('No sources yet.'), findsOneWidget);
+        expect(find.text('No sources yet'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('source-$kGalleryUrl')),
           findsNothing,

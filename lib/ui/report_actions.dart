@@ -343,9 +343,8 @@ class ProblemSection extends ConsumerWidget {
       children: [
         const SectionLabel('Something wrong?'),
         Text(
-          "Share logs lets you pick this app's log, OpenDash's log and the CAN bus recordings, and puts them in one zip "
-          "to attach to a report. While connected, the zip also holds Android's record of the scooter's system crashes "
-          'and restarts from the last day.',
+          'Share logs puts the logs you choose from this app and the scooter into one zip, to attach to a report. '
+          'Report a problem opens a form on GitHub.',
           style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),

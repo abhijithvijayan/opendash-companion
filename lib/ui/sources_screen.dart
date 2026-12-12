@@ -80,10 +80,19 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
         label: const Text('Add a source'),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
-        Text('A source is a list of themes someone publishes, signed with their key. This phone fetches it, checks each theme, '
-            'and sends what you choose to the scooter, which checks it again.', style: muted),
+        Text('A source is a list of themes another rider publishes. Each theme is checked on this phone, '
+            'and again on the scooter, before it is used.', style: muted),
         const SizedBox(height: 12),
-        if (shown.isEmpty) Text('No sources yet.', style: t.textTheme.bodyMedium),
+        if (shown.isEmpty)
+          Card(
+            key: const ValueKey('no-sources'),
+            child: ListTile(
+              leading: Icon(Icons.travel_explore_rounded, color: cs.primary),
+              title: const Text('No sources yet'),
+              subtitle: const Text("The OpenDash gallery's themes are already on the Themes tab. "
+                  'To add more, tap Add a source and paste the link its publisher gave you.'),
+            ),
+          ),
         for (final s in shown)
           _SourceCard(
             source: s,

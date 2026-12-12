@@ -156,13 +156,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             const NoticeCards(),
             Text('Connect to your scooter', style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4)),
             const SizedBox(height: 6),
-            Text("Put the phone on the same Wi-Fi as the scooter, or on the scooter's hotspot, or share the phone's hotspot with it.",
+            Text("Put this phone on the scooter's hotspot or the same Wi-Fi, then tap Find my scooter.",
                 style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.4)),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             // Scanning first: most riders don't know the scooter's address,
             // and shouldn't have to. Typing one stays, further down.
-            SizedBox(
-              height: 56,
+            // At least 56 high, taller when large text wraps its label.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
               child: _scanning
                   ? FilledButton.tonalIcon(
                       key: const ValueKey('scan'),
@@ -191,8 +192,15 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 icon: Icons.wifi_off_rounded,
                 color: cs.error,
                 title: "Couldn't reach ${conn.host}",
-                body: conn.error ?? 'Check the address, and that the phone and the scooter are on the same network.',
+                body: '${conn.error ?? 'Check the address, and that the phone and the scooter are on the same network.'}'
+                    '${conn.error == null ? '' : ' Check that the phone and the scooter are on the same Wi-Fi or hotspot.'}',
                 actions: [
+                  FilledButton(
+                    key: const ValueKey('connect-retry'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                    onPressed: () => _connect(conn.host!),
+                    child: const Text('Try again'),
+                  ),
                   TextButton(
                     key: const ValueKey('connect-share-logs'),
                     onPressed: () => shareLogs(context, ref),
@@ -247,6 +255,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     "You can also type the scooter's address below.",
                 actions: [
                   TextButton(
+                    onPressed: () => showHowToConnect(context),
+                    child: const Text('How do I connect?'),
+                  ),
+                  TextButton(
                     key: const ValueKey('scan-share-logs'),
                     onPressed: () => shareLogs(context, ref),
                     child: const Text('Share logs'),
@@ -254,9 +266,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ],
               ),
             ] else if (!_scanning) ...[
-              const SizedBox(height: 8),
-              Text('Looks on your Wi-Fi and hotspot for the scooter.',
-                  textAlign: TextAlign.center, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              Center(
+                child: TextButton.icon(
+                  key: const ValueKey('how-to-connect'),
+                  onPressed: () => showHowToConnect(context),
+                  icon: const Icon(Icons.help_outline_rounded, size: 18),
+                  label: const Text('How do I connect?'),
+                ),
+              ),
             ],
             if (recents.isNotEmpty) ...[
               const SectionLabel('Recent'),
@@ -313,6 +330,54 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The steps for a rider who has never put a phone on the scooter's network.
+Future<void> showHowToConnect(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _HowToConnect(),
+    );
+
+class _HowToConnect extends StatelessWidget {
+  const _HowToConnect();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final muted = t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant, height: 1.4);
+    const steps = [
+      'Park the scooter and switch it on.',
+      "Put the phone on the scooter's network: join the scooter's hotspot from the phone's Wi-Fi settings, "
+          "or turn on the phone's hotspot and join it from the scooter, or use a Wi-Fi both are on.",
+      'If Android says the Wi-Fi has no internet, choose to stay connected.',
+      'Come back here and tap Find my scooter, then tap your scooter.',
+      'The first time, the app sets up its access to the scooter by itself. OpenDash goes on only when you tap Install.',
+    ];
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('How do I connect?', style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 14),
+          for (final (i, step) in steps.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 28, child: Text('${i + 1}.', style: muted?.copyWith(fontWeight: FontWeight.w700))),
+                Expanded(child: Text(step, style: muted)),
+              ]),
+            ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Got it')),
+          ),
+        ]),
       ),
     );
   }

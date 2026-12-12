@@ -139,8 +139,9 @@ class ScooterScreen extends ConsumerWidget {
         bottomNavigationBar: bottomNavigationBar,
         appBar: AppBar(
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Your scooter'),
-            Text(conn.host ?? '', style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            const Text('Your scooter', maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(conn.host ?? '',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ]),
           actions: [
             IconButton(
@@ -160,10 +161,10 @@ class ScooterScreen extends ConsumerWidget {
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())),
             ),
             if (!asRoute)
-              TextButton.icon(
+              IconButton(
                 key: const ValueKey('scooter-disconnect'),
+                tooltip: 'Switch scooter',
                 icon: const Icon(Icons.link_off_rounded),
-                label: const Text('Switch scooter'),
                 onPressed: (ref.watch(operationProvider)?.running ?? false)
                     ? null
                     : () => ref.read(connectionProvider.notifier).disconnect(),
@@ -174,7 +175,7 @@ class ScooterScreen extends ConsumerWidget {
           null when conn.busy => const Center(child: CircularProgressIndicator()),
           null => ListView(
               padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
-              children: [_Lost(host: conn.host, error: conn.error, starting: conn.outcome == ConnectOutcome.busy)],
+              children: [_Lost(host: conn.host, error: conn.error, starting: conn.outcome == ConnectOutcome.busy, canSwitch: !asRoute)],
             ),
           ScooterStatus(isOlaHeadUnit: false) => ListView(
               padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
@@ -182,7 +183,16 @@ class ScooterScreen extends ConsumerWidget {
                 icon: Icons.block_rounded,
                 color: cs.error,
                 title: "This isn't an Ola head unit",
-                body: "The stock dashboard isn't installed on ${conn.host}, so this app won't change anything on it.",
+                body: "The stock dashboard isn't installed on ${conn.host}, so this app won't change anything on it. "
+                    'Check that you picked your scooter, not another device on the network.',
+                actions: [
+                  if (!asRoute)
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                      onPressed: () => ref.read(connectionProvider.notifier).disconnect(),
+                      child: const Text('Choose another'),
+                    ),
+                ],
               )],
             ),
           final s => _Body(
@@ -191,6 +201,7 @@ class ScooterScreen extends ConsumerWidget {
             lost: !conn.connected,
             host: conn.host,
             error: conn.error,
+            canSwitch: !asRoute,
             bottomPadding: bottomNavigationBar == null ? 32 : 112,
           ),
         },
@@ -215,7 +226,7 @@ class _ThemesLink extends ConsumerWidget {
         leading: Icon(Icons.palette_outlined, color: Theme.of(context).colorScheme.primary),
         title: Text('Dashboard theme: $name'),
         subtitle: Text(status.openDashInstalled
-            ? 'Choose, send, make or rate themes'
+            ? 'Choose, send or rate themes, or make your own'
             : 'OpenDash starts with $name. Choose another before installing.'),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: onOpen,
@@ -225,9 +236,10 @@ class _ThemesLink extends ConsumerWidget {
 }
 
 class _Lost extends ConsumerWidget {
-  const _Lost({required this.host, this.error, this.starting = false});
+  const _Lost({required this.host, this.error, this.starting = false, this.canSwitch = true});
   final String? host;
   final String? error;
+  final bool canSwitch;
 
   /// The scooter answers, but Android on it isn't up yet.
   final bool starting;
@@ -237,7 +249,10 @@ class _Lost extends ConsumerWidget {
           icon: starting ? Icons.hourglass_top_rounded : Icons.wifi_off_rounded,
           color: starting ? Theme.of(context).colorScheme.tertiary : Theme.of(context).colorScheme.error,
           title: starting ? "The scooter isn't ready yet" : 'Lost the connection to the scooter',
-          body: error,
+          body: error ??
+              (starting
+                  ? 'It is still starting up. Wait a moment, then tap Reconnect.'
+                  : 'Check that the scooter is switched on and the phone is still on the same Wi-Fi or hotspot, then tap Reconnect.'),
           actions: [
             if (host != null)
               FilledButton(
@@ -245,13 +260,20 @@ class _Lost extends ConsumerWidget {
                 onPressed: () => ref.read(connectionProvider.notifier).connect(host!),
                 child: const Text('Reconnect'),
               ),
+            if (canSwitch)
+              TextButton(
+                onPressed: () => ref.read(connectionProvider.notifier).disconnect(),
+                child: const Text('Switch scooter'),
+              ),
           ],
         );
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.status, required this.lost, required this.host, required this.bottomPadding, this.error, this.onOpenThemes});
+  const _Body(
+      {required this.status, required this.lost, required this.host, required this.bottomPadding, this.error, this.onOpenThemes, this.canSwitch = true});
   final VoidCallback? onOpenThemes;
+  final bool canSwitch;
   final ScooterStatus status;
   final bool lost;
   final String? host;
@@ -297,10 +319,10 @@ class _Body extends ConsumerWidget {
         scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
         padding: EdgeInsets.fromLTRB(20, 8, 20, bottomPadding),
         children: [
-          if (lost) ...[_Lost(host: host, error: error), const SizedBox(height: 8)],
+          if (lost) ...[_Lost(host: host, error: error, canSwitch: canSwitch), const SizedBox(height: 8)],
           const NoticeCards(),
           const _BackgroundSend(),
-          _StatusCard(status: status, latest: latest),
+          _StatusCard(status: status, latest: latest, canSwitch: canSwitch && !lost),
           if (unofficial)
             Padding(
               padding: const EdgeInsets.only(top: 16),
@@ -373,27 +395,13 @@ class _Body extends ConsumerWidget {
               icon: const Icon(Icons.download_rounded),
               label: Text('Install OpenDash ${latest.version}'),
             ),
-            const SizedBox(height: 10),
-          ],
-          // Keep a direct stock-dashboard recovery path available even when
-          // OpenDash is the selected home app.
-          OutlinedButton.icon(
-            onPressed: enabled
-                ? () => launchStockDash(context, ref, viaHome: !status.openDashIsHome)
-                : null,
-            icon: const Icon(Icons.dashboard_customize_outlined),
-            label: const Text('Launch stock dashboard'),
-          ),
-          const SizedBox(height: 10),
-          // A version skipped has no card: it can still be installed here.
-          if (installed && !unofficial && latest != null && latest.build > status.openDashBuild! && !openDashOffered) ...[
-            OutlinedButton.icon(
-              onPressed: enabled ? () => installNow(context, ref, latest) : null,
-              icon: const Icon(Icons.system_update_rounded),
-              label: Text('Update to ${latest.version}'),
+            Padding(
+              key: const ValueKey('install-how'),
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+              child: Text(kInstallHow, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
             ),
-            const SizedBox(height: 10),
           ],
+          if (!installed && !lookupFailed) manualInstall,
           if (installed) ...[
             FilledButton.icon(
               onPressed: enabled ? () => launchOpenDash(context, ref, viaHome: status.openDashIsHome) : null,
@@ -401,25 +409,15 @@ class _Body extends ConsumerWidget {
               label: const Text('Start OpenDash'),
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: enabled ? () => restartOpenDash(context, ref, viaHome: status.openDashIsHome) : null,
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: const Text('Restart OpenDash'),
-            ),
-            const SizedBox(height: 10),
-            Notice(
-              icon: Icons.help_outline_rounded,
-              title: 'If the screen is blank',
-              body:
-                  'Try Restart OpenDash. If it stays blank, use Launch stock dashboard. You can restart the scooter as a last step; wait for it to finish starting before reconnecting.',
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: enabled ? () => rebootScooter(context, ref) : null,
-              icon: const Icon(Icons.power_settings_new_rounded),
-              label: const Text('Restart scooter'),
-            ),
-            const SizedBox(height: 10),
+            // A version skipped has no card: it can still be installed here.
+            if (!unofficial && latest != null && latest.build > status.openDashBuild! && !openDashOffered) ...[
+              OutlinedButton.icon(
+                onPressed: enabled ? () => installNow(context, ref, latest) : null,
+                icon: const Icon(Icons.system_update_rounded),
+                label: Text('Update to ${latest.version}'),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (!status.openDashIsHome) ...[
               OutlinedButton.icon(
                 key: const ValueKey('make-home'),
@@ -433,26 +431,53 @@ class _Body extends ConsumerWidget {
                     style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ),
             ],
-            // Only the same build: Android refuses an older one, and a
-            // beta can be ahead of the newest stable release.
-            if (!unofficial && latest != null && latest.build == status.openDashBuild!) ...[
-              OutlinedButton.icon(
-                onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
-                icon: const Icon(Icons.restart_alt_rounded),
-                label: Text('Reinstall ${latest.version}'),
-              ),
-              const SizedBox(height: 10),
-            ],
+            // Themes and their rating one tap from the top, not under the settings.
+            if (handsOver && onOpenThemes != null) ...[_ThemesLink(status: status, onOpen: onOpenThemes!), const SizedBox(height: 10)],
           ],
-          if (!lookupFailed) manualInstall,
-          if (latest != null) ...[
-            const SizedBox(height: 4),
+          if (latest != null)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
+          const SectionLabel('If something goes wrong'),
+          Text(
+            installed
+                ? 'Blank or stuck screen? Try these from the top. Each one asks first; use them only while the scooter is parked.'
+                : 'The stock dashboard is what runs now. If its screen is blank or stuck, start it again here.',
+            style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          if (installed) ...[
+            OutlinedButton.icon(
+              onPressed: enabled ? () => restartOpenDash(context, ref, viaHome: status.openDashIsHome) : null,
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: const Text('Restart OpenDash'),
+            ),
+            const SizedBox(height: 10),
           ],
-          if (installed && handsOver && onOpenThemes != null) ...[const SizedBox(height: 6), _ThemesLink(status: status, onOpen: onOpenThemes!), const SizedBox(height: 10)],
+          // Keep a direct stock-dashboard recovery path available even when
+          // OpenDash is the selected home app.
+          OutlinedButton.icon(
+            onPressed: enabled
+                ? () => launchStockDash(context, ref, viaHome: !status.openDashIsHome)
+                : null,
+            icon: const Icon(Icons.dashboard_customize_outlined),
+            label: const Text('Start the stock dashboard'),
+          ),
+          if (installed) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: enabled ? () => rebootScooter(context, ref) : null,
+              icon: const Icon(Icons.power_settings_new_rounded),
+              label: const Text('Restart the scooter'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+              child: Text('After a restart, wait until the scooter has finished starting, then tap Reconnect.',
+                  style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ),
+          ],
+          const SectionLabel('Settings'),
           BetaUpdatesTile(status: status, handsOver: handsOver),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
@@ -464,11 +489,22 @@ class _Body extends ConsumerWidget {
               value: ref.watch(makeHomeProvider),
               onChanged: (v) => ref.read(makeHomeProvider.notifier).set(v),
               title: const Text('Make OpenDash the home screen'),
-              subtitle: const Text('Opens instead of the stock dashboard.'),
+              subtitle: const Text('It opens instead of the stock dashboard when the scooter starts.'),
             ),
           ),
           if (installed) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
+            // Only the same build: Android refuses an older one, and a
+            // beta can be ahead of the newest stable release.
+            if (!unofficial && latest != null && latest.build == status.openDashBuild!) ...[
+              OutlinedButton.icon(
+                onPressed: enabled ? () => installFromGitHub(context, ref, latest, update: false) : null,
+                icon: const Icon(Icons.restart_alt_rounded),
+                label: Text('Reinstall ${latest.version}'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (!lookupFailed) ...[manualInstall, const SizedBox(height: 10)],
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(foregroundColor: cs.error, side: BorderSide(color: cs.error.withValues(alpha: 0.5))),
               onPressed: enabled ? () => uninstallOpenDash(context, ref) : null,
@@ -478,7 +514,7 @@ class _Body extends ConsumerWidget {
           ],
           const SectionLabel('Other apps on the scooter'),
           Text(
-            "Apps installed on top of the stock software. The ones OpenDash offers are checked against their developer's key; for the rest, remove any you don't trust.",
+            "Apps added to the scooter besides its own software. Remove any you don't recognise or trust.",
             style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
@@ -529,13 +565,14 @@ class _BackgroundSend extends ConsumerWidget {
   }
 }
 
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.status, required this.latest});
+class _StatusCard extends ConsumerWidget {
+  const _StatusCard({required this.status, required this.latest, this.canSwitch = true});
   final ScooterStatus status;
   final Release? latest;
+  final bool canSwitch;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final installed = status.openDashInstalled;
@@ -554,9 +591,16 @@ class _StatusCard extends StatelessWidget {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(installed ? 'OpenDash ${status.openDashVersion ?? ''}' : "OpenDash isn't installed",
-                    style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                Text(installed ? 'Build ${status.openDashBuild}' : 'The stock dashboard is running',
+                // Words are never broken: a long version shrinks to fit instead.
+                installed
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text('OpenDash ${status.openDashVersion ?? ''}',
+                            style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                      )
+                    : Text("OpenDash isn't installed", style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                Text(installed ? 'Build ${status.openDashBuild}' : 'The stock dashboard is running now',
                     style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
               ]),
             ),
@@ -565,8 +609,19 @@ class _StatusCard extends StatelessWidget {
           const Divider(),
           const SizedBox(height: 4),
           InfoRow('Home screen', status.openDashIsHome ? 'OpenDash' : 'Stock dashboard'),
-          InfoRow('Display density', status.density == null ? '—' : '${status.density} dpi'),
           InfoRow('Latest release', latest?.version ?? '—'),
+          if (canSwitch)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey('status-switch-scooter'),
+                icon: const Icon(Icons.link_off_rounded, size: 18),
+                label: const Text('Switch scooter'),
+                onPressed: (ref.watch(operationProvider)?.running ?? false)
+                    ? null
+                    : () => ref.read(connectionProvider.notifier).disconnect(),
+              ),
+            ),
         ]),
       ),
     );
