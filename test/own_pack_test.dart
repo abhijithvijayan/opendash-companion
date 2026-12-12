@@ -177,7 +177,7 @@ void main() {
 
   test('a new theme gets an id of its own; a theme file another space', () {
     expect(newOwnPackId('gta', '3f9a'), 'gta-3f9a');
-    expect(newOwnPackId('a-very-long-name-for-a-th', '3f9a'), 'a-very-long-name-for-3f9a');
+    expect(newOwnPackId('a-very-long-name-for-a-th', '3f9a'), 'a-very-long-name-fo-3f9a');
     expect(newOwnPackId('a-very-long-name-for-a-th', '3f9a').length, lessThanOrEqualTo(24));
     expect(newOwnPackId('gta', '3f9a'), isNot(newOwnPackId('gta', '0b11')));
     expect(kOpenedFileSpace, matches(RegExp(r'^[0-9a-f]{16}$')));
