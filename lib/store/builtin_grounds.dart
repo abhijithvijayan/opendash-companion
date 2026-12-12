@@ -23,7 +23,34 @@ abstract final class BuiltInGrounds {
 
   static const classicNight = classicSystemDark;
   static const classicDay = classicSystemLight;
-  static const wallpaperDay = classicSystemGlacierLight;
+  /// A picture theme's day palette: Classic's Glacier Light with its
+  /// colours taken darker. The glass behind text over a picture lets a
+  /// tenth of the picture through, and Glacier Light's parked, mode and
+  /// warning colours stand at about 3:1 and 4.6:1 on its own ground, so
+  /// over nearly any photo they failed and the photo was dimmed by up to
+  /// 80% instead (2026-12-12). These keep a margin over a dark tenth; each
+  /// keeps its hue, so NORMAL and HYPER stay apart for deuteranopia.
+  static const wallpaperDay = PackPalette(
+    'glacier-light',
+    PackColors(
+      light: true,
+      ink: Color(0xFFEAF1F8),
+      inkLift: Color(0xFFFFFFFF),
+      bone: Color(0xFF0B1220),
+      ash: Color(0xFF475569),
+      slate: Color(0xFFCBD7E6),
+      eco: Color(0xFF047857),
+      normal: Color(0xFF0052CC),
+      sport: Color(0xFFC2410C),
+      hyper: Color(0xFF9333EA),
+      charging: Color(0xFF0E7490),
+      parked: Color(0xFF64748B),
+      critical: Color(0xFFB91C1C),
+      warning: Color(0xFF92400E),
+      diyColor: Color(0xFFBE185D),
+    ),
+    name: 'Glacier Light',
+  );
   static const classicPalettes = classicSystemPalettes;
 
   static const apexPalettes = <PackPalette>[

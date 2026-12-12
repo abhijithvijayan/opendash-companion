@@ -3,8 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opendash_companion/store/builtin_grounds.dart';
 import 'package:opendash_companion/store/own_pack.dart';
+import 'package:opendash_companion/theme_pack/color_maths.dart';
+import 'package:opendash_companion/theme_pack/core_data.dart';
 import 'package:opendash_companion/theme_pack/pack_format.dart';
+import 'package:opendash_companion/theme_pack/palette_check.dart';
 
 PackPicture flat(int r, int g, int b) => PackPicture(
   32,
@@ -216,6 +220,21 @@ void main() {
     );
     expect(r.refusals, isNotEmpty);
     expect(plainRefusal(r.refusals.first), contains('pixels do not match'));
+  });
+
+  test('the day palette keeps its floors through the strongest glass over a black picture', () {
+    final day = BuiltInGrounds.wallpaperDay.colors;
+    expect(readabilityGaps(day), isEmpty);
+    expect(modeGaps(day), isEmpty);
+    expect(hueGaps(day), isEmpty);
+    // The strongest glass lets a tenth of the picture through.
+    final glass = Color.lerp(day.ink, const Color(0xFF000000), 1 - PackCore.glassMaxOpacity)!;
+    for (final MapEntry(:key, :value) in day.accents.entries) {
+      expect(contrast(value, glass), greaterThanOrEqualTo(PackCore.gaugeContrast), reason: key);
+    }
+    for (final c in [day.bone, day.warning, day.critical]) {
+      expect(contrast(c, glass), greaterThanOrEqualTo(PackCore.textContrast));
+    }
   });
 
   group('a pack file', () {
