@@ -6,7 +6,8 @@ import 'make_theme_screen.dart';
 import 'open_pack_screen.dart';
 import 'sources_screen.dart';
 
-/// Create a wallpaper theme, open a theme someone shared, or browse themes.
+/// Open a theme someone shared, or browse themes from a source. Making one
+/// is [MakeThemeHero], first on the Themes screen.
 class ThemeStoreCard extends ConsumerWidget {
   const ThemeStoreCard({super.key, this.onConnect, this.onManageScooter});
 
@@ -27,32 +28,6 @@ class ThemeStoreCard extends ConsumerWidget {
       key: const ValueKey('theme-store'),
       child: Column(
         children: [
-          ListTile(
-            key: const ValueKey('make-own'),
-            leading: const Icon(Icons.wallpaper_rounded),
-            title: const Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Create a wallpaper theme',
-                  ),
-                ),
-                SizedBox(width: 8),
-                _BetaTag(),
-              ],
-            ),
-            subtitle: const Text(
-              'Your own photo behind the speed and battery. Your other themes stay as they are.',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => open(
-              MakeThemeScreen(
-                onConnect: onConnect,
-                onManageScooter: onManageScooter,
-              ),
-              name: 'make-theme',
-            ),
-          ),
           ListTile(
             key: const ValueKey('open-pack'),
             leading: const Icon(Icons.file_open_outlined),
@@ -106,6 +81,65 @@ class _BetaTag extends StatelessWidget {
             fontWeight: FontWeight.w700,
             letterSpacing: 0.5,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// First on the Themes screen, before the themes to choose from: riders
+/// did not find Make a theme under them (owner, 2026-12-13).
+class MakeThemeHero extends StatelessWidget {
+  const MakeThemeHero({super.key, this.onConnect, this.onManageScooter});
+
+  final Future<void> Function()? onConnect;
+  final Future<void> Function()? onManageScooter;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    void make() => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'make-theme'),
+        builder: (_) => MakeThemeScreen(onConnect: onConnect, onManageScooter: onManageScooter),
+      ),
+    );
+    return Card(
+      key: const ValueKey('make-theme-hero'),
+      color: cs.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.photo_library_rounded, color: cs.onPrimaryContainer, size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Make a theme from your photos',
+                    style: t.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const _BetaTag(),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Up to eight of your photos behind the speed and battery. On the scooter, pick one and its colours come with it. Your other themes stay as they are.',
+              style: t.textTheme.bodyMedium?.copyWith(color: cs.onPrimaryContainer, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey('make-own'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: make,
+              icon: const Icon(Icons.add_photo_alternate_rounded),
+              label: const Text('Make a theme'),
+            ),
+          ],
         ),
       ),
     );

@@ -102,6 +102,8 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
         ),
         children: [
           const NoticeCards(),
+          MakeThemeHero(onConnect: onConnectForEdit, onManageScooter: onManageForEdit),
+          const SizedBox(height: 16),
           if (connection.connected && status != null) ...[
             Card(
               child: ListTile(
@@ -155,7 +157,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                   label: const Text('See the scooter screen (parked only)'),
                 ),
               ),
-            const SectionLabel('Make your own, or get more'),
+            const SectionLabel('Get more themes'),
             ThemeStoreCard(
               onConnect: onConnectForEdit,
               onManageScooter: onManageForEdit,
@@ -217,7 +219,7 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 color: cs.onSurfaceVariant,
               ),
             ),
-            const SectionLabel('Make your own, or get more'),
+            const SectionLabel('Get more themes'),
             ThemeStoreCard(
               onConnect: onConnectForEdit,
               onManageScooter: onManageForEdit,
