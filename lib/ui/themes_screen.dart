@@ -184,21 +184,19 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 ),
               ),
             if (status.openDashSigner == SignerCheck.genuine)
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.connected_tv_rounded, color: cs.primary),
-                  title: const Text('View live scooter screen'),
-                  subtitle: const Text(
-                    'Read-only capture, refreshed about every two seconds',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: connection.busy || _pairingRatingId
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('see-scooter-screen'),
+                  onPressed: connection.busy
                       ? null
                       : () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const ScooterPreviewScreen(),
                           ),
                         ),
+                  icon: const Icon(Icons.connected_tv_rounded),
+                  label: const Text('See the scooter screen (parked only)'),
                 ),
               ),
             if (handsOver) ...[
