@@ -71,6 +71,13 @@ List<(String, Color, double)> regionInks(CoreRegion region, PackColors c) {
           within: region.ring?.contains,
         );
         final at = '$where.${region.id}';
+        if (worst == null &&
+            PackCore.solidBacks(region.id, name) &&
+            contrast(ink, p.colors.ink) + 1e-9 >= need) {
+          scrims[PackCore.solid(region.id)] = 1;
+          scrims[region.id] ??= 0;
+          continue;
+        }
         if (worst == null) {
           refusals.add(
             PackRefusal(
@@ -105,7 +112,7 @@ List<(String, Color, double)> regionInks(CoreRegion region, PackColors c) {
     refusals: capRefusals(refusals),
     scrims: {
       for (final MapEntry(:key, :value) in scrims.entries)
-        key: key.endsWith(PackCore.pillMark)
+        key: key.endsWith(PackCore.pillMark) || key.endsWith(PackCore.solidMark)
             ? value
             : math.min(1.0, double.parse((value + extra).toStringAsFixed(2))),
     },
