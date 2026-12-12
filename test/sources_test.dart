@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opendash_companion/store/sources.dart';
+import 'package:opendash_companion/theme_pack/core_data.dart';
 
 const index = 'https://themes.example.org/v1/index.json';
 
@@ -91,7 +92,7 @@ void main() {
           entry(),
           entry(id: 'dusk', version: 5),
           {...entry(id: 'bad-sha'), 'sha256': 'abc'},
-          {...entry(id: 'too-big'), 'bytes': 3 * 1024 * 1024 + 1},
+          {...entry(id: 'too-big'), 'bytes': PackCore.maxBytes + 1},
           entry(id: 'plain', url: 'http://elsewhere.example.org/p.odtheme'),
           entry(id: 'Caps'),
           {...entry(id: 'no-name'), 'name': 5},
