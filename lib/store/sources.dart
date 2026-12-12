@@ -30,8 +30,9 @@ final _shaHex = RegExp(r'^[0-9a-f]{64}$');
 
 /// [key] as standard base64 of its 32 raw bytes, from standard or URL-safe
 /// base64 with or without padding; null when it is not an Ed25519 public key.
+/// A space inside it is a `+` that a link's query or fragment decoded.
 String? normalizeKey(String key) {
-  var k = key.trim().replaceAll('-', '+').replaceAll('_', '/');
+  var k = key.trim().replaceAll(' ', '+').replaceAll('-', '+').replaceAll('_', '/');
   if (k.isEmpty || k.length > 64) return null;
   k = k.padRight((k.length + 3) ~/ 4 * 4, '=');
   try {
@@ -52,6 +53,28 @@ bool sourceAddress(String url) {
   final u = Uri.tryParse(url);
   return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty;
 }
+
+/// [url] written as one source is: scheme and host in lower case, no
+/// default port, no fragment, no `.` or `..` segments, and a folder (no
+/// path, a trailing `/`, or a last segment without a `.`) naming its
+/// `index.json`, where every source keeps it. Null when it is not a source
+/// address ([sourceAddress]).
+String? normalizeSourceUrl(String url) {
+  final t = url.trim();
+  if (!sourceAddress(t)) return null;
+  final u = Uri.parse(t).normalizePath();
+  var path = u.path;
+  if (path.isEmpty || path.endsWith('/')) {
+    path = '${path.isEmpty ? '/' : path}index.json';
+  } else if (!path.substring(path.lastIndexOf('/') + 1).contains('.')) {
+    path = '$path/index.json';
+  }
+  final out = Uri(scheme: 'https', host: u.host, port: u.hasPort ? u.port : null, path: path, query: u.query.isEmpty ? null : u.query).toString();
+  return sourceAddress(out) ? out : null;
+}
+
+/// Whether [a] and [b] are one source's address, however each is written.
+bool sameSourceUrl(String a, String b) => (normalizeSourceUrl(a) ?? a) == (normalizeSourceUrl(b) ?? b);
 
 typedef SourceLink = ({String url, String key, String? name});
 
@@ -77,9 +100,10 @@ SourceLink? parseSourceLink(String text, {String? key}) {
     name = f['name'];
   }
   final nk = k == null ? null : normalizeKey(k);
-  if (url == null || !sourceAddress(url) || nk == null) return null;
+  final nu = url == null ? null : normalizeSourceUrl(url);
+  if (nu == null || nk == null) return null;
   final n = name == null ? null : cleanSourceName(name);
-  return (url: url, key: nk, name: n == null || n.isEmpty ? null : n);
+  return (url: nu, key: nk, name: n == null || n.isEmpty ? null : n);
 }
 
 /// [s] as a link to pass on ([parseSourceLink] reads it back).

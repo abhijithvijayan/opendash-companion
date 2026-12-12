@@ -60,7 +60,7 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
     final keys = CompanionCatalog.themeKeys;
     final recommended = [
       for (final r in keys.recommended)
-        if (!state.sources.any((s) => s.url == r.url && s.key == r.key)) r,
+        if (!state.sources.any((s) => s.isAt(r.url, r.key))) r,
     ];
     final muted = t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     // The gallery's themes are on the Themes tab; here only while it has an

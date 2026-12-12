@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../state/prefs.dart';
+import 'sources.dart' show sameSourceUrl;
 
 /// A pack this app sent to a scooter.
 class SentPack {
@@ -35,6 +36,10 @@ class StoredSource {
   /// One source per address and key: the same address with another key is
   /// another source.
   String get sourceId => '$key $url';
+
+  /// Whether this is the source at [url] signed by [key], however either
+  /// address is written.
+  bool isAt(String url, String key) => this.key == key && sameSourceUrl(this.url, url);
 
   StoredSource copyWith({String? name, int? issued, String? indexJson, String? indexSig}) => StoredSource(
       url: url,
