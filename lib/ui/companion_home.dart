@@ -130,7 +130,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
     );
     if (_tab == 0) {
       return _hasConnectedScooter || connection.connected
-          ? ScooterScreen(bottomNavigationBar: navigationBar)
+          ? ScooterScreen(
+              bottomNavigationBar: navigationBar,
+              onOpenThemes: () => setState(() => _tab = 1),
+            )
           : ConnectScreen(bottomNavigationBar: navigationBar);
     }
     return ThemesScreen(

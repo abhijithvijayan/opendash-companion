@@ -105,6 +105,13 @@ Future<void> _open(WidgetTester t, Adb adb, {MockClient? github}) async {
   await t.enterText(find.byType(TextField), '10.1.1.5');
   await t.tap(find.text('Connect'));
   await t.pumpAndSettle();
+  await _tab(t, 'tab-themes');
+}
+
+/// Themes are chosen on the Themes tab; installs are on the Scooter tab.
+Future<void> _tab(WidgetTester t, String key) async {
+  await t.tap(key == 'tab-themes' ? find.byKey(ValueKey(key)) : find.text('Scooter'));
+  await t.pumpAndSettle();
 }
 
 /// Scrolls the screen to [f], then the theme row to it, if it is a tile.
@@ -150,10 +157,11 @@ void main() {
     await _open(t, adb);
     await _reveal(t, find.byKey(const ValueKey('theme-apex')), 200);
     expect(_selected(t, 'apex'), isTrue);
-    expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget);
-    expect(find.text('Choose a different theme'), findsOneWidget);
+    expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'nothing to do: the line says why');
+    await _reveal(t, find.text('Updates keep the theme in use unless you pick another here.'), 200);
+    await _reveal(t, find.byKey(const ValueKey('theme-classic')), -200);
     await _tap(t, find.byKey(const ValueKey('theme-classic')));
-    expect(find.text('Use Classic now'), findsOneWidget);
+    await _reveal(t, find.text('Use Classic now'), 200);
     await _tap(t, find.byKey(const ValueKey('apply-theme')));
     await t.tap(find.text('Use Classic'));
     // The payload goes through a real temporary file.
@@ -168,8 +176,10 @@ void main() {
 
   testWidgets('no theme to pick while the only OpenDash on offer is one that ignores it', (t) async {
     await _open(t, FakeAdb(answers: _stock), github: _github(version: '0.3.9', build: 30900));
-    expect(find.text('Install OpenDash 0.3.9'), findsOneWidget);
     expect(find.text('Dashboard theme'), findsNothing);
+    await _tab(t, 'scooter');
+    expect(find.text('Install OpenDash 0.3.9'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-themes')), findsNothing);
   });
 
   testWidgets('nor with nothing on offer: a file\'s OpenDash is not known before it is picked', (t) async {
@@ -179,12 +189,13 @@ void main() {
 
   testWidgets('an older OpenDash installed: the theme can be picked for the update, not used now', (t) async {
     await _open(t, FakeAdb(answers: {..._withOpenDash('classic', build: 30900), 'cat $kOpenDashInbox/accepts.json': jsonEncode({'v': 1, 'auto': false, 'installed': 30900, 'skipped': 0})}));
+    await _tab(t, 'scooter');
     expect(find.text('OpenDash 0.4.0 is out'), findsOneWidget);
+    await _tab(t, 'tab-themes');
     await _reveal(t, find.byKey(const ValueKey('theme-apex')), 200);
     await _tap(t, find.byKey(const ValueKey('theme-apex')));
     expect(find.textContaining('Update OpenDash on the scooter before changing its theme here.'), findsOneWidget);
-    expect(find.text('Update OpenDash first'), findsOneWidget);
-    expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget, reason: 'the disabled button explains why this OpenDash cannot take the theme yet');
+    expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'the line explains why this OpenDash cannot take the theme yet');
   });
 
   testWidgets('an older OpenDash installed and nothing newer: no theme to pick', (t) async {
@@ -227,14 +238,15 @@ void main() {
       await t.runAsync(useChannels);
       final adb = FakeAdb(answers: _withOpenDash('classic', build: 40001, beta: false));
       await _open(t, adb, github: _github(version: '0.5.0', build: 40001));
+      await _tab(t, 'scooter');
       await _reveal(t, find.byKey(const ValueKey('beta-updates')), 200);
       await _tap(t, find.descendant(of: find.byKey(const ValueKey('beta-updates')), matching: find.text('Beta')));
-      await _reveal(t, tile('classic'), -200);
+      await _tab(t, 'tab-themes');
       await _reveal(t, tile('nova'), 200);
       await _tap(t, tile('nova'));
       expect(_selected(t, 'nova'), isTrue);
       expect(find.textContaining('OpenDash switches to Nova with the next install or update.'), findsOneWidget);
-      expect(find.text('Update OpenDash first'), findsOneWidget, reason: 'OpenDash, still on stable, would refuse it');
+      expect(find.byKey(const ValueKey('apply-theme')), findsNothing, reason: 'OpenDash, still on stable, would refuse it');
       await _tap(t, tile('apex'));
       expect(find.text('Use Apex now'), findsOneWidget, reason: 'a stable theme can still be used now');
     });
@@ -243,11 +255,13 @@ void main() {
       await t.runAsync(useChannels);
       final adb = FakeAdb(answers: {..._stock, 'am start': 'Status: ok'});
       await _open(t, adb, github: _githubApk());
+      await _tab(t, 'scooter');
       await _reveal(t, find.byKey(const ValueKey('beta-updates')), 200);
       await _tap(t, find.descendant(of: find.byKey(const ValueKey('beta-updates')), matching: find.text('Beta')));
-      await _reveal(t, tile('classic'), -200);
+      await _tab(t, 'tab-themes');
       await _reveal(t, tile('nova'), 200);
       await _tap(t, tile('nova'));
+      await _tab(t, 'scooter');
       await _tap(t, find.text('Install OpenDash 0.5.0'));
       await t.tap(find.text('Install'));
       bool moved(String file) => adb.log.contains('mv $kOpenDashInbox/$file.part $kOpenDashInbox/$file');
@@ -273,8 +287,7 @@ void main() {
       await _reveal(t, tile('mono'), 200);
       await _tap(t, tile('mono'));
       expect(find.textContaining('OpenDash switches to Mono with the next install or update.'), findsOneWidget);
-      expect(find.text('Update OpenDash first'), findsOneWidget);
-      expect(find.byKey(const ValueKey('apply-theme')), findsOneWidget);
+      expect(find.byKey(const ValueKey('apply-theme')), findsNothing);
     });
   });
 }

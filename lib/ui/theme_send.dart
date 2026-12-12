@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
 
@@ -220,7 +222,36 @@ Future<void> sendPacks(
     },
   );
   await runOperation(context, ref, op);
+  // Its 30-second trial is over by then: Keep or not, the theme in use is
+  // read again so the Themes tab shows (and offers to rate) the right one.
+  if (tryIt != null && op.steps.every((s) => s.state == StepState.done)) {
+    container.read(afterTrialProvider.notifier).schedule();
+  }
 }
+
+/// When the scooter is read again after a trial send.
+const kAfterTrial = Duration(seconds: 35);
+
+/// Reads the scooter again [kAfterTrial] after a trial send; the timer goes
+/// with the app.
+class AfterTrial extends Notifier<void> {
+  Timer? _timer;
+
+  @override
+  void build() => ref.onDispose(() => _timer?.cancel());
+
+  void schedule() {
+    _timer?.cancel();
+    _timer = Timer(kAfterTrial, () {
+      final c = ref.read(connectionProvider);
+      if (c.connected && !c.busy && !ref.read(operationProvider.notifier).running) {
+        ref.read(connectionProvider.notifier).refresh();
+      }
+    });
+  }
+}
+
+final afterTrialProvider = NotifierProvider<AfterTrial, void>(AfterTrial.new);
 
 /// Downloads and sends an official gallery theme the scooter may no longer
 /// have installed. OpenDash checks it again, then starts its normal trial.

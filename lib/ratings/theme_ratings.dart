@@ -12,6 +12,7 @@ import '../scooter/known_apps.dart' show SignerCheck;
 import '../scooter/rating_handoff.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
+import '../state/theme_store.dart' show scooterKeyProvider;
 import '../usage/companion_usage.dart' show usageProofAsync;
 
 const kThemeRatingProofBits = 22;
@@ -256,6 +257,35 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
     return created;
   }
 }
+
+enum RatingPair { pairing, paired, failed }
+
+/// Whether this phone's rating is linked with each scooter's OpenDash, by
+/// scooter: kept while the app runs, so a tab switch does not link again.
+class RatingPairNotifier extends Notifier<Map<String, RatingPair>> {
+  @override
+  Map<String, RatingPair> build() => const {};
+
+  /// Links with the connected scooter once; [retry] after a failure.
+  Future<void> ensure({bool retry = false}) async {
+    final key = ref.read(scooterKeyProvider);
+    if (key == null) return;
+    final now = state[key];
+    if (now == RatingPair.pairing || now == RatingPair.paired) return;
+    if (now == RatingPair.failed && !retry) return;
+    state = {...state, key: RatingPair.pairing};
+    final ok = await ref
+        .read(themeRatingsProvider.notifier)
+        .pairWithOpenDash(ref.read(adbProvider));
+    if (!ref.mounted) return;
+    state = {...state, key: ok ? RatingPair.paired : RatingPair.failed};
+  }
+}
+
+final ratingPairProvider =
+    NotifierProvider<RatingPairNotifier, Map<String, RatingPair>>(
+      RatingPairNotifier.new,
+    );
 
 String themeRatingLabel(ThemeRatingSummary summary) =>
     '${summary.average.toStringAsFixed(1)} · ${summary.count}';

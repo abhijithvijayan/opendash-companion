@@ -52,6 +52,9 @@ Future<FakeAdb> connected(
   await t.enterText(find.byType(TextField), '10.1.1.5');
   await t.tap(find.text('Connect'));
   await t.pumpAndSettle();
+  // Themes live on the Themes tab, whichever way the rider came.
+  await t.tap(find.byKey(const ValueKey('tab-themes')));
+  await t.pumpAndSettle();
   return adb;
 }
 
@@ -112,7 +115,7 @@ void main() {
       );
       expect(find.text('Create a wallpaper theme'), findsOneWidget);
       expect(find.text('Open a theme file'), findsOneWidget);
-      expect(find.text('Browse themes'), findsOneWidget);
+      expect(find.text('Theme sources'), findsOneWidget);
       await tapOn(t, find.byKey(const ValueKey('make-own')));
       expect(find.byKey(const ValueKey('pick-picture')), findsOneWidget);
     },
@@ -486,12 +489,12 @@ void main() {
       (t) async {
         final adb = await connected(t, client: client);
         await toSources(t);
-        // The gallery is built in: it is the one source before any is added.
-        expect(find.text('No sources yet.'), findsNothing);
-        expect(find.text('OpenDash gallery'), findsWidgets);
+        // The gallery is built in, but its themes are on the Themes tab:
+        // with nothing to update it is not listed again here.
+        expect(find.text('No sources yet.'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('source-$kGalleryUrl')),
-          findsOneWidget,
+          findsNothing,
         );
         await tapOn(t, find.byKey(const ValueKey('add-source')));
         await t.enterText(
@@ -598,8 +601,8 @@ void main() {
         expect(find.byKey(const ValueKey('source-$indexUrl')), findsNothing);
         expect(
           find.byKey(const ValueKey('source-$kGalleryUrl')),
-          findsOneWidget,
-          reason: 'the gallery stays',
+          findsNothing,
+          reason: 'the gallery is on the Themes tab',
         );
         final container = ProviderScope.containerOf(
           t.element(find.byType(Scaffold).last),

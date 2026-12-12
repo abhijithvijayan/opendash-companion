@@ -14,7 +14,6 @@ import '../state/providers.dart';
 import 'notice_cards.dart';
 import 'scooter_preview_screen.dart';
 import 'theme_picker.dart';
-import 'theme_rating_card.dart';
 import 'theme_send.dart' show offersWallpaperRemoval, removeOldWallpapers;
 import 'theme_store_card.dart';
 import 'widgets.dart';
@@ -41,52 +40,8 @@ class ThemesScreen extends ConsumerStatefulWidget {
 }
 
 class _ThemesScreenState extends ConsumerState<ThemesScreen> {
-  bool _pairingRatingId = false;
-  String? _pairedHost;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_pairRatingId());
-    });
-  }
-
-  Future<void> _pairRatingId() async {
-    final connection = ref.read(connectionProvider);
-    final host = connection.host;
-    if (_pairingRatingId ||
-        !connection.connected ||
-        connection.busy ||
-        host == null ||
-        host == _pairedHost ||
-        connection.status?.accepts?.themeRatings != 1 ||
-        connection.status?.openDashSigner != SignerCheck.genuine) {
-      return;
-    }
-    if (mounted) setState(() => _pairingRatingId = true);
-    _pairedHost = host;
-    try {
-      final paired = await ref
-          .read(themeRatingsProvider.notifier)
-          .pairWithOpenDash(ref.read(adbProvider));
-      if (!paired && mounted) {
-        setState(() => _pairedHost = null);
-      }
-    } finally {
-      if (mounted) setState(() => _pairingRatingId = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    ref.listen(connectionProvider, (before, after) {
-      if (!after.connected) {
-        if (_pairedHost != null) setState(() => _pairedHost = null);
-      } else if (!after.busy) {
-        unawaited(_pairRatingId());
-      }
-    });
     final onConnect = widget.onConnect;
     final onConnectForEdit = widget.onConnectForEdit;
     final onManageForEdit = widget.onManageForEdit;
@@ -121,10 +76,6 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
         : kDefaultTheme;
     final handsOver =
         takesHandoffs(release?.build) || takesHandoffs(status?.trustedBuild);
-    final activeTheme =
-        status != null && status.openDashSigner == SignerCheck.genuine
-        ? themeInUse(status)
-        : null;
 
     return Scaffold(
       bottomNavigationBar: bottomNavigationBar,
@@ -206,17 +157,6 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 enabled: !connection.busy,
                 gallery: true,
               ),
-              if (themeRatingsEnabled && activeTheme != null) ...[
-                ThemeRatingCard(
-                  themeId: activeTheme,
-                  themeName: themeName(activeTheme),
-                  pairing: _pairingRatingId,
-                  paired: !_pairingRatingId && _pairedHost == connection.host,
-                  capable: status.accepts?.themeRatings == 1,
-                  onRetryPair: () => unawaited(_pairRatingId()),
-                ),
-                const SizedBox(height: 12),
-              ],
               const SizedBox(height: 12),
             ] else
               Padding(
