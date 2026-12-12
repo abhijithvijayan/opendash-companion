@@ -44,7 +44,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
         builder: (routeContext) => ConnectScreen(
           onConnected: () =>
               Navigator.of(routeContext)
-                  .popUntil((route) => route.settings.name == 'make-theme'),
+                  .popUntil(
+                    (route) =>
+                        route.settings.name == 'make-theme' || route.isFirst,
+                  ),
         ),
       ),
     );

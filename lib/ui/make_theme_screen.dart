@@ -663,7 +663,20 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   }
 
   Future<void> _connectOrSend() async {
-    final connection = ref.read(connectionProvider);
+    var connection = ref.read(connectionProvider);
+    // A scooter being connected or refreshed is waited for, never connected
+    // to a second time.
+    if (connection.busy && connection.host != null) {
+      _say('Waiting for the scooter to answer…');
+      for (var i = 0; i < 30 && connection.busy; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
+        connection = ref.read(connectionProvider);
+      }
+      if (connection.busy) {
+        return _say('The scooter is still busy. Try again in a moment.');
+      }
+    }
     if (connection.connected && !connection.busy && connection.status != null) {
       final problem = sendBlocked(connection.connected, connection.status);
       if (problem != null) {

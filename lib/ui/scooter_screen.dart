@@ -9,6 +9,7 @@ import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../state/notices.dart';
 import '../state/providers.dart';
+import 'about_screen.dart';
 import 'actions.dart';
 import 'install_app.dart';
 import 'release_notes_sheet.dart';
@@ -149,6 +150,21 @@ class ScooterScreen extends ConsumerWidget {
                       ref.read(connectionProvider.notifier).refresh();
                     },
             ),
+            IconButton(
+              key: const ValueKey('scooter-about'),
+              tooltip: 'About',
+              icon: const Icon(Icons.info_outline_rounded),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())),
+            ),
+            if (!asRoute)
+              TextButton.icon(
+                key: const ValueKey('scooter-disconnect'),
+                icon: const Icon(Icons.link_off_rounded),
+                label: const Text('Switch scooter'),
+                onPressed: (ref.watch(operationProvider)?.running ?? false)
+                    ? null
+                    : () => ref.read(connectionProvider.notifier).disconnect(),
+              ),
           ],
         ),
         body: switch (status) {
