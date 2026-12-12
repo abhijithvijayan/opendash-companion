@@ -42,8 +42,9 @@ class AppInstallSheet extends StatelessWidget {
     final t = Theme.of(context);
     final muted = t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant);
     final version = info.versionName.isEmpty ? '${info.versionCode}' : info.versionName;
+    // Scrolls when large text makes it taller than the screen.
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(info.label ?? info.packageName, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
@@ -91,8 +92,9 @@ class AppRefusedSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    // Scrolls when large text makes it taller than the screen.
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),

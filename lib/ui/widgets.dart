@@ -32,10 +32,19 @@ class InfoRow extends StatelessWidget {
     final t = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(children: [
-        Expanded(child: Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant))),
-        Text(value, style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, color: valueColor)),
-      ]),
+      // Side by side when they fit; the value under its label with large text.
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            Text(value, style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, color: valueColor)),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -109,3 +118,7 @@ Future<bool> confirm(BuildContext context,
 }
 
 const kParkedWarning = 'Do this only while the scooter is parked — the dashboard restarts.';
+
+/// What an install or update does, said before it starts.
+const kInstallHow = 'Takes a minute or two. The phone downloads OpenDash, checks it is the official one, '
+    'installs it on the scooter and starts it. Keep the scooter parked and the phone near it, on the same Wi-Fi or hotspot.';
