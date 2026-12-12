@@ -79,7 +79,8 @@ class RenderedPicture {
 }
 
 /// [crop] of [image] drawn at [size], with [scrim] over it at [scrimAlpha].
-Future<RenderedPicture> renderCrop(ui.Image image, Rect crop, {Size size = kPanel, Color? scrim, double scrimAlpha = 0}) async {
+/// [png]: false for the pixels alone, its [RenderedPicture.png] empty.
+Future<RenderedPicture> renderCrop(ui.Image image, Rect crop, {Size size = kPanel, Color? scrim, double scrimAlpha = 0, bool png = true}) async {
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec);
   canvas.drawImageRect(image, crop, Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
@@ -87,8 +88,8 @@ Future<RenderedPicture> renderCrop(ui.Image image, Rect crop, {Size size = kPane
   final out = await rec.endRecording().toImage(size.width.round(), size.height.round());
   try {
     final rgba = await out.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-    final png = await out.toByteData(format: ui.ImageByteFormat.png);
-    return RenderedPicture(PackPicture(out.width, out.height, rgba!.buffer.asUint8List()), png!.buffer.asUint8List());
+    final encoded = png ? await out.toByteData(format: ui.ImageByteFormat.png) : null;
+    return RenderedPicture(PackPicture(out.width, out.height, rgba!.buffer.asUint8List()), encoded?.buffer.asUint8List() ?? Uint8List(0));
   } finally {
     out.dispose();
   }
@@ -148,3 +149,15 @@ double meanLuminance(PackPicture p) {
 
 /// `light` for a picture lighter than mid-grey (L* 50), else `dark`.
 String sideFor(PackPicture p) => meanLuminance(p) > 0.184 ? 'light' : 'dark';
+
+/// [source] darkened by [shade] (0 to 1), as a black overlay at that alpha.
+PackPicture shadePicture(PackPicture source, double shade) {
+  final pixels = Uint8List.fromList(source.rgba);
+  final brightness = 1 - shade;
+  for (var i = 0; i < pixels.length; i += 4) {
+    pixels[i] = (pixels[i] * brightness).round();
+    pixels[i + 1] = (pixels[i + 1] * brightness).round();
+    pixels[i + 2] = (pixels[i + 2] * brightness).round();
+  }
+  return PackPicture(source.width, source.height, pixels);
+}

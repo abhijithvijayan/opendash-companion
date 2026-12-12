@@ -19,7 +19,7 @@ typedef GroundChecked = ({
 
 String? _photoFirstTemplate;
 
-Future<String> _loadPhotoFirstTemplate() async {
+Future<String> loadPhotoFirstTemplate() async {
   final cached = _photoFirstTemplate;
   if (cached != null) return cached;
   final loaded = await rootBundle.loadString(
@@ -63,7 +63,7 @@ final kOpenedFileSpace = sha256Hex(utf8.encode('opendash-companion:opened-file')
 String _hex(Color c) =>
     '#${c.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
 
-Map<String, String> _colors(PackColors c) => {
+Map<String, String> packColorsJson(PackColors c) => {
   for (final r in PackColors.roles) r: _hex(c.role(r)!),
   'diy': _hex(c.diy),
   if (c.brand case final b?) 'brand': _hex(b),
@@ -104,7 +104,7 @@ List<Map<String, Object>> _paletteJson(String side) => [
     {
       'id': palette.light ? 'day' : 'night',
       'light': palette.light,
-      'colors': _colors(palette.colors),
+      'colors': packColorsJson(palette.colors),
     },
 ];
 
@@ -223,75 +223,88 @@ Future<List<List<GroundChecked>>> checkPackOptionPicturesOffThread(
   List<Pack> packs,
   List<List<Map<String, PackPicture>>> picturesByPack,
 ) async {
-  final sizes = <String, Size>{};
+  final flat = await checkPackJobsOffThread([
+    for (var i = 0; i < packs.length; i++)
+      for (final pictures in picturesByPack[i]) (packs[i], pictures),
+  ]);
+  var at = 0;
+  return [
+    for (var i = 0; i < packs.length; i++)
+      [for (final _ in picturesByPack[i]) flat[at++]],
+  ];
+}
+
+/// Text sizes measured on the UI isolate, for checks in a worker: the same
+/// text in the same face measures the same whatever the palette.
+final _sizes = <String, Size>{};
+final _measuredPacks = Expando<bool>();
+
+Size _measured(
+  String text, {
+  required String family,
+  required double size,
+  required int weight,
+  required bool tabular,
+  double spacing = 0,
+  double? height,
+}) => _sizes[_measureKey(text, family, size, weight, tabular, spacing, height)] ??=
+    painterMeasure(
+      text,
+      family: family,
+      size: size,
+      weight: weight,
+      tabular: tabular,
+      spacing: spacing,
+      height: height,
+    );
+
+/// Each pack checked over its pictures, in one worker isolate. Each pack's
+/// text is measured here first, with stand-in pictures: a pack whose layout
+/// and palettes were measured before is not measured again.
+Future<List<GroundChecked>> checkPackJobsOffThread(
+  List<(Pack, Map<String, PackPicture>)> jobs,
+) async {
   const pixel = [0, 0, 0, 255];
-  for (var i = 0; i < packs.length; i++) {
+  for (final (pack, pictures) in jobs) {
+    if (_measuredPacks[pack] ?? false) continue;
+    _measuredPacks[pack] = true;
     checkPackFully(
-      packs[i],
+      pack,
       pictures: {
-        for (final key in picturesByPack[i].expand((p) => p.keys).toSet())
+        for (final key in pictures.keys)
           key: PackPicture(1, 1, Uint8List.fromList(pixel)),
       },
-      measure:
-          (
-            text, {
-            required family,
-            required size,
-            required weight,
-            required tabular,
-            spacing = 0,
-            height,
-          }) {
-            return sizes[_measureKey(
-              text,
-              family,
-              size,
-              weight,
-              tabular,
-              spacing,
-              height,
-            )] = painterMeasure(
-              text,
-              family: family,
-              size: size,
-              weight: weight,
-              tabular: tabular,
-              spacing: spacing,
-              height: height,
-            );
-          },
+      measure: _measured,
     );
   }
+  final sizes = Map.of(_sizes);
   return Isolate.run(
     () => [
-      for (var i = 0; i < packs.length; i++)
-        [
-          for (final pictureSet in picturesByPack[i])
-            checkPackFully(
-              packs[i],
-              pictures: pictureSet,
-              measure:
-                  (
-                    text, {
-                    required family,
-                    required size,
-                    required weight,
-                    required tabular,
-                    spacing = 0,
+      for (final (pack, pictures) in jobs)
+        checkPackFully(
+          pack,
+          pictures: pictures,
+          measure:
+              (
+                text, {
+                required family,
+                required size,
+                required weight,
+                required tabular,
+                spacing = 0,
+                height,
+              }) =>
+                  sizes[_measureKey(
+                    text,
+                    family,
+                    size,
+                    weight,
+                    tabular,
+                    spacing,
                     height,
-                  }) =>
-                      sizes[_measureKey(
-                        text,
-                        family,
-                        size,
-                        weight,
-                        tabular,
-                        spacing,
-                        height,
-                      )] ??
-                      Size.infinite,
-            ),
-        ],
+                  )] ??
+                  Size.infinite,
+        ),
     ],
   );
 }
@@ -317,7 +330,7 @@ Future<Uint8List> photoFirstPackBytes({
   required bool dash,
   required bool lock,
 }) async {
-  final j = jsonDecode(await _loadPhotoFirstTemplate()) as Map<String, dynamic>;
+  final j = jsonDecode(await loadPhotoFirstTemplate()) as Map<String, dynamic>;
   final palettes = _paletteJson(side);
   j['id'] = id;
   j['version'] = version;

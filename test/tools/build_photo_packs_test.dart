@@ -11,6 +11,10 @@
 // test font, wider than the faces the phone bundles: a fit refusal here may
 // pass on the phone; OpenDash's render measures as the scooter does.
 // `synth:bright` and `synth:dark` stand for a made daytime and night photo.
+//
+// With two or more photos it also builds them into one picture set as Make
+// a theme does (`set.odtheme`, its choices in `set.txt`), dashboard and lock
+// screen; --dart-define=SET_ONLY=true builds only the set.
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -19,9 +23,11 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/store/own_pack.dart';
 import 'package:opendash_companion/store/picture.dart';
+import 'package:opendash_companion/store/picture_set.dart';
 
 const _photos = String.fromEnvironment('PHOTOS');
 const _out = String.fromEnvironment('OUT');
+const _setOnly = bool.fromEnvironment('SET_ONLY');
 
 Future<ui.Image> _synth(bool bright) async {
   final rec = ui.PictureRecorder();
@@ -86,7 +92,52 @@ void main() {
   }
   TestWidgetsFlutterBinding.ensureInitialized();
   final out = Directory(_out)..createSync(recursive: true);
-  for (final photo in _photos.split(',')) {
+  final photos = _photos.split(',');
+  if (photos.length > 1) {
+    testWidgets('a picture set of ${photos.length}', (tester) async {
+      await tester.runAsync(() async {
+        final set = <SetPhoto>[];
+        final names = <String>[];
+        for (final (i, photo) in photos.indexed) {
+          final img = photo.startsWith('synth:')
+              ? await _synth(photo == 'synth:bright')
+              : (await decodePicture(File(photo).readAsBytesSync()))!;
+          set.add(SetPhoto(img, CropFrame(Size(img.width.toDouble(), img.height.toDouble())).rect));
+          names.add(pictureNameFrom(photo, number: i + 1));
+        }
+        final watch = Stopwatch()..start();
+        final tuning = await PictureSetTuner().tune(set, lock: true);
+        final log = StringBuffer('tuned in ${watch.elapsedMilliseconds} ms: '
+            '${tuning.photoFirst ? 'photo-first' : 'balanced'} ${tuning.side}, '
+            'palette groups ${tuning.groups} hues ${tuning.groupHues.map((h) => h?.round())}\n');
+        for (final (i, t) in tuning.photos.indexed) {
+          log.writeln('  ${names[i]}: shade ${t.shade.toStringAsFixed(2)} '
+              '${t.result.refusals.isEmpty ? 'passes' : 'REFUSED ${t.result.refusals.first}'}');
+        }
+        watch.reset();
+        final built = await buildPictureSet(
+          id: 'picture-set',
+          version: 1,
+          name: 'Picture set',
+          photos: set,
+          names: names,
+          tuning: tuning,
+          lock: true,
+        );
+        log.writeln('built in ${watch.elapsedMilliseconds} ms: shades ${built.shades.map((s) => s.toStringAsFixed(2))}');
+        if (built.bytes case final bytes?) {
+          File('${out.path}/set.odtheme').writeAsBytesSync(bytes);
+          log.writeln('set.odtheme ${bytes.length} bytes');
+        } else {
+          log.writeln('REFUSED ${built.refusal}');
+        }
+        File('${out.path}/set.txt').writeAsStringSync(log.toString());
+        expect(built.bytes, isNotNull, reason: built.refusal);
+      });
+    }, timeout: const Timeout(Duration(minutes: 20)));
+  }
+  if (_setOnly) return;
+  for (final photo in photos) {
     final name = photo.startsWith('synth:')
         ? photo.substring(6)
         : photo.split('/').last.replaceAll(RegExp(r'(_landscape)?\.\w+$'), '').toLowerCase();

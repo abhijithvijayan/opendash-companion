@@ -15,14 +15,15 @@ import '../store/pack_handoff.dart';
 import '../store/picture.dart';
 import '../theme_pack/core_data.dart';
 import '../theme_pack/pack_format.dart';
+import '../store/picture_import.dart';
+import '../store/picture_set.dart';
+import 'add_pictures.dart';
 import 'pick.dart';
 import 'theme_send.dart';
 
 enum MakeFor { classicLayout, photoFirst }
 
 enum MakeParts { dash, lock, both }
-
-const kPickedPictureMax = 30 * 1024 * 1024;
 
 /// Live checks measure the crop at a quarter of the panel each way.
 const _liveSize = Size(320, 192);
@@ -33,6 +34,7 @@ class MakeThemeScreen extends ConsumerStatefulWidget {
   const MakeThemeScreen({
     super.key,
     this.initial,
+    this.initialPictures,
     this.editing,
     this.onConnect,
     this.onManageScooter,
@@ -40,6 +42,9 @@ class MakeThemeScreen extends ConsumerStatefulWidget {
 
   /// A picture to start from, in place of picking one.
   final Uint8List? initial;
+
+  /// Pictures to start a set from, each with its file's name.
+  final List<FoundPicture>? initialPictures;
 
   /// A saved own-picture theme to continue editing.
   final Pack? editing;
@@ -55,10 +60,34 @@ class MakeThemeScreen extends ConsumerStatefulWidget {
   ConsumerState<MakeThemeScreen> createState() => _MakeThemeScreenState();
 }
 
+/// A photo of the theme: where the rider placed it, its dark overlay, its
+/// name in a set.
+class _Photo {
+  _Photo(this.image, String name)
+    : frame = CropFrame(Size(image.width.toDouble(), image.height.toDouble())),
+      name = TextEditingController(text: name);
+  final ui.Image image;
+  CropFrame frame;
+  final TextEditingController name;
+  double shade = 0;
+  bool autoShade = true;
+
+  void dispose() {
+    image.dispose();
+    name.dispose();
+  }
+}
+
 class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   int _step = 0;
-  ui.Image? _image;
-  CropFrame? _frame;
+  final _photos = <_Photo>[];
+
+  /// Photos taken out, kept until the screen closes: a check may still be
+  /// drawing them.
+  final _retired = <_Photo>[];
+  int _sel = 0;
+  final _tuner = PictureSetTuner();
+  SetTuning? _tuning;
   double _startZoom = 1;
   MakeFor _for = MakeFor.classicLayout;
   MakeParts _parts = MakeParts.dash;
@@ -66,8 +95,6 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   bool _sideChosen = false;
   bool _previewLight = false;
   bool _autoOptions = true;
-  double _shade = 0;
-  bool _autoShade = true;
   final _name = TextEditingController();
   String? _pickError;
 
@@ -81,7 +108,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   void initState() {
     super.initState();
     if (widget.editing case final pack?) {
-      _for = isEditablePhotoFirstPack(pack)
+      final set = isEditablePictureSet(pack);
+      _for = isEditablePhotoFirstPack(pack) || pack.blurb == kPhotoFirstSetBlurb
           ? MakeFor.photoFirst
           : MakeFor.classicLayout;
       _parts = pack.lock == null
@@ -92,13 +120,18 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _side = pack.appearance;
       _sideChosen = true;
       _name.text = pack.name;
-      _load(
-        pack.assets['picture']!.data,
+      _add(
+        set
+            ? setPictures(pack)
+            : [(name: 'Picture', bytes: pack.assets['picture']!.data)],
         preserveSide: true,
         autoOptions: false,
+        named: set,
       );
+    } else if (widget.initialPictures case final pictures?) {
+      _add(pictures, autoOptions: true);
     } else if (widget.initial case final b?) {
-      _load(b, autoOptions: true);
+      _add([(name: 'Picture', bytes: b)], autoOptions: true);
     }
     _name.addListener(() => setState(() {}));
   }
@@ -106,10 +139,28 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
-    _image?.dispose();
+    for (final p in [..._photos, ..._retired]) {
+      p.dispose();
+    }
     _name.dispose();
     super.dispose();
   }
+
+  _Photo? get _photo => _photos.isEmpty ? null : _photos[_sel];
+  ui.Image? get _image => _photo?.image;
+  CropFrame? get _frame => _photo?.frame;
+  set _frame(CropFrame? f) {
+    if (f != null) _photo?.frame = f;
+  }
+
+  double get _shade => _photo?.shade ?? 0;
+  set _shade(double v) => _photo?.shade = v;
+  bool get _autoShade => _photo?.autoShade ?? true;
+  set _autoShade(bool v) => _photo?.autoShade = v;
+
+  /// Two photos or more: a picture set, each its own background.
+  bool get _isSet => _photos.length > 1;
+  int get _room => kSetMaxPictures - _photos.length;
 
   bool get _dash => _parts != MakeParts.lock;
   bool get _lock => _parts != MakeParts.dash;
@@ -123,6 +174,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         : 'dark',
   ).colors.ink;
 
+  /// Replaces the photo shown with one the rider picks.
   Future<void> _pick() async {
     final picked = await pickFileBytes(
       type: FileType.image,
@@ -139,37 +191,125 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       );
       return;
     }
-    await _load(picked.bytes!, autoOptions: true);
-  }
-
-  Future<void> _load(
-    Uint8List bytes, {
-    bool preserveSide = false,
-    required bool autoOptions,
-  }) async {
-    final img = await decodePicture(bytes);
+    final img = await decodePicture(picked.bytes!);
     if (!mounted) return img?.dispose();
     if (img == null) {
-      setState(
-        () => _pickError = 'That file could not be read as a JPEG, PNG or WebP picture of at most 8192 pixels a side.',
-      );
+      setState(() => _pickError = _unreadable);
       return;
     }
-    _image?.dispose();
+    final name = pictureNameFrom(picked.name ?? '', number: _sel + 1);
     setState(() {
       _pickError = null;
-      _image = img;
-      _frame = CropFrame(Size(img.width.toDouble(), img.height.toDouble()));
-      _autoOptions = autoOptions;
-      _shade = 0;
-      _autoShade = true;
-      if (!preserveSide) {
+      if (_photos.isEmpty) {
+        _photos.add(_Photo(img, name));
+        _sel = 0;
+        _autoOptions = true;
+      } else {
+        _retired.add(_photos[_sel]);
+        _photos[_sel] = _Photo(img, name);
+      }
+      if (!_isSet && _autoOptions) {
         _sideChosen = false;
         _side = null;
       }
       _result = null;
     });
     _changed();
+  }
+
+  /// Brings in more photos, from where the rider says; [from] skips asking.
+  Future<void> _more({PictureFrom? from}) async {
+    if (_room <= 0) {
+      return _say('A theme holds up to $kSetMaxPictures pictures. Remove one to add another.');
+    }
+    final found = await addPictures(context, ref, room: _room, from: from);
+    if (found.isEmpty || !mounted) return;
+    await _add(found, autoOptions: _photos.isEmpty || _autoOptions);
+  }
+
+  static const _unreadable =
+      'That file could not be read as a JPEG, PNG or WebP picture of at most 8192 pixels a side.';
+
+  /// Adds [pictures] after the photos there are, as many as there is room
+  /// for. [named]: their names are kept as given, not made from a file's.
+  Future<void> _add(
+    List<FoundPicture> pictures, {
+    bool preserveSide = false,
+    required bool autoOptions,
+    bool named = false,
+  }) async {
+    final added = <_Photo>[];
+    var unreadable = 0;
+    for (final p in pictures.take(_room)) {
+      final img = await decodePicture(p.bytes);
+      if (!mounted) {
+        img?.dispose();
+        for (final a in added) {
+          a.dispose();
+        }
+        return;
+      }
+      if (img == null) {
+        unreadable++;
+        continue;
+      }
+      final number = _photos.length + added.length + 1;
+      added.add(
+        _Photo(
+          img,
+          named
+              ? cleanText(p.name, kPictureNameMax)
+              : pictureNameFrom(p.name, number: number),
+        ),
+      );
+    }
+    setState(() {
+      _pickError = unreadable == 0
+          ? null
+          : unreadable == 1 && pictures.length == 1
+          ? _unreadable
+          : '$unreadable of those files could not be read as JPEG, PNG or WebP pictures.';
+      if (added.isEmpty) return;
+      _sel = _photos.length;
+      _photos.addAll(added);
+      _autoOptions = autoOptions;
+      if (!preserveSide && autoOptions) {
+        _sideChosen = false;
+        _side = null;
+      }
+      if (_isSet && _parts == MakeParts.lock) _parts = MakeParts.both;
+      _result = null;
+    });
+    if (added.isNotEmpty) _changed();
+  }
+
+  void _select(int i) {
+    if (i == _sel || i < 0 || i >= _photos.length) return;
+    setState(() => _sel = i);
+    if (!_isSet) _changed();
+  }
+
+  void _move(int by) {
+    final to = _sel + by;
+    if (to < 0 || to >= _photos.length) return;
+    setState(() {
+      final p = _photos.removeAt(_sel);
+      _photos.insert(to, p);
+      _sel = to;
+    });
+    _changed();
+  }
+
+  void _remove() {
+    if (_photos.isEmpty) return;
+    setState(() {
+      _retired.add(_photos.removeAt(_sel));
+      if (_sel >= _photos.length) _sel = _photos.isEmpty ? 0 : _photos.length - 1;
+      _result = null;
+      _tuning = null;
+      if (_photos.isEmpty) _step = 0;
+    });
+    if (_photos.isNotEmpty) _changed();
   }
 
   void _changed() {
@@ -180,6 +320,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   }
 
   Future<void> _check() async {
+    if (_isSet) return _checkSet();
     final img = _image, frame = _frame;
     if (img == null || frame == null) return;
     final gen = ++_generation;
@@ -275,7 +416,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         final laterShades = autoShades.skip(1).toList();
         final laterChecks = await checkPackPicturesOffThread(pack, [
           for (final shade in laterShades)
-            {'picture': _shadePicture(base.rgba, shade)},
+            {'picture': shadePicture(base.rgba, shade)},
         ]);
         checked = [zero, ...laterChecks];
       }
@@ -299,6 +440,72 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
       _result = chosen;
       _checking = false;
     });
+  }
+
+  Future<void> _checkSet() async {
+    final gen = ++_generation;
+    final photos = [
+      for (final p in _photos)
+        SetPhoto(p.image, p.frame.rect, shade: p.autoShade ? null : p.shade),
+    ];
+    final auto = _autoOptions;
+    final SetTuning tuning;
+    try {
+      tuning = await _tuner.tune(
+        photos,
+        lock: _lock,
+        photoFirst: auto ? null : _for == MakeFor.photoFirst,
+        side: auto || !_sideChosen ? null : _sideNow,
+      );
+    } catch (_) {
+      if (mounted && gen == _generation) setState(() => _checking = false);
+      return;
+    }
+    if (!mounted || gen != _generation) return;
+    setState(() {
+      _tuning = tuning;
+      _for = tuning.photoFirst ? MakeFor.photoFirst : MakeFor.classicLayout;
+      if (auto || !_sideChosen) {
+        _side = tuning.side;
+        _sideChosen = true;
+        _previewLight = tuning.side == 'light';
+      }
+      for (final (i, p) in _photos.indexed) {
+        if (p.autoShade) p.shade = tuning.photos[i].shade;
+      }
+      final failing = tuning.failing;
+      _result = (
+        refusals: failing == null
+            ? const <PackRefusal>[]
+            : tuning.photos[failing].result.refusals,
+        scrims: const <String, double>{},
+      );
+      _checking = false;
+    });
+  }
+
+  /// The glass the preview draws over the photo shown, as checked.
+  Map<String, double> get _scrimsNow {
+    if (_checking) return const {};
+    final Map<String, double> scrims;
+    if (_isSet) {
+      final t = _tuning;
+      if (t == null || _sel >= t.photos.length) return const {};
+      scrims = t.photos[_sel].result.scrims;
+    } else {
+      scrims = _result?.scrims ?? const {};
+    }
+    return _for == MakeFor.photoFirst && _dash
+        ? {...scrims, 'dash.host.trunkKey': PackCore.trunkKeyGlassStrength}
+        : scrims;
+  }
+
+  /// The picture a refusal is about, in a set.
+  String? get _failingName {
+    final f = _tuning?.failing;
+    if (!_isSet || f == null || f >= _photos.length) return null;
+    final n = _photos[f].name.text.trim();
+    return n.isEmpty ? 'Picture ${f + 1}' : n;
   }
 
   /// Try every layout and palette at several overlay strengths, then start
@@ -432,7 +639,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           for (final _ in shadedOptions)
             [
               for (final shade in shades.skip(1))
-                {'picture': _shadePicture(rendered.rgba, shade)},
+                {'picture': shadePicture(rendered.rgba, shade)},
             ],
         ],
       );
@@ -515,16 +722,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   _buildPack() async {
     final img = _image, frame = _frame, id = _packId;
     if (img == null || frame == null || id == null) return null;
-    final nextVersion = ref.read(storeBookProvider).nextOwnVersion(id);
-    final version = nextOwnPackVersion(
-      nextVersion,
-      previous: widget.editing?.version,
-      onScooter: ref
-          .read(connectionProvider)
-          .status
-          ?.accepts
-          ?.localPacks[id],
-    );
+    final version = _nextVersion(id);
+    if (_isSet) return _buildSet(id, version);
     final side = _sideNow;
     final name = cleanText(_name.text, 24);
     final dash = _dash, lock = _lock;
@@ -635,6 +834,49 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     );
   }
 
+  int _nextVersion(String id) => nextOwnPackVersion(
+    ref.read(storeBookProvider).nextOwnVersion(id),
+    previous: widget.editing?.version,
+    onScooter: ref.read(connectionProvider).status?.accepts?.localPacks[id],
+  );
+
+  Future<({Uint8List bytes, String id, int version, String? refusal})?>
+  _buildSet(String id, int version) async {
+    final tuning = _tuning;
+    if (tuning == null || tuning.photos.length != _photos.length) return null;
+    final photos = [..._photos];
+    final built = await buildPictureSet(
+      id: id,
+      version: version,
+      name: cleanText(_name.text, 24),
+      photos: [
+        for (final p in photos)
+          SetPhoto(p.image, p.frame.rect, shade: p.autoShade ? null : p.shade),
+      ],
+      names: [
+        for (final (i, p) in photos.indexed)
+          cleanText(p.name.text, kPictureNameMax).isEmpty
+              ? 'Picture ${i + 1}'
+              : cleanText(p.name.text, kPictureNameMax),
+      ],
+      tuning: tuning,
+      lock: _lock,
+    );
+    if (mounted) {
+      setState(() {
+        for (final (i, p) in photos.indexed) {
+          if (p.autoShade) p.shade = built.shades[i];
+        }
+      });
+    }
+    return (
+      bytes: built.bytes ?? Uint8List(0),
+      id: id,
+      version: version,
+      refusal: built.refusal,
+    );
+  }
+
   Future<void> _send() async {
     setState(() => _busy = true);
     try {
@@ -736,7 +978,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         : 'Edit your theme';
     final titles = ['Photo & layout', 'Appearance', 'Try it'];
     final descriptions = [
-      'Choose a photo and the dashboard layout it will sit behind.',
+      _isSet
+          ? 'Choose your pictures and the dashboard layout they sit behind.'
+          : 'Choose a photo and the dashboard layout it will sit behind.',
       'Choose where it appears, then check the day and night versions.',
       'Review the theme, then try it temporarily on the scooter.',
     ];
@@ -762,7 +1006,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         _passes
             ? 'Review theme'
             : _checking
-            ? 'Checking photo…'
+            ? (_isSet ? 'Checking pictures…' : 'Checking photo…')
             : (_result?.refusals.isNotEmpty ?? false)
             ? 'Adjust photo to pass checks'
             : 'Name your theme',
@@ -776,7 +1020,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
             : 'Connect & try theme',
     };
 
-    Widget cropEditor() => _CropView(
+    Widget cropEditor({VoidCallback? onTap}) => _CropView(
+      key: ValueKey('crop-$_sel'),
+      onTap: onTap,
       image: img!,
       frame: frame!,
       regions: _for == MakeFor.photoFirst && _dash
@@ -786,7 +1032,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           : PackCore.lockRegions,
       scrim: _ink,
       backgroundShade: _shade,
-      scrims: _checking ? const {} : (_result?.scrims ?? const {}),
+      scrims: _scrimsNow,
       scrimPrefix: _dash ? 'dash' : 'lock',
       photoFirst: _for == MakeFor.photoFirst && _dash,
       light: _sideNow == 'light' || (_sideNow == 'both' && _previewLight),
@@ -798,6 +1044,65 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         );
         _changed();
       },
+    );
+
+    Widget strip() => _PhotoStrip(
+      photos: [for (final p in _photos) (image: p.image, crop: p.frame.rect, name: p.name.text)],
+      selected: _sel,
+      onSelect: _select,
+      onAdd: _room > 0 && !_busy ? () => _more() : null,
+    );
+
+    Widget pictureTools() => Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const ValueKey('picture-name'),
+              controller: _photo!.name,
+              maxLength: kPictureNameMax,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Picture name',
+                helperText: 'Shown under the picture when you pick it on the scooter.',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('picture-left'),
+                  tooltip: 'Move earlier',
+                  onPressed: _sel > 0 ? () => _move(-1) : null,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                IconButton(
+                  key: const ValueKey('picture-right'),
+                  tooltip: 'Move later',
+                  onPressed: _sel < _photos.length - 1 ? () => _move(1) : null,
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                ),
+                Expanded(
+                  child: Text(
+                    _sel == 0 ? 'Shown first' : 'Picture ${_sel + 1} of ${_photos.length}',
+                    style: muted,
+                  ),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('picture-remove'),
+                  onPressed: _busy ? null : _remove,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Remove'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
 
     Widget stepHeader() => Column(
@@ -838,9 +1143,14 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     Widget photoStep() => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (img == null || frame == null)
-          _PhotoEmptyState(onPick: _pick)
-        else ...[
+        if (img == null || frame == null) ...[
+          _PhotoEmptyState(
+            onPick: () => _more(from: PictureFrom.gallery),
+            onMore: () => _more(),
+          ),
+          const SizedBox(height: 12),
+          const FindPictures(),
+        ] else ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
             child: cropEditor(),
@@ -855,12 +1165,26 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                 ),
               ),
               TextButton.icon(
+                key: const ValueKey('change-photo'),
                 onPressed: _pick,
                 icon: const Icon(Icons.swap_horiz_rounded),
-                label: const Text('Change photo'),
+                label: Text(_isSet ? 'Replace' : 'Change photo'),
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          strip(),
+          const SizedBox(height: 6),
+          Text(
+            _isSet
+                ? 'Each picture gets its own colours and the least dimming it needs. On the scooter you pick one at a time.'
+                : 'Add up to ${kSetMaxPictures - 1} more pictures to make a set: on the scooter you pick one at a time.',
+            style: muted,
+          ),
+          if (_isSet) ...[
+            const SizedBox(height: 10),
+            pictureTools(),
+          ],
           const SizedBox(height: 12),
           Text(
             'Dashboard layout',
@@ -885,6 +1209,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                 },
               ),
             ),
+          if (_room > 0) ...[
+            const FindPictures(),
+            const SizedBox(height: 8),
+          ],
           Card(
             color: cs.secondaryContainer.withValues(alpha: 0.42),
             child: const Padding(
@@ -915,6 +1243,10 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
             borderRadius: BorderRadius.circular(18),
             child: cropEditor(),
           ),
+          if (_isSet) ...[
+            const SizedBox(height: 8),
+            strip(),
+          ],
           const SizedBox(height: 8),
           Text(
             'This is a crop and readability check, not a full dashboard preview. The live scooter screen is available during the temporary trial.',
@@ -924,12 +1256,18 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         ],
         _StudioSection(
           title: 'Show wallpaper on',
-          subtitle: 'Choose the dashboard, lock screen, or both.',
+          subtitle: _isSet
+              ? 'With several pictures, the lock screen shows the first one.'
+              : 'Choose the dashboard, lock screen, or both.',
           child: SegmentedButton<MakeParts>(
-            segments: const [
-              ButtonSegment(value: MakeParts.dash, label: Text('Dashboard')),
-              ButtonSegment(value: MakeParts.lock, label: Text('Lock screen')),
-              ButtonSegment(value: MakeParts.both, label: Text('Both')),
+            segments: [
+              const ButtonSegment(value: MakeParts.dash, label: Text('Dashboard')),
+              ButtonSegment(
+                value: MakeParts.lock,
+                label: const Text('Lock screen'),
+                enabled: !_isSet,
+              ),
+              const ButtonSegment(value: MakeParts.both, label: Text('Both')),
             ],
             selected: {_parts},
             onSelectionChanged: (selection) {
@@ -963,7 +1301,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         ),
         const SizedBox(height: 12),
         _StudioSection(
-          title: 'Background dimming',
+          title: _isSet
+              ? 'Dimming for “${_photo?.name.text.trim() ?? ''}”'
+              : 'Background dimming',
           subtitle: _autoShade
               ? 'Auto applies the least black overlay needed for readable dashboard content.'
               : 'Darken the photo until the dashboard checks pass.',
@@ -975,7 +1315,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                   Expanded(
                     child: Text(
                       _checking
-                          ? 'Checking the photo…'
+                          ? (_isSet ? 'Checking the pictures…' : 'Checking the photo…')
                           : '${(_shade * 100).round()}% dark overlay',
                       style: t.textTheme.bodyMedium,
                     ),
@@ -1049,6 +1389,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           checking: _checking,
           result: _result,
           needsName: _packId == null,
+          who: _failingName,
+          pictures: _isSet ? _photos.length : 1,
         ),
         const SizedBox(height: 8),
         Text(
@@ -1064,8 +1406,16 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
         if (img != null && frame != null)
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
-            child: cropEditor(),
+            child: cropEditor(
+              onTap: _isSet ? () => _select((_sel + 1) % _photos.length) : null,
+            ),
           ),
+        if (_isSet) ...[
+          const SizedBox(height: 6),
+          Text('Tap the preview to see the next picture.', style: muted),
+          const SizedBox(height: 8),
+          strip(),
+        ],
         const SizedBox(height: 14),
         Card(
           child: Padding(
@@ -1082,6 +1432,11 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_isSet)
+                  _ReviewLine(
+                    icon: Icons.collections_outlined,
+                    label: '${_photos.length} pictures, each with its own colours: pick one on the scooter',
+                  ),
                 _ReviewLine(
                   icon: Icons.dashboard_customize_outlined,
                   label: _for == MakeFor.photoFirst
@@ -1091,6 +1446,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
                 _ReviewLine(
                   icon: Icons.wallpaper_outlined,
                   label: switch (_parts) {
+                    MakeParts.both when _isSet => 'Dashboard, and the first picture on the lock screen',
                     MakeParts.dash => 'Dashboard wallpaper',
                     MakeParts.lock => 'Lock screen wallpaper',
                     MakeParts.both => 'Dashboard and lock screen',
@@ -1112,6 +1468,8 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           checking: _checking,
           result: _result,
           needsName: _packId == null,
+          who: _failingName,
+          pictures: _isSet ? _photos.length : 1,
         ),
         const SizedBox(height: 12),
         Card(
@@ -1215,20 +1573,9 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   }
 }
 
-PackPicture _shadePicture(PackPicture source, double shade) {
-  final pixels = Uint8List.fromList(source.rgba);
-  final brightness = 1 - shade;
-  for (var i = 0; i < pixels.length; i += 4) {
-    pixels[i] = (pixels[i] * brightness).round();
-    pixels[i + 1] = (pixels[i + 1] * brightness).round();
-    pixels[i + 2] = (pixels[i + 2] * brightness).round();
-  }
-  return PackPicture(source.width, source.height, pixels);
-}
-
 class _PhotoEmptyState extends StatelessWidget {
-  const _PhotoEmptyState({required this.onPick});
-  final VoidCallback onPick;
+  const _PhotoEmptyState({required this.onPick, required this.onMore});
+  final VoidCallback onPick, onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -1255,7 +1602,7 @@ class _PhotoEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             Text(
-              'Start with a photo you love',
+              'Start with photos you love',
               textAlign: TextAlign.center,
               style: t.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -1263,7 +1610,7 @@ class _PhotoEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'OpenDash keeps it visible across the dashboard. Readings use subtle frosted glass only where the photo needs contrast.',
+              'OpenDash keeps your photo visible across the dashboard. Readings use subtle frosted glass only where the photo needs contrast. With several, you pick one at a time on the scooter.',
               textAlign: TextAlign.center,
               style: t.textTheme.bodyMedium?.copyWith(
                 color: cs.onSurfaceVariant,
@@ -1275,11 +1622,18 @@ class _PhotoEmptyState extends StatelessWidget {
               key: const ValueKey('pick-picture'),
               onPressed: onPick,
               icon: const Icon(Icons.photo_library_outlined),
-              label: const Text('Choose photo'),
+              label: const Text('Choose photos'),
+            ),
+            const SizedBox(height: 4),
+            TextButton.icon(
+              key: const ValueKey('more-ways'),
+              onPressed: onMore,
+              icon: const Icon(Icons.add_link_rounded),
+              label: const Text('From a zip, a folder or a link'),
             ),
             const SizedBox(height: 8),
             Text(
-              'JPEG, PNG or WebP · up to 30 MB',
+              'Up to $kSetMaxPictures · JPEG, PNG or WebP · up to 30 MB each',
               style: t.textTheme.labelMedium?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -1358,6 +1712,107 @@ class _LayoutOptionCard extends StatelessWidget {
   }
 }
 
+/// The photos of a theme in a row, the one shown framed, and a tile to add more.
+class _PhotoStrip extends StatelessWidget {
+  const _PhotoStrip({
+    required this.photos,
+    required this.selected,
+    required this.onSelect,
+    required this.onAdd,
+  });
+  final List<({ui.Image image, Rect crop, String name})> photos;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    const w = 96.0;
+    final label = t.textTheme.labelMedium!;
+    final labelHeight = MediaQuery.textScalerOf(context).scale(label.fontSize!) * (label.height ?? 1.4);
+    return SizedBox(
+      height: w / CropFrame.aspect + 3 + labelHeight + 6,
+      child: ListView(
+        key: const ValueKey('photo-strip'),
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final (i, p) in photos.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Semantics(
+                button: true,
+                selected: i == selected,
+                label: p.name.isEmpty ? 'Picture ${i + 1}' : p.name,
+                child: InkWell(
+                  key: ValueKey('photo-$i'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onSelect(i),
+                  child: SizedBox(
+                    width: w,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          height: w / CropFrame.aspect,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: i == selected ? cs.primary : cs.outlineVariant,
+                              width: i == selected ? 3 : 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: CustomPaint(painter: _CropPainter(p.image, p.crop)),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          p.name.isEmpty ? 'Picture ${i + 1}' : p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: t.textTheme.labelMedium?.copyWith(
+                            fontWeight: i == selected ? FontWeight.w800 : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (onAdd != null)
+            SizedBox(
+              width: w,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: w / CropFrame.aspect,
+                    child: OutlinedButton(
+                      key: const ValueKey('photo-add'),
+                      onPressed: onAdd,
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: const Icon(Icons.add_photo_alternate_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text('Add', textAlign: TextAlign.center, style: t.textTheme.labelMedium),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _StudioSection extends StatelessWidget {
   const _StudioSection({
     required this.title,
@@ -1422,8 +1877,14 @@ class _Result extends StatelessWidget {
     required this.checking,
     required this.result,
     required this.needsName,
+    this.who,
+    this.pictures = 1,
   });
   final bool checking, needsName;
+
+  /// The picture of a set the refusal is about.
+  final String? who;
+  final int pictures;
   final GroundChecked? result;
 
   @override
@@ -1440,7 +1901,9 @@ class _Result extends StatelessWidget {
       (_, final r?) when r.refusals.isNotEmpty => (
         Icons.error_outline_rounded,
         cs.error,
-        plainRefusal(r.refusals.first),
+        who == null
+            ? plainRefusal(r.refusals.first)
+            : '“$who”: ${plainRefusal(r.refusals.first)}',
       ),
       (_, final r?) when needsName => (
         Icons.edit_outlined,
@@ -1475,7 +1938,10 @@ class _Result extends StatelessWidget {
     );
   }
 
-  static String _readable(GroundChecked r) {
+  String _readable(GroundChecked r) {
+    if (pictures > 1) {
+      return 'Dashboard readings pass the contrast checks on all $pictures pictures.';
+    }
     final most = r.scrims.values.fold(0.0, math.max);
     return most == 0
         ? 'Dashboard readings pass the contrast checks.'
@@ -1507,6 +1973,8 @@ Rect _scaledRect(Rect rect, double scale) => Rect.fromLTWH(
 /// The crop as the dashboard will show it, with the places it draws on top.
 class _CropView extends StatelessWidget {
   const _CropView({
+    super.key,
+    this.onTap,
     required this.image,
     required this.frame,
     required this.regions,
@@ -1528,6 +1996,7 @@ class _CropView extends StatelessWidget {
   final String scrimPrefix;
   final bool photoFirst, light;
   final VoidCallback onStart;
+  final VoidCallback? onTap;
   final void Function(double scale, Offset delta, double width) onUpdate;
 
   @override
@@ -1536,6 +2005,7 @@ class _CropView extends StatelessWidget {
     child: LayoutBuilder(
       builder: (context, box) => GestureDetector(
         key: const ValueKey('crop'),
+        onTap: onTap,
         onScaleStart: (_) => onStart(),
         onScaleUpdate: (d) =>
             onUpdate(d.scale, d.focalPointDelta, box.maxWidth),
