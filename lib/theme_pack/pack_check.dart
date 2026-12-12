@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 
 import 'color_maths.dart';
 import 'core_data.dart';
+import 'ground_check.dart';
 import 'pack_format.dart';
 import 'pack_scenes.dart';
 import 'palette_check.dart';
@@ -181,6 +182,7 @@ class _Check {
     if (pack.lock case final lock?) {
       _face(lock.elements, PackFace.lock, _lockFace.size, 'lock');
     }
+    _lockPictures();
     if (host.stripClear && host.statusStrip == 'bottom') _underClearStrip();
     if (host.stripOnCharging && pack.charging == null) {
       refuse(
@@ -261,6 +263,7 @@ class _Check {
             if (p.shows(scene)) p,
         ];
         _overlaps(shown, scene);
+        _numeralsClear(shown, scene);
         for (final p in shown) {
           if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor) {
             _movingFloor(p, scene);
@@ -473,6 +476,7 @@ class _Check {
       ];
       _underCore(shown, scene);
       _overlaps(shown, scene);
+      _numeralsClear(shown, scene);
       for (final p in shown) {
         if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor) {
           _movingFloor(p, scene);
@@ -826,6 +830,83 @@ class _Check {
             PackRule.underCore,
             p.e.path,
             'Lies under core\'s ${l.name} (${l.rect}).',
+            scene: scene,
+          );
+        }
+        if (_numeralBoxes(p).any((b) => b.overlaps(l.rect))) {
+          refuse(
+            PackRule.underCore,
+            p.e.path,
+            'Its numerals lie under core\'s ${l.name} (${l.rect}).',
+            scene: scene,
+          );
+        }
+      }
+    }
+  }
+
+  /// The full scales core may give a band's binding: a speed dial runs to
+  /// the scooter's top speed rounded up to 20, at least 80 km/h, in the
+  /// rider's unit (`speedDialMax`); the levels to 100.
+  static const _dialScales = [60, 80, 100, 120, 140];
+
+  /// Where a band's numerals are drawn: core sets them outside its outer
+  /// edge, beyond its rect (Cockpit 4's 40 lay under its Apps key,
+  /// 2026-12-13), at each scale the scooter may give it.
+  List<Rect> _numeralBoxes(_Placed p) {
+    final g = p.e;
+    if (g is! PackGauge || g.kind != 'band' || g.points.length < 2 || g.inner.length != g.points.length) return const [];
+    final t = g.ticks;
+    if (t == null || !t.numerals) return const [];
+    final at = p.rect.topLeft;
+    final out = [for (final o in g.points) o + at], inner = [for (final i in g.inner) i + at];
+    Offset along(List<Offset> line, double f) {
+      final lengths = [for (var i = 0; i + 1 < line.length; i++) (line[i + 1] - line[i]).distance];
+      var left = f.clamp(0.0, 1.0) * lengths.fold(0.0, (a, b) => a + b);
+      for (var i = 0; i < lengths.length; i++) {
+        if (left <= lengths[i] || i == lengths.length - 1) {
+          return Offset.lerp(line[i], line[i + 1], lengths[i] == 0 ? 0 : (left / lengths[i]).clamp(0.0, 1.0))!;
+        }
+        left -= lengths[i];
+      }
+      return line.last;
+    }
+
+    final boxes = <Rect>[];
+    for (final max in g.bind == 'hero.dial' ? _dialScales : const [100]) {
+      final marks = <(double, int)>[];
+      if (t.step case final step?) {
+        for (var n = 0, i = 0; n <= max; n += step, i++) {
+          if (i % t.every == 0) marks.add((n / max, n));
+        }
+      } else {
+        final steps = t.count * (t.minor + 1);
+        for (var i = 0; i <= steps; i += t.minor + 1) {
+          marks.add((i / steps, (max * i / steps).round()));
+        }
+      }
+      for (final (f, n) in marks) {
+        final o = along(out, f), i = along(inner, f);
+        final s = measure('$n', family: t.family, size: t.size, weight: t.weight, tabular: false);
+        final x = i.dx > o.dx ? o.dx - t.inset - s.width : o.dx + t.inset;
+        boxes.add(Rect.fromLTWH(x, o.dy - s.height / 2, s.width, s.height).deflate(0.5));
+      }
+    }
+    return boxes;
+  }
+
+  void _numeralsClear(List<_Placed> shown, PackScene scene) {
+    for (final g in shown) {
+      final boxes = _numeralBoxes(g);
+      if (boxes.isEmpty) continue;
+      for (final o in shown) {
+        if (identical(o, g) || !o.solid || o.container != g.container || o.opened) continue;
+        if (_otherModes(g, o) || g.apartFrom(o)) continue;
+        if (boxes.any((b) => b.overlaps(o.rect.deflate(0.5)))) {
+          refuse(
+            PackRule.overlap,
+            g.e.path,
+            'Its numerals lie under ${o.e.path}.',
             scene: scene,
           );
         }
@@ -1607,19 +1688,71 @@ class _Check {
 
   /// The face's grounds [p] is ever drawn over. In a picture set, only the
   /// backgrounds paired with [p]: core draws no other under it, and none
-  /// (its ink) where none is.
+  /// (its ink) where none is. A lock that follows the picture shows those
+  /// it can be drawn under [p] there.
   List<PackBackground> _groundsOf(PackFace face, PackPalette p) =>
-      face == PackFace.lock
-      ? [?pack.lock?.background]
-      : [
+      face != PackFace.lock
+      ? [
           for (final b in pack.backgrounds)
             if (b.wornWith(p)) b,
-        ];
+        ]
+      : pack.lockFollowsPicture
+      ? [
+          for (final (b, l) in pack.lockPictures)
+            if (l.id == p.id) b,
+        ]
+      : [?pack.lock?.background];
 
-  /// The pictures of the face's grounds, as (name, picture, the room it fills).
-  List<_PictureUnder> _picturesUnder(PackFace face, PackPalette p) {
+  /// Core's lock screen over each picture it can show, under each palette
+  /// it is drawn in there: a lock that follows the picture, or the pack's
+  /// own `lock.background`.
+  void _lockPictures() {
+    final regions = PackCore.lockRegionsFor(
+      host.lockLayout,
+      faceLeft: host.lockLook.faceLeft,
+    );
+    final byId = {for (final p in pack.palettes) p.id: p};
+    final lockBg = pack.lock?.background;
+    final pairs = lockBg == null
+        ? pack.lockPictures
+        : [
+            for (final id in {
+              for (final p in pack.palettes) pack.lockPaletteWith(p),
+            })
+              if (byId[id] case final l?)
+                if ((l.light ? lockBg.light : lockBg.dark) is PackImage)
+                  (lockBg, l),
+          ];
+    for (final (b, l) in pairs) {
+      final asset = ((l.light ? b.light : b.dark) as PackImage).asset;
+      final picture = _picture(asset);
+      if (picture == null) continue;
+      final r = checkGroundUnder(regions, [l], picture, where: 'lock');
+      for (final x in r.refusals) {
+        refuse(
+          x.rule,
+          x.where,
+          'On the lock screen over ${b.name.isEmpty ? 'its picture' : '"${b.name}"'}: ${x.message}',
+          palette: l.id,
+        );
+      }
+      for (final MapEntry(:key, :value) in r.scrims.entries) {
+        scrims['lock.$key'] = math.max(scrims['lock.$key'] ?? 0, value);
+        final own = scrimKey('lock.$key', groundKey(b.id, l.id));
+        scrims[own] = math.max(scrims[own] ?? 0, value);
+      }
+    }
+  }
+
+  /// The pictures of the face's grounds, as (name, picture, the room it
+  /// fills); with [only], that ground's alone.
+  List<_PictureUnder> _picturesUnder(
+    PackFace face,
+    PackPalette p, {
+    PackBackground? only,
+  }) {
     final room = _room(face);
-    final grounds = _groundsOf(face, p);
+    final grounds = only == null ? _groundsOf(face, p) : [only];
     return [
       for (final bg in grounds)
         if ((p.light ? bg.light : bg.dark) case PackImage(:final asset))
@@ -1640,6 +1773,8 @@ class _Check {
     PackPalette p, {
     required bool parked,
     required bool riding,
+    bool Function(Offset at)? within,
+    String? ground,
   }) {
     for (final (what, pic, room, under, opacity) in pics) {
       if (!rect.overlaps(room)) continue;
@@ -1654,6 +1789,7 @@ class _Check {
           floor: need,
           under: under,
           opacity: opacity,
+          within: within,
         );
         if (worst == null) {
           refuse(
@@ -1664,6 +1800,28 @@ class _Check {
           );
         } else {
           scrims[path] = math.max(scrims[path] ?? 0, worst);
+          if (ground != null) {
+            final key = scrimKey(path, ground);
+            scrims[key] = math.max(scrims[key] ?? 0, worst);
+            if (worst > 0 &&
+                (!PackCore.haloed(path) ||
+                    scrimFor(
+                          pic,
+                          rect,
+                          room: room,
+                          ink: p.colors.ink,
+                          foreground: ink,
+                          floor: need,
+                          under: under,
+                          opacity: opacity,
+                          within: within,
+                          halo: true,
+                        ) ==
+                        null)) {
+              scrims[scrimKey(PackCore.pill(path), ground)] = 1;
+              scrims[PackCore.pill(path)] = 1;
+            }
+          }
         }
       }
     }
@@ -1671,15 +1829,9 @@ class _Check {
 
   /// A recolour over Classic: each of Classic's regions stands in for an element.
   void _classic(PackPalette p) {
-    final c = p.colors;
-    final weakest = c.stockModes.values.reduce(
-      (a, b) => contrast(a, c.ink) <= contrast(b, c.ink) ? a : b,
-    );
     for (final region in PackCore.classicProtected) {
       final path = 'classic.${region.id}';
-      final inks = region.kind == 'text'
-          ? [('ash', c.ash, PackCore.textContrast)]
-          : [('the weakest mode accent', weakest, PackCore.gaugeContrast)];
+      final inks = regionInks(region, p.colors);
       for (final (name, ink, need) in inks) {
         for (final (what, ground) in _groundUnder(
           PackFace.dash,
@@ -1697,15 +1849,21 @@ class _Check {
           }
         }
       }
-      _overPictures(
-        path,
-        region.rect,
-        inks,
-        _picturesUnder(PackFace.dash, p),
-        p,
-        parked: true,
-        riding: true,
-      );
+      // Each ground on its own: core draws its glass at what that ground,
+      // in this palette, needs.
+      for (final bg in _groundsOf(PackFace.dash, p)) {
+        _overPictures(
+          path,
+          region.rect,
+          inks,
+          _picturesUnder(PackFace.dash, p, only: bg),
+          p,
+          parked: true,
+          riding: true,
+          within: region.ring?.contains,
+          ground: groundKey(bg.id, p.id),
+        );
+      }
     }
   }
 }

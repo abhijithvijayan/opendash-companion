@@ -6,7 +6,27 @@ import 'package:flutter/painting.dart';
 import 'color_maths.dart';
 import 'core_data.dart';
 import 'pack_format.dart';
+import 'palette_check.dart';
 import 'picture_check.dart';
+
+/// What [region] is read in under [c]: its own inks, or its kind's, each
+/// with the contrast it is held to.
+List<(String, Color, double)> regionInks(CoreRegion region, PackColors c) {
+  final weakest = c.stockModes.values.reduce(
+    (a, b) => contrast(a, c.ink) <= contrast(b, c.ink) ? a : b,
+  );
+  if (region.inks.isEmpty) {
+    return region.kind == 'text'
+        ? [('ash', c.ash, PackCore.textContrast)]
+        : [('the weakest mode accent', weakest, PackCore.gaugeContrast)];
+  }
+  return [
+    for (final MapEntry(:key, :value) in region.inks.entries)
+      key == 'accent'
+          ? ('the weakest mode accent', weakest, value)
+          : (key, c.role(key) ?? c.bone, value),
+  ];
+}
 
 /// A picture under a layout OpenDash draws itself (Classic, Apex, the lock
 /// screen): each region stands in for what core draws there. Text is held as
@@ -39,34 +59,45 @@ import 'picture_check.dart';
     );
   }
   for (final p in palettes) {
-    final c = p.colors;
-    final weakest = c.stockModes.values.reduce(
-      (a, b) => contrast(a, c.ink) <= contrast(b, c.ink) ? a : b,
-    );
     for (final region in regions) {
-      final (name, ink, need) = region.kind == 'text'
-          ? ('ash', c.ash, PackCore.textContrast)
-          : ('the weakest mode accent', weakest, PackCore.gaugeContrast);
-      final worst = scrimFor(
-        picture,
-        region.rect,
-        room: room,
-        ink: c.ink,
-        foreground: ink,
-        floor: need,
-      );
-      final at = '$where.${region.id}';
-      if (worst == null) {
-        refusals.add(
-          PackRefusal(
-            PackRule.picture,
-            at,
-            '$name over the picture does not reach ${need.toStringAsFixed(1)}:1 even over the theme surface.',
-            palette: p.id,
-          ),
+      for (final (name, ink, need) in regionInks(region, p.colors)) {
+        final worst = scrimFor(
+          picture,
+          region.rect,
+          room: room,
+          ink: p.colors.ink,
+          foreground: ink,
+          floor: need,
+          within: region.ring?.contains,
         );
-      } else {
-        scrims[region.id] = math.max(scrims[region.id] ?? 0, worst);
+        final at = '$where.${region.id}';
+        if (worst == null) {
+          refusals.add(
+            PackRefusal(
+              PackRule.picture,
+              at,
+              '$name over the picture does not reach ${need.toStringAsFixed(1)}:1 even over the theme surface.',
+              palette: p.id,
+            ),
+          );
+        } else {
+          scrims[region.id] = math.max(scrims[region.id] ?? 0, worst);
+          if (worst > 0 &&
+              (!PackCore.haloed(region.id) ||
+                  scrimFor(
+                        picture,
+                        region.rect,
+                        room: room,
+                        ink: p.colors.ink,
+                        foreground: ink,
+                        floor: need,
+                        within: region.ring?.contains,
+                        halo: true,
+                      ) ==
+                      null)) {
+            scrims[PackCore.pill(region.id)] = 1;
+          }
+        }
       }
     }
   }
@@ -74,7 +105,9 @@ import 'picture_check.dart';
     refusals: capRefusals(refusals),
     scrims: {
       for (final MapEntry(:key, :value) in scrims.entries)
-        key: math.min(1.0, double.parse((value + extra).toStringAsFixed(2))),
+        key: key.endsWith(PackCore.pillMark)
+            ? value
+            : math.min(1.0, double.parse((value + extra).toStringAsFixed(2))),
     },
   );
 }
