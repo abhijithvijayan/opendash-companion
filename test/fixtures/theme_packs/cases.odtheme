@@ -227,7 +227,7 @@
    {
     "kind": "arc",
     "rect": [
-     110,
+     124,
      240,
      360,
      360
@@ -481,10 +481,10 @@
    {
     "kind": "control",
     "rect": [
-     140,
-     536,
-     64,
-     64
+     300,
+     184,
+     56,
+     56
     ],
     "name": "turnArrow",
     "when": "navActive"
@@ -492,10 +492,10 @@
    {
     "kind": "readout",
     "rect": [
-     214,
-     542,
-     200,
-     50
+     372,
+     188,
+     196,
+     48
     ],
     "bind": "nav.distance",
     "size": 32,
@@ -505,10 +505,10 @@
    {
     "kind": "control",
     "rect": [
-     430,
-     536,
+     592,
+     176,
      80,
-     64
+     80
     ],
     "name": "navClose",
     "when": "navActive"
@@ -529,7 +529,7 @@
    {
     "kind": "control",
     "rect": [
-     984,
+     900,
      158,
      256,
      80
@@ -545,7 +545,8 @@
      140,
      80
     ],
-    "name": "trunkKey"
+    "name": "trunkKey",
+    "when": "navIdle"
    },
    {
     "kind": "control",
@@ -555,7 +556,8 @@
      140,
      80
     ],
-    "name": "appsKey"
+    "name": "appsKey",
+    "when": "navIdle"
    },
    {
     "kind": "control",
@@ -565,7 +567,8 @@
      180,
      80
     ],
-    "name": "shortcutKey"
+    "name": "shortcutKey",
+    "when": "navIdle"
    },
    {
     "kind": "control",
@@ -576,6 +579,7 @@
      80
     ],
     "name": "trip",
+    "when": "navIdle",
     "figure": [
      {
       "kind": "readout",
@@ -615,6 +619,7 @@
      80
     ],
     "name": "temps",
+    "when": "navIdle",
     "child": [
      {
       "kind": "readout",

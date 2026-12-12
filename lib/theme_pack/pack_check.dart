@@ -260,10 +260,8 @@ class _Check {
         ];
         _overlaps(shown, scene);
         for (final p in shown) {
-          if (_drawnSize(p.e) case final size?
-              when size >= PackCore.textFloor) {
+          if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor)
             _movingFloor(p, scene);
-          }
         }
       }
     }
@@ -315,14 +313,13 @@ class _Check {
         p,
       )) {
         final got = contrast(ink, ground);
-        if (got + 1e-9 < need) {
+        if (got + 1e-9 < need)
           refuse(
             PackRule.contrast,
             at,
             '$name in the strip on $what: ${got.toStringAsFixed(2)}:1, needs ${need.toStringAsFixed(1)}:1.',
             palette: p.id,
           );
-        }
       }
     }
     _overPictures(
@@ -429,13 +426,12 @@ class _Check {
       refuse(PackRule.cap, extra.path, 'At most one art on a face.');
     }
     for (final (i, art) in arts.take(1)) {
-      if (i != 0) {
+      if (i != 0)
         refuse(
           PackRule.cap,
           art.path,
           'Art lies under everything: it is the first element of its face.',
         );
-      }
       if ((art.rect.left).abs() > 0.5 ||
           (art.rect.top).abs() > 0.5 ||
           (art.rect.width - room.width).abs() > 0.5 ||
@@ -473,13 +469,11 @@ class _Check {
       _underCore(shown, scene);
       _overlaps(shown, scene);
       for (final p in shown) {
-        if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor) {
+        if (_drawnSize(p.e) case final size? when size >= PackCore.textFloor)
           _movingFloor(p, scene);
-        }
       }
-      if (face == PackFace.dash && !pack.systemClassic) {
+      if (face == PackFace.dash && !pack.systemClassic)
         _mustHaves(present, scene, name);
-      }
     }
     if (face == PackFace.dash) {
       final reach = PackCore.alertReach(
@@ -592,9 +586,8 @@ class _Check {
         // The open mode picker lies over what is listed before it, never under what comes after.
         if (!s.read || d.container.startsWith(s.e.path)) continue;
         if (!d.rect.deflate(0.5).overlaps(s.rect.deflate(0.5)) ||
-            !_together(s, d, scenes)) {
+            !_together(s, d, scenes))
           continue;
-        }
         if (_inHole(s, d) || _frames(d, s.rect)) continue;
         refuse(
           PackRule.overlap,
@@ -610,9 +603,8 @@ class _Check {
     final e = d.e;
     if (e is! PackShape ||
         e.fill != null ||
-        !const {'rect', 'rrect', 'circle'}.contains(e.shape)) {
+        !const {'rect', 'rrect', 'circle'}.contains(e.shape))
       return false;
-    }
     final inside = d.rect.deflate(e.strokeWidth);
     return e.shape == 'circle'
         ? _inEllipse(inside, r)
@@ -672,16 +664,14 @@ class _Check {
       for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
         final a = poly[i], b = poly[j];
         if ((a.dy > o.dy) != (b.dy > o.dy) &&
-            o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx) {
+            o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx)
           odd = !odd;
-        }
       }
       return odd;
     }
 
-    if (![r.topLeft, r.topRight, r.bottomLeft, r.bottomRight].every(inside)) {
+    if (![r.topLeft, r.topRight, r.bottomLeft, r.bottomRight].every(inside))
       return false;
-    }
     bool crosses(Offset a, Offset b, Offset c, Offset d) {
       double side(Offset p, Offset q, Offset x) =>
           (q.dx - p.dx) * (x.dy - p.dy) - (q.dy - p.dy) * (x.dx - p.dx);
@@ -729,9 +719,8 @@ class _Check {
       for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
         final p = poly[i], q = poly[j];
         if ((p.dy > o.dy) != (q.dy > o.dy) &&
-            o.dx < (q.dx - p.dx) * (o.dy - p.dy) / (q.dy - p.dy) + p.dx) {
+            o.dx < (q.dx - p.dx) * (o.dy - p.dy) / (q.dy - p.dy) + p.dx)
           odd = !odd;
-        }
       }
       return odd;
     }
@@ -745,9 +734,8 @@ class _Check {
       for (var j = 0; j < b.length; j++) {
         final c = b[j], d = b[(j + 1) % b.length];
         if (side(p, q, c) * side(p, q, d) < 0 &&
-            side(c, d, p) * side(c, d, q) < 0) {
+            side(c, d, p) * side(c, d, q) < 0)
           return true;
-        }
       }
     }
     return false;
@@ -764,9 +752,8 @@ class _Check {
       for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
         final a = poly[i], b = poly[j];
         if ((a.dy > o.dy) != (b.dy > o.dy) &&
-            o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx) {
+            o.dx < (b.dx - a.dx) * (o.dy - a.dy) / (b.dy - a.dy) + a.dx)
           odd = !odd;
-        }
       }
       return odd;
     }
@@ -777,9 +764,8 @@ class _Check {
       r.bottomLeft,
       r.bottomRight,
       r.center,
-    ].any(inside)) {
+    ].any(inside))
       return true;
-    }
     for (var i = 0; i < poly.length; i++) {
       final a = poly[i], b = poly[(i + 1) % poly.length];
       final steps = ((b - a).distance / 2).ceil().clamp(1, 4000);
@@ -817,9 +803,8 @@ class _Check {
     for (final p in shown) {
       if (!p.coreCovers) continue;
       for (final l in layers) {
-        if (l.name == 'apps handle' && waived(PackWaiver.keysToTheAppsHandle)) {
+        if (l.name == 'apps handle' && waived(PackWaiver.keysToTheAppsHandle))
           continue;
-        }
         if (p.rect.deflate(1.5).overlaps(l.rect)) {
           refuse(
             PackRule.underCore,
@@ -871,12 +856,10 @@ class _Check {
   /// path gauge's line is not on the line.
   static bool _inHole(_Placed ring, _Placed other) {
     final g = ring.e;
-    if (g is PackGauge && g.kind == 'path') {
+    if (g is PackGauge && g.kind == 'path')
       return !_onPath(g, ring.rect.topLeft, other.rect);
-    }
-    if (g is PackGauge && g.kind == 'band') {
+    if (g is PackGauge && g.kind == 'band')
       return !_onBand(g, ring.rect.topLeft, other.rect);
-    }
     if (g is! PackGauge || g.kind != 'arc') return false;
     final hole = ring.rect.deflate(g.thickness);
     return hole.contains(other.rect.topLeft) &&
@@ -1440,9 +1423,8 @@ class _Check {
       }
       for (final below
           in ownFill != null ? const <_Placed>[] : placed.take(i)) {
-        if (!below.rect.overlaps(el.rect) || !_together(below, el, scenes)) {
+        if (!below.rect.overlaps(el.rect) || !_together(below, el, scenes))
           continue;
-        }
         // A band lies on what reaches the shape between its edges, not its rect.
         final mine = ribbon != null
             ? [
@@ -1460,9 +1442,8 @@ class _Check {
         if (below.e case PackShape(shape: 'poly', :final points)
             when !_polysMeet(mine, [
               for (final o in points) o + below.rect.topLeft,
-            ])) {
+            ]))
           continue;
-        }
         if (ribbon != null &&
             (below.rect.shortestSide <= 4 ||
                 !_polysMeet(mine, [
@@ -1470,9 +1451,8 @@ class _Check {
                   below.rect.topRight,
                   below.rect.bottomRight,
                   below.rect.bottomLeft,
-                ]))) {
+                ])))
           continue;
-        }
         if (below.e case final PackImageElement image) {
           if (_picture(image.asset) case final pic?) {
             pics = [
@@ -1503,9 +1483,8 @@ class _Check {
           for (final (what, c, a) in laid) {
             for (final (_, g, _) in base) {
               final mix = Color.lerp(g, c, most)!;
-              if (seen.add(mix.toARGB32())) {
+              if (seen.add(mix.toARGB32()))
                 grounds = [...grounds, ('$what over the ground', mix, a)];
-              }
             }
           }
           continue;
@@ -1537,13 +1516,11 @@ class _Check {
           // A band's numerals stand outside it, on the ground itself.
           if (ribbon != null &&
               need > PackCore.gaugeContrast &&
-              !base.any((b) => b.$2 == ground)) {
+              !base.any((b) => b.$2 == ground))
             continue;
-          }
           // An accent is only ever seen on the same accent.
-          if (accent != null && accents.containsKey(name) && accent != name) {
+          if (accent != null && accents.containsKey(name) && accent != name)
             continue;
-          }
           final got = contrast(ink, ground);
           if (got + 1e-9 < need) {
             refuse(
@@ -1666,14 +1643,13 @@ class _Check {
           p,
         )) {
           final got = contrast(ink, ground);
-          if (got + 1e-9 < need) {
+          if (got + 1e-9 < need)
             refuse(
               PackRule.contrast,
               path,
               '$name on $what: ${got.toStringAsFixed(2)}:1, needs ${need.toStringAsFixed(1)}:1.',
               palette: p.id,
             );
-          }
         }
       }
       _overPictures(
