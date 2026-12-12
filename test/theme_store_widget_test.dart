@@ -108,14 +108,16 @@ void main() {
     'a scooter with OpenDash offers wallpaper themes, theme files, and catalog themes',
     (t) async {
       await connected(t);
+      // Make a theme first, above the themes to choose from (owner, 2026-12-13).
+      expect(find.text('Make a theme from your photos').hitTestable(), findsOneWidget);
       await t.scrollUntilVisible(
         find.byKey(const ValueKey('theme-store')),
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Create a wallpaper theme'), findsOneWidget);
       expect(find.text('Open a theme file'), findsOneWidget);
       expect(find.text('Theme sources'), findsOneWidget);
+      await t.scrollUntilVisible(find.byKey(const ValueKey('make-own')), -300, scrollable: find.byType(Scrollable).first);
       await tapOn(t, find.byKey(const ValueKey('make-own')));
       expect(find.byKey(const ValueKey('pick-picture')), findsOneWidget);
     },

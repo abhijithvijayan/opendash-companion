@@ -12,6 +12,7 @@ class ReleaseNoteSection {
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
   '0.5.4-beta.7': [
     ReleaseNoteSection('Photo themes', [
+      'Make a theme is first on the Themes tab.',
       'Make one theme from up to eight photos; on the scooter, pick a picture and its colours come with it.',
       'Add photos from your gallery, a zip or folder you downloaded, or a link.',
       'Find pictures lists places with free pictures; they open in your browser.',
