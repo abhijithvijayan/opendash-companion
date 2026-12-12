@@ -72,7 +72,7 @@ void main() {
   });
 
   group('a set file', () {
-    test('pairs each background with its palettes, the lock showing the first', () async {
+    test('pairs each background with its palettes; the lock shows the chosen one', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final bytes = await pictureSetBytes(
         id: 'my-set',
@@ -94,7 +94,7 @@ void main() {
       expect(pack.palettes, hasLength(4));
       // A palette two pictures wear is named for its colour, not one of them.
       expect(pack.palettes.map((p) => p.name), containsAll(['Blue night', 'Blue day', 'Forest night', 'Forest day']));
-      expect((pack.lock!.background!.dark as PackImage).asset, 'picture1');
+      expect(pack.lock, isNull, reason: 'no lock picture: OpenDash shows the chosen one there');
       expect(isEditablePictureSet(pack), isTrue);
       expect(isEditableCompanionPack(pack), isFalse);
       expect(setPictures(pack).map((p) => p.name), ['Coast', 'Forest', 'City']);
@@ -119,7 +119,7 @@ void main() {
       expect(pack.palettes, hasLength(8));
       expect(pack.palettes.every((p) => !p.light), isTrue);
       expect(pack.dash, isA<PackElements>());
-      expect(pack.lock, isNull);
+      expect(pack.lock!.background!.dark, isA<PackSolid>(), reason: 'the picture off the lock: plain');
       expect(isEditablePictureSet(pack), isTrue);
     });
 
