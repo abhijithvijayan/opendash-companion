@@ -30,11 +30,11 @@ class FakeAdb implements Adb {
 
   /// What [connect] answers; ok when unset.
   ConnectOutcome Function(String host)? onConnect;
-  int connects = 0;
+  int dials = 0;
 
   @override
   Future<ConnectOutcome> connect(String host) async {
-    connects++;
+    dials++;
     return onConnect?.call(host) ?? ConnectOutcome.ok;
   }
 

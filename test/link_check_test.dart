@@ -30,7 +30,7 @@ void main() {
     final c = await make(adb: adb, log: log);
     final conn = c.read(connectionProvider.notifier);
     await conn.connect('10.1.1.5');
-    adb.connects = 0;
+    adb.dials = 0;
     adb.beforeShell = (cmd) async {
       if (cmd == 'echo ok' && probes++ < deadProbes) {
         throw const AdbFailure('Lost the connection to the scooter.', cause: 'connection_lost: socket closed');
@@ -43,13 +43,13 @@ void main() {
   test('a live link is used as it is', () async {
     final (adb, conn) = await connected();
     expect(await conn.ensureLink(), isNull);
-    expect(adb.connects, 0);
+    expect(adb.dials, 0);
   });
 
   test('a dead link is dialled again once and used when it answers', () async {
     final (adb, conn) = await connected(deadProbes: 1);
     expect(await conn.ensureLink(), isNull);
-    expect(adb.connects, 1);
+    expect(adb.dials, 1);
     expect(log.read(), contains('dead before a send: probe: connection_lost: socket closed'));
     expect(log.read(), contains('answered again'));
   });
@@ -57,7 +57,7 @@ void main() {
   test('a link that stays dead says why, for the log', () async {
     final (adb, conn) = await connected(deadProbes: 1, redial: ConnectOutcome.unreachable);
     expect(await conn.ensureLink(), 'reconnect: unreachable');
-    expect(adb.connects, 1);
+    expect(adb.dials, 1);
     expect(log.read(), contains('could not reach scooter again: reconnect: unreachable'));
   });
 
