@@ -8,6 +8,7 @@ import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import '../store/own_pack.dart';
 import '../store/pack_handoff.dart';
+import '../store/picture_set.dart';
 import '../theme_pack/pack_format.dart';
 import 'make_theme_screen.dart';
 import 'pick.dart';
@@ -209,7 +210,7 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
               ),
             ] else ...[
               const SizedBox(height: 16),
-              if (isEditableCompanionPack(c.pack!)) ...[
+              if (isEditableCompanionPack(c.pack!) || isEditablePictureSet(c.pack!)) ...[
                 OutlinedButton.icon(
                   key: const ValueKey('edit-own-pack'),
                   onPressed: () => _edit(c.pack!),

@@ -14,7 +14,8 @@
 //
 // With two or more photos it also builds them into one picture set as Make
 // a theme does (`set.odtheme`, its choices in `set.txt`), dashboard and lock
-// screen; --dart-define=SET_ONLY=true builds only the set.
+// screen; --dart-define=SET_ONLY=true builds only the set, LAYOUT=balanced or
+// LAYOUT=photo-first holds it to that layout.
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -28,6 +29,9 @@ import 'package:opendash_companion/store/picture_set.dart';
 const _photos = String.fromEnvironment('PHOTOS');
 const _out = String.fromEnvironment('OUT');
 const _setOnly = bool.fromEnvironment('SET_ONLY');
+
+/// `balanced` or `photo-first` holds the set to that layout; else the screen's choice.
+const _layout = String.fromEnvironment('LAYOUT');
 
 Future<ui.Image> _synth(bool bright) async {
   final rec = ui.PictureRecorder();
@@ -106,7 +110,11 @@ void main() {
           names.add(pictureNameFrom(photo, number: i + 1));
         }
         final watch = Stopwatch()..start();
-        final tuning = await PictureSetTuner().tune(set, lock: true);
+        final tuning = await PictureSetTuner().tune(
+          set,
+          lock: true,
+          photoFirst: _layout.isEmpty ? null : _layout == 'photo-first',
+        );
         final log = StringBuffer('tuned in ${watch.elapsedMilliseconds} ms: '
             '${tuning.photoFirst ? 'photo-first' : 'balanced'} ${tuning.side}, '
             'palette groups ${tuning.groups} hues ${tuning.groupHues.map((h) => h?.round())}\n');

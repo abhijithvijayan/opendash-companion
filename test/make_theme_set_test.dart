@@ -14,6 +14,7 @@ import 'package:opendash_companion/store/picture_set.dart';
 import 'package:opendash_companion/theme_pack/pack_format.dart';
 import 'package:opendash_companion/ui/add_pictures.dart';
 import 'package:opendash_companion/ui/make_theme_screen.dart';
+import 'package:opendash_companion/ui/open_pack_screen.dart';
 
 import 'fake_adb.dart';
 import 'theme_store_widget_test.dart' show withOpenDash, open, settleIo;
@@ -177,6 +178,16 @@ void main() {
           groupHues: [30, 220],
         )))!;
     final pack = parsePack(bytes).pack!;
+    // A saved set opened as a file offers to be edited.
+    Navigator.of(t.element(find.byKey(const ValueKey('theme-store')))).push(
+      MaterialPageRoute<void>(builder: (_) => OpenPackScreen(initial: bytes)),
+    );
+    await t.pump(const Duration(milliseconds: 500));
+    await settleIo(t, () => find.byKey(const ValueKey('send-pack')).evaluate().isNotEmpty, tries: 300);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('edit-own-pack')), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.byKey(const ValueKey('edit-own-pack')), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
     await open(t, MakeThemeScreen(editing: pack));
     await settleChecks(t);
     expect(nameOf(t), 'Dawn');
