@@ -101,6 +101,18 @@ Future<void> sendPacks(
       ref.read(connectionProvider).status?.accepts?.themeReceipts == 1;
   final scooter = ref.read(scooterKeyProvider);
   final book = ref.read(storeBookProvider);
+  final build = ref.read(connectionProvider).status?.trustedBuild;
+  final refused = book.refusedAgain([for (final p in packs) p.file.sha], build);
+  if (refused != null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'OpenDash refused this exact theme: ${refused.replaceFirst(RegExp(r'\.$'), '')}. Change it before sending it again.',
+        ),
+      ),
+    );
+    return;
+  }
   final container = ProviderScope.containerOf(context, listen: false);
   final connection = ref.read(connectionProvider.notifier);
   final names = packs.map((p) => p.name).join(', ');
@@ -161,6 +173,16 @@ Future<void> sendPacks(
               names: {for (final p in packs) p.file.sha: p.name},
               tryIt: tryIt,
             );
+            final no = receipt.items
+                .where((i) => i['accepted'] == false)
+                .firstOrNull;
+            if (no != null && build != null) {
+              await book.setLastRefused(
+                no['sha256']! as String,
+                (no['reason'] as String?) ?? 'it was refused',
+                build,
+              );
+            }
             if (issue != null) throw StepWarning(issue);
             step.detail = tryIt == null
                 ? 'OpenDash checked and accepted the theme.'

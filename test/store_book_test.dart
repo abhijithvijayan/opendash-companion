@@ -19,6 +19,15 @@ void main() {
     expect(book.nextOwnVersion('dawn'), 1);
   });
 
+  test('the same refused bytes are not offered again to the same OpenDash', () async {
+    expect(book.refusedAgain(['a'], 59970), isNull);
+    await book.setLastRefused('a', 'the picture covers the speed.', 59970);
+    expect(book.refusedAgain(['a', 'b'], 59970), 'the picture covers the speed.');
+    expect(book.refusedAgain(['b'], 59970), isNull);
+    expect(book.refusedAgain(['a'], 59971), isNull);
+    expect(book.refusedAgain(['a'], null), isNull);
+  });
+
   test('what was sent is kept per scooter, the newest per pack, and a source forgotten', () async {
     const a = SentPack(space: '0123456789abcdef', id: 'dusk', version: 1, sha256: 'x', name: 'Dusk');
     const b = SentPack(space: '0123456789abcdef', id: 'dusk', version: 2, sha256: 'y', name: 'Dusk');
