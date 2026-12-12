@@ -33,7 +33,9 @@ import 'package:opendash_companion/state/notices.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
 import 'package:opendash_companion/state/theme_store.dart';
+import 'package:opendash_companion/store/picture_import.dart';
 import 'package:opendash_companion/ui/about_screen.dart';
+import 'package:opendash_companion/ui/add_pictures.dart';
 import 'package:opendash_companion/ui/ack_screen.dart';
 import 'package:opendash_companion/ui/companion_home.dart';
 import 'package:opendash_companion/ui/install_app.dart';
@@ -54,6 +56,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fake_adb.dart';
 
 const _shots = String.fromEnvironment('UX_SHOTS');
+
+/// Photos for the picture-set screens, comma separated; the theme previews
+/// when none are given.
+const _setPhotoFiles = String.fromEnvironment('SET_PHOTOS');
+
+List<FoundPicture> _setPhotos() => [
+      for (final f in _setPhotoFiles.isEmpty
+          ? ['assets/themes/ember.png', 'assets/themes/terrain.png', 'assets/themes/pulse.png']
+          : _setPhotoFiles.split(','))
+        (name: f.split('/').last, bytes: File(f).readAsBytesSync()),
+    ];
+
+Future<void> _settleChecks(WidgetTester t) async {
+  for (var i = 0; i < 60; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump(const Duration(milliseconds: 300));
+    if (i > 3 && find.byKey(const ValueKey('photo-0')).evaluate().isNotEmpty && find.textContaining('Checking').evaluate().isEmpty) {
+      return;
+    }
+  }
+}
 const _host = '192.168.1.42';
 const _latestBuild = kOpenDashPackBuild + 40;
 
@@ -363,6 +386,43 @@ List<_Case> _cases() {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
         await t.pump(const Duration(milliseconds: 300));
       }
+    }),
+    _Case('make theme, a picture set', () => MakeThemeScreen(initialPictures: _setPhotos()), conn: _on(current),
+        then: _settleChecks),
+    _Case('make theme, a picture set, appearance', () => MakeThemeScreen(initialPictures: _setPhotos()), conn: _on(current),
+        then: (t) async {
+      await _settleChecks(t);
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('make theme, a picture set, review', () => MakeThemeScreen(initialPictures: _setPhotos()), conn: _on(current),
+        then: (t) async {
+      await _settleChecks(t);
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.scrollUntilVisible(find.byKey(const ValueKey('theme-name')), 200,
+          scrollable: find.descendant(of: find.byKey(const ValueKey('theme-studio-step-1')), matching: find.byType(Scrollable)).first);
+      await t.enterText(find.byKey(const ValueKey('theme-name')), 'Road trip');
+      await _settleChecks(t);
+      await t.tap(find.byKey(const ValueKey('send-own')));
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('make theme, add pictures', () => const MakeThemeScreen(), conn: _on(current), then: (t) async {
+      (t.widget(find.byKey(const ValueKey('more-ways'))) as ButtonStyleButton).onPressed!();
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('make theme, from a link', () => const MakeThemeScreen(), conn: _on(current), then: (t) async {
+      (t.widget(find.byKey(const ValueKey('more-ways'))) as ButtonStyleButton).onPressed!();
+      await t.pump(const Duration(milliseconds: 400));
+      (t.widget(find.byKey(const ValueKey('add-link'))) as ListTile).onTap!();
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('choose pictures', () => ChoosePicturesScreen(
+          listing: (pictures: _setPhotos(), note: 'Only the first 40 pictures are shown.'),
+          room: 6,
+        ), conn: _on(current), then: (t) async {
+      await t.tap(find.byKey(const ValueKey('choose-1')));
+      await t.pump(const Duration(milliseconds: 300));
     }),
     _Case('open pack, empty', () => const OpenPackScreen(), conn: _on(current)),
     _Case('open pack, file', () => OpenPackScreen(initial: File('test/fixtures/theme_packs/full.odtheme').readAsBytesSync()),

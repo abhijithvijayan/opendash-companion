@@ -10,7 +10,9 @@ import 'pack_scenes.dart';
 import 'palette_check.dart';
 import 'picture_check.dart';
 
-typedef _PictureUnder = (String, PackPicture, Rect, bool);
+/// A picture under an element: what it is, its pixels, the room it fills,
+/// what shows through it and its opacity.
+typedef _PictureUnder = (String, PackPicture, Rect, Backdrop, double);
 
 typedef MeasureText = Size Function(
   String text, {
@@ -205,7 +207,7 @@ class _Check {
   /// the pack.
   void _hostTrunk(PackPalette palette) {
     if (pack.hasDashboardTrunk || pack.dash is! PackElements) return;
-    for (final (what, picture, room, _) in _picturesUnder(
+    for (final (what, picture, room, _, _) in _picturesUnder(
       PackFace.dash,
       palette,
     )) {
@@ -1332,9 +1334,7 @@ class _Check {
   /// The colours of the face's ground under [r], by what laid them.
   List<(String, Color)> _groundUnder(PackFace face, Rect r, PackPalette p) {
     final room = _room(face);
-    final grounds = face == PackFace.lock
-        ? [?pack.lock?.background]
-        : pack.backgrounds;
+    final grounds = _groundsOf(face, p);
     if (grounds.isEmpty) return [('the ground (ink)', p.colors.ink)];
     return [
       for (final bg in grounds)
@@ -1474,14 +1474,25 @@ class _Check {
         }
         if (below.e case final PackImageElement image) {
           if (_picture(image.asset) case final pic?) {
+            final at = pictureRect(image, below.rect, pic);
+            // Its transparent pixels show what lies under it, each in turn.
+            final unders = <(String, Backdrop)>[
+              for (final (what, c, _) in grounds) (what, (_) => c),
+              for (final (what, under, room, back, opacity) in pics)
+                (what, pictureOver(under, room, back, opacity: opacity)),
+              if (grounds.isEmpty && pics.isEmpty)
+                ('the ground (ink)', (_) => p.colors.ink),
+            ];
             pics = [
               ...pics,
-              (
-                'the picture "${image.asset}"',
-                pic,
-                pictureRect(image, below.rect, pic),
-                false,
-              ),
+              for (final (what, back) in unders)
+                (
+                  'the picture "${image.asset}" over $what',
+                  pic,
+                  at,
+                  back,
+                  image.opacity,
+                ),
             ];
           }
           continue;
@@ -1594,17 +1605,26 @@ class _Check {
     return ok ? p : null;
   }
 
+  /// The face's grounds [p] is ever drawn over. In a picture set, only the
+  /// backgrounds paired with [p]: core draws no other under it, and none
+  /// (its ink) where none is.
+  List<PackBackground> _groundsOf(PackFace face, PackPalette p) =>
+      face == PackFace.lock
+      ? [?pack.lock?.background]
+      : [
+          for (final b in pack.backgrounds)
+            if (b.wornWith(p)) b,
+        ];
+
   /// The pictures of the face's grounds, as (name, picture, the room it fills).
   List<_PictureUnder> _picturesUnder(PackFace face, PackPalette p) {
     final room = _room(face);
-    final grounds = face == PackFace.lock
-        ? [?pack.lock?.background]
-        : pack.backgrounds;
+    final grounds = _groundsOf(face, p);
     return [
       for (final bg in grounds)
         if ((p.light ? bg.light : bg.dark) case PackImage(:final asset))
           if (_picture(asset) case final pic?)
-            ('the picture "$asset"', pic, room, true),
+            ('the picture "$asset"', pic, room, (_) => p.colors.ink, 1.0),
     ];
   }
 
@@ -1621,7 +1641,7 @@ class _Check {
     required bool parked,
     required bool riding,
   }) {
-    for (final (what, pic, room, _) in pics) {
+    for (final (what, pic, room, under, opacity) in pics) {
       if (!rect.overlaps(room)) continue;
       if (!parked && !riding) continue;
       for (final (name, ink, need) in inks) {
@@ -1632,6 +1652,8 @@ class _Check {
           ink: p.colors.ink,
           foreground: ink,
           floor: need,
+          under: under,
+          opacity: opacity,
         );
         if (worst == null) {
           refuse(

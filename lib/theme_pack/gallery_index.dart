@@ -24,7 +24,12 @@ class GalleryEntry {
     required this.minOpenDash,
     this.beta = false,
     required this.kind,
+    this.pictures = 0,
   });
+
+  /// How many pictures the pack offers as backgrounds; 0 where the index
+  /// does not say.
+  final int pictures;
 
   final String id, name, blurb, author, sha256, url, kind;
 
@@ -130,6 +135,7 @@ GalleryEntry? _entry(Object? e) {
   // A channel this reader does not know is never taken for stable.
   final channel = e['channel'] ?? 'stable';
   if (channel != 'stable' && channel != 'beta') return null;
+  final pictures = e['pictures'];
   return GalleryEntry(
     id: id,
     version: version,
@@ -145,6 +151,7 @@ GalleryEntry? _entry(Object? e) {
     minOpenDash: min,
     kind: kind,
     beta: channel == 'beta',
+    pictures: pictures is int && pictures > 0 && pictures <= PackCore.maxBackgrounds ? pictures : 0,
   );
 }
 

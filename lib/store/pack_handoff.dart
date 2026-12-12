@@ -69,7 +69,7 @@ Future<String> packHandoff(
   for (final p in packs) {
     if (!_space.hasMatch(p.space)) throw ArgumentError('space ${p.space}');
     if (p.bytes.length > PackCore.maxBytes) {
-      throw ArgumentError('a pack is at most 3 MB');
+      throw ArgumentError('a pack is at most ${PackCore.maxBytes} bytes');
     }
   }
   if (tryIt != null && !packs.any((p) => p.sha == tryIt)) {

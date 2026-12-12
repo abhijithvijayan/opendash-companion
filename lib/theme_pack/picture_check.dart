@@ -9,10 +9,41 @@ import 'pack_format.dart';
 double _lin(double c) =>
     c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
 
+/// What shows through a picture's transparent pixels, at a point of the panel.
+typedef Backdrop = Color Function(Offset at);
+
+/// [picture], filling [room] at [opacity], over [under]: what a picture laid
+/// on top of it shows through its own transparent pixels.
+Backdrop pictureOver(
+  PackPicture picture,
+  Rect room,
+  Backdrop under, {
+  double opacity = 1,
+}) => (at) {
+  final below = under(at);
+  if (!room.contains(at)) return below;
+  final x = ((at.dx - room.left) * picture.width / room.width)
+      .floor()
+      .clamp(0, picture.width - 1);
+  final y = ((at.dy - room.top) * picture.height / room.height)
+      .floor()
+      .clamp(0, picture.height - 1);
+  final o = (y * picture.width + x) * 4;
+  final a = picture.rgba[o + 3] / 255 * opacity;
+  return Color.from(
+    alpha: 1,
+    red: picture.rgba[o] / 255 * a + below.r * (1 - a),
+    green: picture.rgba[o + 1] / 255 * a + below.g * (1 - a),
+    blue: picture.rgba[o + 2] / 255 * a + below.b * (1 - a),
+  );
+};
+
 /// The least strength of a frosted glass surface under which [foreground]
 /// holds [floor] over all but the worst 5 % of the picture under [rect]. The
 /// rendered glass stays translucent; null means this palette and crop need a
-/// different reading treatment. [room] is what the picture fills.
+/// different reading treatment. [room] is what the picture fills, at
+/// [opacity]; its transparent pixels show [under], the ink when not given,
+/// as a ground picture is drawn over the ink.
 double? scrimFor(
   PackPicture picture,
   Rect rect, {
@@ -20,6 +51,8 @@ double? scrimFor(
   required Color ink,
   required Color foreground,
   required double floor,
+  Backdrop? under,
+  double opacity = 1,
 }) {
   final sx = picture.width / room.width, sy = picture.height / room.height;
   final x0 = ((rect.left - room.left) * sx).floor().clamp(0, picture.width - 1);
@@ -43,10 +76,23 @@ double? scrimFor(
     final px = x.clamp(0, picture.width - 1).toInt();
     final py = y.clamp(0, picture.height - 1).toInt();
     final offset = (py * picture.width + px) * 4;
+    final a = picture.rgba[offset + 3] / 255 * opacity;
+    final r = picture.rgba[offset] / 255,
+        g = picture.rgba[offset + 1] / 255,
+        b = picture.rgba[offset + 2] / 255;
+    if (a >= 1) return (r, g, b);
+    final u = under == null
+        ? ink
+        : under(
+            Offset(
+              room.left + (px + 0.5) / sx,
+              room.top + (py + 0.5) / sy,
+            ),
+          );
     return (
-      picture.rgba[offset] / 255,
-      picture.rgba[offset + 1] / 255,
-      picture.rgba[offset + 2] / 255,
+      r * a + u.r * (1 - a),
+      g * a + u.g * (1 - a),
+      b * a + u.b * (1 - a),
     );
   }
 
