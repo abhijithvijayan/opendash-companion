@@ -1,4 +1,6 @@
 // Copied from OpenDash's lib/theme_pack/core_data.dart by tool/theme_pack_sync.dart. Do not edit.
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 
 import 'pack_scenes.dart';
@@ -13,14 +15,91 @@ class CoreLayer {
   String toString() => '$name $rect';
 }
 
+/// A ground of a pack under one of its palettes, as [scrimKey] names it.
+String groundKey(String background, String palette) => '$background/$palette';
+
+/// The strength [path] needs over the one [ground] ([groundKey]) alone; the
+/// plain [path] holds the most any ground needs.
+String scrimKey(String path, String ground) => '$path@$ground';
+
 /// A built-in theme's protected region, as data.
 class CoreRegion {
-  const CoreRegion(this.id, this.rect, this.kind);
+  const CoreRegion(this.id, this.rect, this.kind, {this.inks = const {}, this.ring});
   final String id;
   final Rect rect;
 
   /// `text`, `gauge` or `accentText`, as `RegionKind` names them.
   final String kind;
+
+  /// What is drawn there, by palette role (`accent`: the weakest stock mode
+  /// accent), with the contrast each is held to; empty: the kind's own, the
+  /// caption grey at 4.5:1 for text, the weakest accent at 3:1 otherwise.
+  final Map<String, double> inks;
+
+  /// Where in [rect] the region lies, when it is a ring; its glass is that
+  /// ring.
+  final CoreRing? ring;
+
+  /// The same region over [to].
+  CoreRegion moved(Rect to) => CoreRegion(id, to, kind, inks: inks, ring: ring);
+
+  /// Whether [at] is in the region.
+  bool contains(Offset at) => rect.contains(at) && (ring?.contains(at) ?? true);
+}
+
+/// A band around [center] from [inner] to [outer], from [start] degrees
+/// clockwise through [sweep], cut square at its ends.
+class CoreRing {
+  const CoreRing(this.center, this.inner, this.outer, this.start, this.sweep);
+  final Offset center;
+  final double inner, outer, start, sweep;
+
+  Offset _at(double degrees, double r) {
+    final a = degrees * math.pi / 180;
+    return center + Offset(math.cos(a), math.sin(a)) * r;
+  }
+
+  bool contains(Offset at) {
+    final d = at - center;
+    final r = d.distance;
+    var a = math.atan2(d.dy, d.dx) * 180 / math.pi;
+    while (a < start) {
+      a += 360;
+    }
+    return r >= inner && r <= outer && a <= start + sweep;
+  }
+
+  Path get path {
+    final rad = math.pi / 180;
+    final end = _at(start + sweep, inner);
+    return Path()
+      ..arcTo(
+        Rect.fromCircle(center: center, radius: outer),
+        start * rad,
+        sweep * rad,
+        true,
+      )
+      ..lineTo(end.dx, end.dy)
+      ..arcTo(
+        Rect.fromCircle(center: center, radius: inner),
+        (start + sweep) * rad,
+        -sweep * rad,
+        false,
+      )
+      ..close();
+  }
+
+  /// Its bounds: [path]'s own take in its arcs' control points.
+  Rect get bounds {
+    var b = Rect.fromPoints(_at(start, inner), _at(start, outer));
+    for (var d = 0.0; d <= sweep; d += 0.25) {
+      for (final r in [inner, outer]) {
+        final p = _at(start + d, r);
+        b = b.expandToInclude(Rect.fromPoints(p, p));
+      }
+    }
+    return b;
+  }
 }
 
 /// What the pack check needs to know about core. Held equal to core by
@@ -39,6 +118,29 @@ abstract final class PackCore {
   /// The maximum remains translucent so the photo still shows through locally.
   static const glassBlur = 12.0, glassMinOpacity = 0.10, glassMaxOpacity = 0.90;
   static const scrimStep = 0.05, scrimMax = 1.0;
+
+  /// How far core's halo (`haloShadows`, and the dial's under its marks)
+  /// darkens, or under dark text lightens, the picture right at a glyph's
+  /// or mark's edge: the 10th percentile of the pixels touching a word,
+  /// measured on rendered pixels 0.61-0.64 (`test/themes/halo_model_test.dart`).
+  static const haloOpacity = 0.6;
+
+  /// A halo is held to its floor this much over: where it only just
+  /// reaches it on a busy picture, the glyph reads smudgy and gets a pill.
+  static const haloMargin = 1.15;
+
+  /// Set to 1 beside a region's path ([pill]) when a halo alone does not
+  /// hold it over that picture: the item gets its own pill.
+  static const pillMark = '#pill';
+  static String pill(String path) => '$path$pillMark';
+
+  /// Regions core draws no halo in (the page dots, the brightness key): a
+  /// picture that needs anything there gets a pill.
+  static const unhaloed = {'page-dots', 'brightness'};
+
+  /// Whether core draws a halo on what lies in the region at [path].
+  static bool haloed(String path) =>
+      !unhaloed.contains(path.substring(path.indexOf('.') + 1));
 
   static double glassOpacity(double strength) => strength <= 0
       ? 0
@@ -134,8 +236,9 @@ abstract final class PackCore {
 
   /// Core's fallback Trunk key for layout packs that do not provide one.
   /// The left gutter below the hero readout is reserved across dashboard
-  /// layouts; navigation arrows begin below it.
-  static const trunkKeyRect = Rect.fromLTWH(0, 488, 112, 80);
+  /// layouts; navigation arrows begin below it. Inset from the screen's edge,
+  /// not flush against it (owner, 2026-12-13); its right edge is the gutter's.
+  static const trunkKeyRect = Rect.fromLTWH(16, 488, 96, 80);
   static const trunkKeyGlassStrength = 0.68;
 
   /// `StripStyle.slotControls`, and the least room each takes a touch in
@@ -233,7 +336,8 @@ abstract final class PackCore {
 
   /// What the lock screen draws over its ground, where a picture under it
   /// is measured: the keypad, Emergency and the way out beside it, the
-  /// heading over the keys, brightness, and the face. Held to the lock
+  /// heading, the dots and the line under them over the keys, a message in
+  /// their place, brightness, the version, and the face. Held to the lock
   /// screen by `core_data_test.dart`.
   static final lockRegions = <CoreRegion>[
     for (var row = 0; row < 4; row++)
@@ -244,15 +348,85 @@ abstract final class PackCore {
             Rect.fromLTWH(772 + col * 132, 160 + row * 128, 112, 112),
             'text',
           ),
-    CoreRegion('emergency', Rect.fromLTRB(96, 592, 247, 704), 'text'),
-    CoreRegion('way-out', Rect.fromLTRB(247, 592, 676, 704), 'text'),
-    CoreRegion('heading', Rect.fromLTRB(772, 40, 1148, 96), 'text'),
+    CoreRegion(
+      'emergency',
+      Rect.fromLTRB(96, 592, 247, 704),
+      'text',
+      inks: _emergency,
+    ),
+    CoreRegion('way-out', Rect.fromLTRB(247, 592, 676, 704), 'text', inks: _wayOut),
+    ..._overKeys(960),
     CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
-    CoreRegion('face-time', Rect.fromLTRB(96, 130, 652, 306), 'text'),
-    CoreRegion('face-date', Rect.fromLTRB(96, 312, 396, 350), 'text'),
-    CoreRegion('face-battery', Rect.fromLTRB(96, 368, 280, 456), 'text'),
-    CoreRegion('face-range', Rect.fromLTRB(328, 368, 672, 456), 'text'),
-    CoreRegion('face-charge', Rect.fromLTRB(96, 472, 676, 524), 'text'),
+    CoreRegion('version', Rect.fromLTRB(16, 724, 260, 760), 'text'),
+    CoreRegion('face-time', Rect.fromLTRB(96, 120, 664, 258), 'text'),
+    CoreRegion('face-date', Rect.fromLTRB(96, 258, 496, 296), 'text'),
+    // The battery and the range are one row that flows with their widths.
+    CoreRegion(
+      'face-figures',
+      Rect.fromLTRB(96, 356, 676, 452),
+      'text',
+      inks: _levels,
+    ),
+    CoreRegion(
+      'face-charge',
+      Rect.fromLTRB(96, 466, 676, 502),
+      'text',
+      inks: _charge,
+    ),
+  ];
+
+  /// Emergency's word and edge, in the fault red.
+  static const _emergency = {'critical': textContrast};
+
+  /// The way out, and Lock handlebar with the line saying why.
+  static const _wayOut = {
+    'ash': textContrast,
+    'bone': textContrast,
+    'warning': textContrast,
+  };
+
+  /// A figure in grey or bone, or in the low battery's colours.
+  static const _levels = {
+    'ash': textContrast,
+    'critical': textContrast,
+    'warning': textContrast,
+  };
+
+  /// The charger's line: the charging colour, held as the palette holds it
+  /// on the ink, or the warning amber.
+  static const _charge = {
+    'charging': gaugeContrast,
+    'warning': textContrast,
+  };
+
+  /// Over the keys centred at [x]: the heading (or why the keys wait), a
+  /// message in its place, the dots (or the lockout's line) and "Wrong
+  /// passcode" under them.
+  static List<CoreRegion> _overKeys(double x) => [
+    CoreRegion(
+      'heading',
+      Rect.fromLTRB(x - 188, 40, x + 188, 96),
+      'text',
+      inks: {'ash': textContrast, 'warning': textContrast},
+    ),
+    CoreRegion('message', Rect.fromLTRB(x - 250, 16, x + 250, 74), 'text'),
+    CoreRegion(
+      'pin-dots',
+      Rect.fromLTRB(x - 170, 96, x + 170, 126),
+      'gauge',
+      inks: {
+        'ash': gaugeContrast,
+        'parked': gaugeContrast,
+        'accent': gaugeContrast,
+        'critical': textContrast,
+      },
+    ),
+    CoreRegion(
+      'pin-hint',
+      Rect.fromLTRB(x - 200, 128, x + 200, 158),
+      'text',
+      inks: {'critical': textContrast},
+    ),
   ];
 
   /// [lockRegions] with the keys in the middle: Emergency left of them, the
@@ -261,65 +435,52 @@ abstract final class PackCore {
     for (final r in lockRegions)
       if (r.id.startsWith('keypad-'))
         CoreRegion(r.id, r.rect.shift(const Offset(-320, 0)), r.kind),
-    CoreRegion('emergency', Rect.fromLTRB(96, 544, 247, 656), 'text'),
-    CoreRegion('way-out', Rect.fromLTRB(852, 160, 1184, 656), 'text'),
-    CoreRegion('heading', Rect.fromLTRB(452, 40, 828, 96), 'text'),
+    CoreRegion(
+      'emergency',
+      Rect.fromLTRB(96, 544, 247, 656),
+      'text',
+      inks: _emergency,
+    ),
+    CoreRegion('way-out', Rect.fromLTRB(852, 160, 1184, 656), 'text', inks: _wayOut),
+    ..._overKeys(640),
     CoreRegion('brightness', Rect.fromLTRB(1168, 662, 1248, 742), 'gauge'),
-    CoreRegion('face-time', Rect.fromLTRB(96, 672, 330, 752), 'text'),
-    CoreRegion('face-status', Rect.fromLTRB(350, 672, 690, 752), 'text'),
-    CoreRegion('face-battery', Rect.fromLTRB(730, 672, 900, 752), 'text'),
-    CoreRegion('face-range', Rect.fromLTRB(900, 672, 1144, 752), 'text'),
+    CoreRegion('version', Rect.fromLTRB(16, 8, 260, 44), 'text'),
+    // One line that flows: the date or the charger's line follows the time,
+    // and the battery and the range stand at the right. Neighbours reach
+    // into each other; their plates meet as one.
+    CoreRegion('face-time', Rect.fromLTRB(96, 672, 340, 752), 'text'),
+    CoreRegion(
+      'face-status',
+      Rect.fromLTRB(300, 672, 720, 752),
+      'text',
+      inks: {..._charge, 'ash': textContrast},
+    ),
+    CoreRegion(
+      'face-figures',
+      Rect.fromLTRB(720, 672, 1144, 752),
+      'text',
+      inks: _levels,
+    ),
   ];
 
-  /// With [faceLeft], the face and Emergency start there and the way out
-  /// follows Emergency, as `LockStyle.emergencyRoom` moves them.
+  /// With [faceLeft], the face and Emergency move by as much from 96, and
+  /// the way out follows Emergency, as `LockStyle.emergencyRoom` moves them.
   static List<CoreRegion> lockRegionsFor(
     String layout, {
     double faceLeft = 96,
-  }) => layout == 'centre'
-      ? lockRegionsCentre
-      : faceLeft == 96
-      ? lockRegions
-      : [
-          for (final r in lockRegions)
-            switch (r.id) {
-              'emergency' => CoreRegion(
-                r.id,
-                Rect.fromLTRB(
-                  faceLeft,
-                  r.rect.top,
-                  faceLeft + r.rect.width,
-                  r.rect.bottom,
-                ),
-                r.kind,
-              ),
-              'way-out' => CoreRegion(
-                r.id,
-                Rect.fromLTRB(
-                  faceLeft + 151,
-                  r.rect.top,
-                  r.rect.right,
-                  r.rect.bottom,
-                ),
-                r.kind,
-              ),
-              'face-time' ||
-              'face-date' ||
-              'face-battery' ||
-              'face-range' ||
-              'face-charge' => CoreRegion(
-                r.id,
-                Rect.fromLTRB(
-                  faceLeft,
-                  r.rect.top,
-                  faceLeft + r.rect.width,
-                  r.rect.bottom,
-                ),
-                r.kind,
-              ),
-              _ => r,
-            },
-        ];
+  }) {
+    if (layout == 'centre') return lockRegionsCentre;
+    if (faceLeft == 96) return lockRegions;
+    final dx = faceLeft - 96;
+    return [
+      for (final r in lockRegions)
+        r.id == 'emergency' || r.id.startsWith('face-')
+            ? r.moved(Rect.fromLTRB(r.rect.left + dx, r.rect.top, r.rect.right + dx, r.rect.bottom))
+            : r.id == 'way-out'
+            ? r.moved(Rect.fromLTRB(faceLeft + 151, r.rect.top, r.rect.right, r.rect.bottom))
+            : r,
+    ];
+  }
 
   /// Classic's protected regions, held equal to its system pack and code
   /// fallback by conformance checks.
@@ -335,11 +496,72 @@ abstract final class PackCore {
     CoreRegion('mode-ladder-2', Rect.fromLTWH(72, 268, 232, 60), 'accentText'),
     CoreRegion('mode-ladder-3', Rect.fromLTWH(72, 338, 232, 60), 'accentText'),
     CoreRegion('mode-ladder-4', Rect.fromLTWH(72, 408, 232, 60), 'accentText'),
-    // A single low-opacity glass column groups the side panel's changing
-    // readings. It starts at its content rather than blurring empty space.
-    CoreRegion('widget-pages', Rect.fromLTWH(1016, 168, 200, 428), 'text'),
+    // The side panel's pages: the battery ring and each reading read by
+    // their halo; a reading the halo does not hold gets its own pill, never
+    // one card over the column.
+    CoreRegion(
+      'widget-pages',
+      Rect.fromLTWH(1016, 168, 200, 428),
+      'text',
+      inks: {'ash': textContrast, 'accent': gaugeContrast},
+    ),
     CoreRegion('trip-odometer', Rect.fromLTWH(72, 680, 290, 64), 'text'),
-    CoreRegion('trip-value', Rect.fromLTWH(398, 680, 300, 64), 'text'),
+    // The trip's figure follows the odometer's: it starts where that one
+    // may end.
+    CoreRegion('trip-value', Rect.fromLTWH(340, 680, 358, 64), 'text'),
     CoreRegion('trip-aside', Rect.fromLTWH(820, 680, 396, 64), 'text'),
+    // The speed's arc, as `SpeedDial` draws it (centre 640, 430; radius
+    // 280, a 12 px stroke), and the scale's ticks (r 290-306). Each reads by
+    // its halo; where that does not hold, the dial draws a thin band under
+    // the arc's line and a sliver under each tick. The rect is the ring's
+    // bounds.
+    CoreRegion(
+      'dial-arc',
+      Rect.fromLTRB(346, 136, 934, 586),
+      'gauge',
+      inks: {'accent': gaugeContrast},
+      ring: CoreRing(Offset(640, 430), 266, 294, 148, 244),
+    ),
+    CoreRegion(
+      'dial-ticks',
+      Rect.fromLTRB(328, 118, 952, 600),
+      'gauge',
+      inks: {'ash': gaugeContrast},
+      ring: CoreRing(Offset(640, 430), 284, 312, 147, 246),
+    ),
+    // The scale's numerals, of every scale 80-200 km/h and 40-120 mph,
+    // from 312 out, the widest inked to 361. Measured over the whole ring,
+    // wherever a scale puts one; the dial draws a plate under each numeral
+    // it shows.
+    CoreRegion(
+      'dial-numerals',
+      Rect.fromLTRB(278, 68, 1002, 643),
+      'gauge',
+      inks: {'ash': gaugeContrast},
+      ring: CoreRing(Offset(640, 430), 308, 362, 144, 252),
+    ),
+    // The unit under the speed, its line kept when a letter stands there.
+    CoreRegion('speed-unit', Rect.fromLTWH(560, 498, 160, 28), 'text'),
+    // The power row (caption, bar, kW) and the word under it: READY or
+    // PARKED, REGEN or BATTERY LIMIT.
+    CoreRegion(
+      'power',
+      Rect.fromLTRB(440, 546, 882, 614),
+      'gauge',
+      inks: {
+        'ash': textContrast,
+        'warning': textContrast,
+        'accent': gaugeContrast,
+      },
+    ),
+    // The shortcut and Trunk keys, which draw their own glass.
+    CoreRegion('left-keys', Rect.fromLTWH(72, 492, 228, 108), 'text'),
+    // The widget pages' dots, the current one in bone.
+    CoreRegion(
+      'page-dots',
+      Rect.fromLTWH(1044, 604, 144, 32),
+      'gauge',
+      inks: {'bone': gaugeContrast},
+    ),
   ];
 }

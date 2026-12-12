@@ -43,7 +43,8 @@ Backdrop pictureOver(
 /// rendered glass stays translucent; null means this palette and crop need a
 /// different reading treatment. [room] is what the picture fills, at
 /// [opacity]; its transparent pixels show [under], the ink when not given,
-/// as a ground picture is drawn over the ink.
+/// as a ground picture is drawn over the ink. With [within], only the
+/// points of the panel it holds are measured.
 double? scrimFor(
   PackPicture picture,
   Rect rect, {
@@ -53,6 +54,8 @@ double? scrimFor(
   required double floor,
   Backdrop? under,
   double opacity = 1,
+  bool Function(Offset at)? within,
+  bool halo = false,
 }) {
   final sx = picture.width / room.width, sy = picture.height / room.height;
   final x0 = ((rect.left - room.left) * sx).floor().clamp(0, picture.width - 1);
@@ -100,6 +103,10 @@ double? scrimFor(
   final glassPixels = <(double, double, double)>[];
   for (var y = y0; y < y1; y += strideY) {
     for (var x = x0; x < x1; x += strideX) {
+      if (within != null &&
+          !within(Offset(room.left + (x + 0.5) / sx, room.top + (y + 0.5) / sy))) {
+        continue;
+      }
       clearPixels.add(pixel(x, y));
       var r = 0.0, g = 0.0, b = 0.0;
       const weights = [1.0, 2.0, 1.0];
@@ -116,6 +123,7 @@ double? scrimFor(
     }
   }
   final fg = foreground.computeLuminance();
+  final need = halo ? floor * PackCore.haloMargin : floor;
   final allowed = (clearPixels.length * 0.05).floor();
   bool passes(List<(double, double, double)> pixels, double opacity) {
     var low = 0;
@@ -125,13 +133,16 @@ double? scrimFor(
           0.7152 * _lin(g * (1 - opacity) + ink.g * opacity) +
           0.0722 * _lin(b * (1 - opacity) + ink.b * opacity);
       final c = (math.max(l, fg) + 0.05) / (math.min(l, fg) + 0.05);
-      if (c < floor && ++low > allowed) return false;
+      if (c < need && ++low > allowed) return false;
     }
     return low <= allowed;
   }
 
   // Leave a photo completely clear when the text already reads well on it.
   if (passes(clearPixels, 0)) return 0;
+  // With [halo]: 0 when a halo on the glyph holds it; it does not blur the
+  // picture, so the picture is measured sharp.
+  if (halo) return passes(clearPixels, PackCore.haloOpacity) ? 0 : null;
   final steps = (PackCore.scrimMax / PackCore.scrimStep).round();
   for (var i = 1; i <= steps; i++) {
     final strength = i * PackCore.scrimStep;
