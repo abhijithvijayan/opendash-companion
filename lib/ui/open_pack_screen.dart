@@ -88,7 +88,7 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
     }
     if (picked.tooBig || picked.bytes == null) {
       setState(
-        () => _error = 'A theme file is at most 3 MB; that one is larger.',
+        () => _error = 'A theme file is at most ${PackCore.maxBytes >> 20} MB; that one is larger.',
       );
       return;
     }

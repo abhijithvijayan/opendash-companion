@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/store/pack_handoff.dart';
+import 'package:opendash_companion/theme_pack/core_data.dart';
 
 import 'fake_adb.dart';
 
@@ -130,7 +131,7 @@ void main() {
     expect(
       () => packHandoff(adb, [
         PackFile(
-          Uint8List(3 * 1024 * 1024 + 1),
+          Uint8List(PackCore.maxBytes + 1),
           space: 'local',
           sourceName: '',
         ),
@@ -144,6 +145,15 @@ void main() {
       throwsArgumentError,
     );
     expect(adb.log, isEmpty);
+  });
+
+  test('a pack as big as OpenDash takes goes: the cap here is its 4 MB', () async {
+    expect(PackCore.maxBytes, 4 * 1024 * 1024);
+    final adb = FakeAdb();
+    await packHandoff(adb, [
+      PackFile(Uint8List(PackCore.maxBytes), space: 'local', sourceName: ''),
+    ]);
+    expect(adb.pushedBytes.keys.where((k) => k.endsWith('.odtheme.part')), hasLength(1));
   });
 
   test(

@@ -46,13 +46,17 @@ abstract final class PackCore {
             (glassMaxOpacity - glassMinOpacity) *
                 strength.clamp(0.0, 1.0).toDouble();
 
-  static const maxBytes = 3 * 1024 * 1024,
+  /// [maxBytes]: [maxAssets] full-screen WebP photos of ~250 KB, base64 in
+  /// the file (4/3), are ~2.7 MB; the rest is the layout and room for a
+  /// photo that compresses worse. `FETCH_BYTES_CAP` in PlatformPlugin.kt
+  /// is the same number.
+  static const maxBytes = 4 * 1024 * 1024,
       maxElements = 80,
       maxPages = 4,
-      maxAssets = 4,
+      maxAssets = 8,
       maxPalettes = 8,
       maxExtras = 8,
-      maxBackgrounds = 4,
+      maxBackgrounds = 8,
       maxLabelChars = 12,
       maxLabels = 16,
       maxPolyPoints = 32,

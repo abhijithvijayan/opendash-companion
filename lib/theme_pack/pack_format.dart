@@ -117,10 +117,37 @@ class PackImage extends PackGround {
 }
 
 /// A ground per side; one given is both.
+///
+/// [darkPalette] / [lightPalette]: a picture set's palette for each side,
+/// put on with the background. A pack names them on every background or on
+/// none; with them, the background is drawn and judged only with its own.
 class PackBackground {
-  const PackBackground(this.id, this.name, this.dark, this.light);
+  const PackBackground(
+    this.id,
+    this.name,
+    this.dark,
+    this.light, {
+    this.darkPalette,
+    this.lightPalette,
+  });
   final String id, name;
   final PackGround dark, light;
+  final String? darkPalette, lightPalette;
+
+  bool get paired => darkPalette != null || lightPalette != null;
+
+  /// Whether [p] is ever drawn over this background.
+  bool wornWith(PackPalette p) =>
+      !paired || (p.light ? lightPalette : darkPalette) == p.id;
+
+  PackBackground withPalettes(String? dark, String? light) => PackBackground(
+    id,
+    name,
+    this.dark,
+    this.light,
+    darkPalette: dark,
+    lightPalette: light,
+  );
 }
 
 /// Themes that share one layout, shown together in the picker (`ThemeFamily`).
@@ -1017,10 +1044,10 @@ bool _hasTrunkWhen(List<PackElement> elements, String when) {
     return (
       pack: null,
       refusals: [
-        const PackRefusal(
+        PackRefusal(
           PackRule.tooBig,
           'file',
-          'A pack may be at most 3 MB.',
+          'A pack may be at most ${PackCore.maxBytes >> 20} MB.',
         ),
       ],
     );
@@ -1536,7 +1563,16 @@ class _Reader {
         final bm = map(
           b,
           at,
-          const {'id', 'name', 'color', 'gradient', 'image', 'dark', 'light'},
+          const {
+            'id',
+            'name',
+            'color',
+            'gradient',
+            'image',
+            'dark',
+            'light',
+            'palette',
+          },
           required: const {'id', 'name'},
         );
         if (bm == null) continue;
@@ -1547,12 +1583,25 @@ class _Reader {
         }
         final rest = {...bm}
           ..remove('id')
-          ..remove('name');
+          ..remove('name')
+          ..remove('palette');
+        final pair = bm.containsKey('palette')
+            ? _backgroundPalettes(bm['palette'], at, appearance, palettes)
+            : null;
         if (bid != null && bname != null) {
           if (_background(rest, at, bid, bname) case final g?) {
-            backgrounds.add(g);
+            backgrounds.add(
+              pair == null ? g : g.withPalettes(pair.dark, pair.light),
+            );
           }
         }
+      }
+      final paired = l.where((b) => b is Map && b.containsKey('palette'));
+      if (paired.isNotEmpty && paired.length < l.length) {
+        bad(
+          'backgrounds',
+          'Name a palette on every background or on none: the rider picks one or the other.',
+        );
       }
     }
 
@@ -1903,6 +1952,61 @@ class _Reader {
             ? PackGradient(colors, stops, begin, end)
             : null;
     }
+  }
+
+  /// A background's `palette`: one id where the pack has one side, else
+  /// `{"dark": id, "light": id}`, each a palette of that side.
+  ({String? dark, String? light})? _backgroundPalettes(
+    Object? v,
+    String at,
+    String? appearance,
+    List<PackPalette> palettes,
+  ) {
+    final pat = _join(at, 'palette');
+    PackPalette? named(Object? id, String where, {bool? light}) {
+      if (id == null) return null;
+      if (id is! String) {
+        bad(where, 'Expected a palette id.');
+        return null;
+      }
+      final p = palettes.where((p) => p.id == id).firstOrNull;
+      if (p == null) {
+        bad(where, '"$id" is not one of the pack\'s palettes.');
+        return null;
+      }
+      if (light != null && p.light != light) {
+        bad(where, '"$id" is a ${p.light ? 'light' : 'dark'} palette.');
+        return null;
+      }
+      return p;
+    }
+
+    if (v is String) {
+      if (appearance == 'both') {
+        bad(
+          pat,
+          'This theme has light and dark palettes: name one of each, {"dark": id, "light": id}.',
+        );
+        return null;
+      }
+      final p = named(v, pat);
+      if (p == null) return null;
+      return p.light ? (dark: null, light: p.id) : (dark: p.id, light: null);
+    }
+    final m = map(
+      v,
+      pat,
+      const {'dark', 'light'},
+      required: const {'dark', 'light'},
+    );
+    if (m == null) return null;
+    if (appearance != 'both') {
+      bad(pat, 'This theme has one side: name its palette, as a string.');
+      return null;
+    }
+    final d = named(m['dark'], _join(pat, 'dark'), light: false);
+    final l = named(m['light'], _join(pat, 'light'), light: true);
+    return d == null || l == null ? null : (dark: d.id, light: l.id);
   }
 
   PackBackground? _background(Object? v, String at, String id, String name) {
