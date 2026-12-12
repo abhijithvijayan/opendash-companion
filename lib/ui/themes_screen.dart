@@ -15,7 +15,7 @@ import 'notice_cards.dart';
 import 'scooter_preview_screen.dart';
 import 'theme_picker.dart';
 import 'theme_rating_card.dart';
-import 'theme_send.dart' show restoreClassicTheme;
+import 'theme_send.dart' show offersWallpaperRemoval, removeOldWallpapers;
 import 'theme_store_card.dart';
 import 'widgets.dart';
 
@@ -169,18 +169,18 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 ),
               ),
             ),
-            if (status.openDashSigner == SignerCheck.genuine && handsOver)
+            if (offersWallpaperRemoval(status))
               Card(
                 child: ListTile(
-                  leading: Icon(Icons.restore_rounded, color: cs.primary),
-                  title: const Text('Restore bundled Classic'),
+                  leading: Icon(Icons.hide_image_outlined, color: cs.primary),
+                  title: const Text('Remove an old wallpaper'),
                   subtitle: const Text(
-                    'Clear any old Classic wallpaper and return to the original theme',
+                    'A picture an older version of this app put under Classic or Apex. OpenDash restarts with Classic.',
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: connection.busy
                       ? null
-                      : () => restoreClassicTheme(context, ref),
+                      : () => removeOldWallpapers(context, ref),
                 ),
               ),
             if (status.openDashSigner == SignerCheck.genuine)

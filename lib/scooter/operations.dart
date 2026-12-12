@@ -215,6 +215,9 @@ class Operation {
   final List<OpStep> steps;
   final List<StepAction> _actions;
 
+  /// The work of step [i], to run it as part of another operation.
+  StepAction actionAt(int i) => _actions[i];
+
   bool _cancelled = false;
   final _stop = Completer<void>();
 

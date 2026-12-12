@@ -1,9 +1,8 @@
-import 'dart:typed_data';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../adb/adb.dart';
+import '../scooter/known_apps.dart' show SignerCheck;
 import '../scooter/operations.dart';
 import '../scooter/inbox_handoff.dart';
 import '../scooter/theme_handoff.dart';
@@ -241,106 +240,81 @@ Future<void> sendGalleryTheme(
   );
 }
 
-/// Legacy recovery path for wallpaper overrides created by older Companion
-/// builds. New wallpapers use named theme packs and never target stock IDs.
-Future<bool> _sendOwnPicture(
-  BuildContext context,
-  WidgetRef ref, {
-  required String theme,
-  Uint8List? dash,
-  Uint8List? lock,
-  List<String> remove = const [],
-  required double extra,
-  required String side,
-}) async {
-  if (!await _canSend(context, ref) || !context.mounted) return false;
-  final adb = ref.read(adbProvider);
-  final connection = ref.read(connectionProvider.notifier);
-  final waitsForReceipt =
-      ref.read(connectionProvider).status?.accepts?.themeReceipts == 1;
-  final parts = [...remove, if (dash != null) 'dash', if (lock != null) 'lock'];
-  final operation = Operation(
-    remove.isEmpty
-        ? 'Sending your picture'
-        : 'Restoring the original dashboard',
-    [
-      (
-        OpStep(
-          'send',
-          remove.isEmpty ? 'Send to the scooter' : 'Clear wallpaper',
-        ),
-        (step, changed) async {
-          final request = await sendOverLiveLink(
-            connection,
-            step,
-            () => ownPictureHandoff(
-              adb,
-              theme: theme,
-              dash: dash,
-              lock: lock,
-              remove: remove,
-              extra: extra,
-              side: side,
-            ),
-            failure: "Couldn't leave the request on the scooter. Try again.",
-          );
-          if (waitsForReceipt) {
-            final receipt = await waitForThemeHandoffReceipt(
-              adb,
-              request,
-              cancelled: () => step.cancelled,
-            );
-            if (receipt == null) {
-              throw const StepWarning(
-                'OpenDash has not confirmed the change. Stop and unlock the scooter, then check its screen before trying again.',
-              );
-            }
-            final issue = pictureReceiptProblem(receipt, parts: parts);
-            if (issue != null) throw StepWarning(issue);
-            step.detail = remove.isEmpty
-                ? 'OpenDash checked and accepted your picture.'
-                : 'OpenDash removed the selected wallpaper.';
-            changed();
-          }
-        },
-      ),
-    ],
-    doneNote: remove.isEmpty
-        ? 'Sent. $kInstallsAtAStop It shows under ${theme == 'apex' ? 'Apex' : 'Classic'} once that theme is in use.'
-        : 'Wallpaper cleared. The bundled Classic theme is still intact.',
-  );
-  await runOperation(context, ref, operation);
-  return operation.steps.every((step) => step.state == StepState.done);
-}
+/// The first OpenDash that removes a picture this app left under Classic or
+/// Apex (0.6.0-beta.20): an older one refuses the request.
+const kOpenDashPictureRemoveBuild = 59970;
 
-/// Removes both legacy stock wallpaper overrides, then selects the bundled
-/// Classic theme. The two app-owned operations keep the picture removal
-/// confirmed before the theme switch is offered.
-Future<void> restoreClassicTheme(BuildContext context, WidgetRef ref) async {
+/// Whether the scooter's OpenDash can remove an old Classic or Apex picture.
+bool offersWallpaperRemoval(ScooterStatus? s) =>
+    s != null &&
+    s.openDashSigner == SignerCheck.genuine &&
+    (s.trustedBuild ?? 0) >= kOpenDashPictureRemoveBuild &&
+    s.accepts?.themeReceipts == 1;
+
+/// Clears the wallpaper older Companion builds put under Classic and Apex
+/// (new ones are named theme packs), then restarts OpenDash with Classic:
+/// one operation, asked first as any restart is.
+Future<void> removeOldWallpapers(BuildContext context, WidgetRef ref) async {
+  if (!offersWallpaperRemoval(ref.read(connectionProvider).status)) return;
   if (!await confirm(
         context,
-        title: 'Restore the original Classic theme?',
-        body: 'This removes wallpaper overrides from Classic and selects the bundled Classic theme. Themes you created remain installed.',
-        confirm: 'Restore Classic',
+        title: 'Remove your old wallpaper?',
+        body:
+            '$kParkedWarning\n\nThis removes the picture an older version of this app put under Classic and Apex, '
+            'and OpenDash restarts with Classic. Themes you made stay installed.',
+        confirm: 'Remove',
       ) ||
       !context.mounted) {
     return;
   }
-  final removed = await _sendOwnPicture(
+  final adb = ref.read(adbProvider);
+  final connection = ref.read(connectionProvider.notifier);
+  (OpStep, StepAction) clear(String theme, String name) => (
+    OpStep('clear-$theme', 'Clear the $name wallpaper'),
+    (step, changed) async {
+      final request = await sendOverLiveLink(
+        connection,
+        step,
+        () => ownPictureHandoff(
+          adb,
+          theme: theme,
+          remove: const ['dash', 'lock'],
+        ),
+        failure: "Couldn't leave the request on the scooter. Try again.",
+      );
+      final receipt = await waitForThemeHandoffReceipt(
+        adb,
+        request,
+        cancelled: () => step.cancelled,
+      );
+      if (receipt == null) {
+        throw const StepError(
+          'OpenDash has not confirmed the change. Stop and unlock the scooter, then try again.',
+        );
+      }
+      final issue = pictureReceiptProblem(
+        receipt,
+        parts: const ['dash', 'lock'],
+      );
+      if (issue != null) throw StepWarning(issue);
+      step.detail = 'Removed.';
+      changed();
+    },
+  );
+  final classic = themeOps(adb, 'classic', viaHome: false);
+  await runOperation(
     context,
     ref,
-    theme: 'classic',
-    remove: const ['dash', 'lock'],
-    extra: 0,
-    side: 'both',
+    Operation(
+      'Removing your Classic wallpaper',
+      [
+        clear('classic', 'Classic'),
+        clear('apex', 'Apex'),
+        for (final (i, step) in classic.steps.indexed)
+          (step, classic.actionAt(i)),
+      ],
+      doneNote: 'The old wallpaper is gone and OpenDash is on Classic.',
+    ),
   );
-  if (!removed || !context.mounted) return;
-  final applied = await applyTheme(
-    context,
-    ref,
-    'classic',
-    viaHome: false,
-    ask: false,
-  );
-  if (applied) ref.read(themePickProvider.notifier).set('classic');
+  if (context.mounted) ref.read(themePickProvider.notifier).set('classic');
 }
