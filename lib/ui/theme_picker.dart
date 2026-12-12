@@ -83,11 +83,11 @@ class ThemePicker extends ConsumerWidget {
                 : !takesHandoffs(status.openDashBuild)
                     ? 'Update OpenDash on the scooter before changing its theme here.'
                     : status.accepts == null
-                        ? 'Open OpenDash on the scooter once and reconnect to enable live theme changes.'
+                        ? 'Start OpenDash on the scooter once, then reconnect, to change its theme from here.'
                         : picked == themeInUse(status)
-                            ? 'Choose a different theme above to switch it from the companion.'
+                            ? '$name is on the scooter now. Tap another theme above to change it.'
                 : sendsPack && canApply
-                    ? 'The companion sends the checked gallery pack. OpenDash starts a 30-second trial; tap Keep on the scooter.'
+                    ? 'Tap Send: the scooter tries $name for 30 seconds. Tap Keep on the scooter to keep it, or it goes back.'
                 : themeToSend(status, picked, beta: beta, build: build) == null
                     ? 'Updates keep the theme in use unless you pick another here.'
                     : 'OpenDash switches to $name with the next install or update${canApply ? ', or now' : ''}.',
@@ -248,7 +248,7 @@ class ThemeTile extends StatelessWidget {
                 Row(children: [
                   Icon(Icons.star_rounded, size: 16, color: cs.tertiary),
                   const SizedBox(width: 3),
-                  Text(themeRatingLabel(rating!), style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  Flexible(child: Text(themeRatingLabel(rating!), style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
                 ])
               else
                 Text(

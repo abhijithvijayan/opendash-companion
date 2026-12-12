@@ -78,7 +78,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
             ),
             const SizedBox(height: 4),
             Text(
-              'One editable vote per theme. OpenDash and Companion share it after pairing.',
+              'Tap the stars, then Submit. You can change your rating any time.',
               style: t.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -88,9 +88,10 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
               children: [
                 for (var star = 1; star <= 5; star++)
                   IconButton(
+                    // Five fit in a row on the narrowest phone.
                     constraints: const BoxConstraints.tightFor(
-                      width: 56,
-                      height: 56,
+                      width: 48,
+                      height: 48,
                     ),
                     tooltip: '$star ${star == 1 ? 'star' : 'stars'}',
                     onPressed: ratings.submitting || !paired
@@ -126,10 +127,10 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
               const SizedBox(height: 4),
               Text(
                 pairing
-                    ? 'Linking your rating to OpenDash…'
+                    ? 'Getting ready to rate… (this can take a few seconds)'
                     : capable
-                    ? 'Pair with OpenDash to rate and sync the same vote.'
-                    : 'Update OpenDash to sync your vote between apps.',
+                    ? "Couldn't link this phone with OpenDash on the scooter, so it can't rate yet."
+                    : 'Update OpenDash on the scooter to rate themes from this phone.',
                 style: t.textTheme.bodySmall?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),
@@ -142,7 +143,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
                         .read(ratingPairProvider.notifier)
                         .ensure(retry: true),
                     icon: const Icon(Icons.link_rounded),
-                    label: const Text('Retry pairing'),
+                    label: const Text('Try again'),
                   ),
                 ),
             ],
