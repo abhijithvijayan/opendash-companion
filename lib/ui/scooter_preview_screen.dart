@@ -1,202 +1,207 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:math';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../adb/adb.dart';
+import '../scooter/operations.dart';
+import '../scooter/parse.dart' show RestartCheck;
 import '../state/providers.dart';
 
-const _refreshEvery = Duration(seconds: 2);
+/// Never faster: every capture costs the head unit a full-screen encode.
+const kPreviewEvery = Duration(seconds: 5);
 
-/// A read-only, periodically refreshed capture of the scooter's actual HMI.
-/// This shows the screen that is currently running; it cannot preview an
-/// unsent theme.
+/// The scooter's screen as a PNG, through the shell's output: nothing is
+/// written on the head unit (its eMMC wears with every write). Null when
+/// the answer is not a PNG.
+Future<Uint8List?> captureScooterScreen(Adb adb) async {
+  final reply = await adb
+      .shell('screencap -p | base64')
+      .timeout(const Duration(seconds: 15));
+  if (reply.exitCode != 0) return null;
+  try {
+    final bytes = base64.decode(reply.output.replaceAll(RegExp(r'\s'), ''));
+    return pngAspectRatio(bytes) == null ? null : bytes;
+  } on FormatException {
+    return null;
+  }
+}
+
+double? pngAspectRatio(Uint8List bytes) {
+  const magic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 24) return null;
+  for (var i = 0; i < magic.length; i++) {
+    if (bytes[i] != magic[i]) return null;
+  }
+  final header = ByteData.sublistView(bytes, 16, 24);
+  final width = header.getUint32(0, Endian.big);
+  final height = header.getUint32(4, Endian.big);
+  if (width == 0 || height == 0) return null;
+  return width / height;
+}
+
+/// What the preview may do, by what OpenDash says of the scooter.
+enum PreviewMode {
+  /// Parked, by the scooter's own data: refreshed every [kPreviewEvery].
+  live,
+
+  /// OpenDash can't tell: one picture at a time, when the rider asks.
+  onDemand,
+
+  /// Moving, or not parked: nothing is captured.
+  refused,
+}
+
+PreviewMode previewMode(RestartCheck c) => c.cleared
+    ? PreviewMode.live
+    : c.blocked
+    ? PreviewMode.refused
+    : PreviewMode.onDemand;
+
+/// A read-only capture of the scooter's actual screen, only while it is
+/// parked. It cannot preview an unsent theme.
 class ScooterPreviewScreen extends ConsumerStatefulWidget {
-  const ScooterPreviewScreen({super.key});
+  const ScooterPreviewScreen({super.key, this.check});
+
+  /// Asks OpenDash whether the scooter is parked; [askRestartCheck] when null.
+  final Future<RestartCheck> Function(Adb adb)? check;
 
   @override
   ConsumerState<ScooterPreviewScreen> createState() =>
       _ScooterPreviewScreenState();
 }
 
-class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
+class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
+    with WidgetsBindingObserver {
   Timer? _timer;
   Uint8List? _frame;
   DateTime? _capturedAt;
   double? _aspectRatio;
   String? _error;
   bool _capturing = false;
-  bool _paused = false;
-
-  late final String _remotePath =
-      '/data/local/tmp/opendash-preview-${_randomToken()}.png';
+  bool _inBackground = false;
+  PreviewMode? _mode;
 
   @override
   void initState() {
     super.initState();
-    _start(afterFirstFrame: true);
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_capture(asked: false));
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
 
-  void _start({bool afterFirstFrame = false}) {
-    _stopTimer();
-    if (afterFirstFrame) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _syncPolling(captureImmediately: true);
-      });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inBackground = state != AppLifecycleState.resumed;
+    if (_inBackground) {
+      _timer?.cancel();
+      _timer = null;
     } else {
-      _syncPolling(captureImmediately: true);
+      _schedule();
     }
   }
 
-  void _resume() {
-    setState(() => _paused = false);
-    _start();
-  }
-
-  void _pause() {
-    _paused = true;
-    _stopTimer();
-    setState(() {});
-  }
-
-  void _stopTimer() {
+  void _schedule() {
     _timer?.cancel();
     _timer = null;
+    if (!mounted || _inBackground || _mode != PreviewMode.live) return;
+    _timer = Timer(kPreviewEvery, () => _capture(asked: false));
   }
 
-  void _syncPolling({bool captureImmediately = false}) {
-    if (!mounted || _paused) return;
-    final connection = ref.read(connectionProvider);
-    final operationRunning = ref.read(operationProvider)?.running ?? false;
-    if (!connection.connected) {
-      _stopTimer();
-      _showError('Reconnect to the scooter to capture its screen.');
-      return;
-    }
-    if (connection.busy || operationRunning) {
-      _stopTimer();
-      _showError('Waiting for scooter activity to finish.');
-      return;
-    }
-    if (_timer == null) {
-      _timer = Timer.periodic(_refreshEvery, (_) => _capture());
-      if (captureImmediately && !_capturing) unawaited(_capture());
-    }
-  }
-
-  void _showError(String message) {
-    if (_error == message) return;
-    _error = message;
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _capture({bool manual = false}) async {
-    if (_capturing || (!manual && _paused) || !mounted) return;
+  String? _blockedNow() {
     final connection = ref.read(connectionProvider);
     if (!connection.connected) {
-      _showError('Reconnect to the scooter to capture its screen.');
-      _syncPolling();
-      return;
+      return 'Reconnect to the scooter to see its screen.';
     }
     if (connection.busy || (ref.read(operationProvider)?.running ?? false)) {
-      _showError('Waiting for scooter activity to finish.');
-      _syncPolling();
+      return 'Waiting for the scooter to finish what it is doing.';
+    }
+    return null;
+  }
+
+  Future<void> _capture({bool asked = true}) async {
+    if (_capturing || !mounted || _inBackground) return;
+    final blocked = _blockedNow();
+    if (blocked != null) {
+      setState(() => _error = blocked);
+      _schedule();
       return;
     }
-
-    _capturing = true;
-    setState(() {});
+    setState(() => _capturing = true);
     final adb = ref.read(adbProvider);
-    Directory? work;
     try {
-      work = await Directory.systemTemp.createTemp('opendash-preview-');
-      final localFile = File('${work.path}/screen.png');
-      final reply = await adb.shell('screencap -p $_remotePath');
-      if (reply.exitCode != 0) {
-        throw const FormatException('screencap failed');
+      final check = await (widget.check ?? askRestartCheck)(adb);
+      if (!mounted) return;
+      _mode = previewMode(check);
+      if (_mode == PreviewMode.refused) {
+        setState(() {
+          _frame = null;
+          _error =
+              'OpenDash says the scooter is moving, locked or charging. Its screen is shown only while it is parked, unlocked and unplugged.';
+        });
+        return;
       }
+      if (_mode == PreviewMode.onDemand && !asked) return;
+      final bytes = await captureScooterScreen(adb);
       if (!mounted) return;
-      await adb.pull(_remotePath, localFile.path);
-      final bytes = await localFile.readAsBytes();
-      final aspectRatio = _pngAspectRatio(bytes);
-      if (aspectRatio == null) throw const FormatException('invalid PNG');
-      if (!mounted) return;
+      if (bytes == null) throw const FormatException('not a PNG');
       setState(() {
         _frame = bytes;
-        _aspectRatio = aspectRatio;
+        _aspectRatio = pngAspectRatio(bytes);
         _capturedAt = DateTime.now();
         _error = null;
       });
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _error = 'Could not capture the scooter screen. Check the connection and retry.';
-        });
+        setState(
+          () => _error =
+              'Could not capture the scooter screen. Check the connection and try again.',
+        );
       }
     } finally {
-      await _removeRemoteFile(adb: adb);
-      if (work != null) {
-        try {
-          await work.delete(recursive: true);
-        } catch (_) {
-          // The temporary directory is isolated to this capture.
-        }
+      if (mounted) {
+        setState(() => _capturing = false);
+        _schedule();
       }
-      _capturing = false;
-      if (mounted) setState(() {});
-    }
-  }
-
-  Future<void> _removeRemoteFile({required Adb adb}) async {
-    try {
-      await adb.shell('rm -f $_remotePath').timeout(const Duration(seconds: 3));
-    } catch (_) {
-      // Cleanup is best effort if the connection dropped.
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final connection = ref.watch(connectionProvider);
-    final operationRunning = ref.watch(
-      operationProvider.select((operation) => operation?.running ?? false),
-    );
-    ref.listen(connectionProvider, (_, _) => _syncPolling());
-    ref.listen(
-      operationProvider.select((operation) => operation?.running ?? false),
-      (_, _) => _syncPolling(),
-    );
+    ref.watch(connectionProvider);
+    ref.watch(operationProvider.select((o) => o?.running ?? false));
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final canCapture =
-        connection.connected && !connection.busy && !operationRunning;
+    final canCapture = _blockedNow() == null && !_capturing;
+    final about = switch (_mode) {
+      PreviewMode.live =>
+        'The scooter is parked: this refreshes every ${kPreviewEvery.inSeconds} seconds while this page is open.',
+      PreviewMode.onDemand =>
+        "OpenDash can't tell whether the scooter is parked, so this shows one picture at a time. Capture only while it is parked.",
+      PreviewMode.refused =>
+        'Nothing is captured while the scooter is not parked.',
+      null => 'Checking the scooter is parked…',
+    };
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Live scooter screen'),
+        title: const Text('Scooter screen'),
         actions: [
           IconButton(
+            key: const ValueKey('preview-capture'),
             tooltip: 'Capture now',
-            onPressed: canCapture && !_capturing
-                ? () => _capture(manual: true)
-                : null,
+            onPressed: canCapture ? _capture : null,
             icon: const Icon(Icons.refresh_rounded),
-          ),
-          IconButton(
-            tooltip: _paused ? 'Resume updates' : 'Pause updates',
-            onPressed: _paused ? _resume : _pause,
-            icon: Icon(
-              _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-            ),
           ),
         ],
       ),
@@ -204,7 +209,8 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Read-only view of the display currently running on your scooter. It refreshes about every two seconds.',
+            about,
+            key: const ValueKey('preview-mode'),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -213,7 +219,7 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
           Card(
             clipBehavior: Clip.antiAlias,
             child: AspectRatio(
-              aspectRatio: _aspectRatio ?? 16 / 9,
+              aspectRatio: _aspectRatio ?? 5 / 3,
               child: _frame == null
                   ? Center(
                       child: _capturing
@@ -227,6 +233,7 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
                       _frame!,
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
                       errorBuilder: (_, _, _) => const Center(
                         child: Icon(Icons.broken_image_outlined, size: 48),
                       ),
@@ -236,11 +243,20 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
           const SizedBox(height: 8),
           if (_capturedAt case final capturedAt?)
             Text(
-              'Last captured ${_time(capturedAt)}${_paused ? ' · paused' : ''}',
+              'Captured ${_time(capturedAt)}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
             ),
+          if (_mode == PreviewMode.onDemand) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const ValueKey('preview-capture-button'),
+              onPressed: canCapture ? _capture : null,
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Capture'),
+            ),
+          ],
           if (_error case final error?) ...[
             const SizedBox(height: 12),
             Card(
@@ -249,6 +265,7 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
                 padding: const EdgeInsets.all(12),
                 child: Text(
                   error,
+                  key: const ValueKey('preview-error'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onErrorContainer,
                   ),
@@ -256,47 +273,14 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 12),
-          Text(
-            'This shows the scooter’s current screen, including the actual dashboard during a theme trial. Before sending, the theme editor checks the picture crop, reading areas, and contrast.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
         ],
       ),
     );
   }
 
-  static double? _pngAspectRatio(Uint8List bytes) {
-    if (bytes.length < 24 ||
-        bytes[0] != 0x89 ||
-        bytes[1] != 0x50 ||
-        bytes[2] != 0x4e ||
-        bytes[3] != 0x47 ||
-        bytes[4] != 0x0d ||
-        bytes[5] != 0x0a ||
-        bytes[6] != 0x1a ||
-        bytes[7] != 0x0a) {
-      return null;
-    }
-    final header = ByteData.sublistView(bytes, 16, 24);
-    final width = header.getUint32(0, Endian.big);
-    final height = header.getUint32(4, Endian.big);
-    if (width == 0 || height == 0) return null;
-    return width / height;
-  }
-
-  static String _randomToken() => List.generate(
-    4,
-    (_) => Random.secure().nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
-  ).join();
-
   static String _time(DateTime time) {
     final local = time.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    final second = local.second.toString().padLeft(2, '0');
-    return '$hour:$minute:$second';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
   }
 }

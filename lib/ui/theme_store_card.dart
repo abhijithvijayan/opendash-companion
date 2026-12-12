@@ -66,10 +66,10 @@ class ThemeStoreCard extends ConsumerWidget {
           ListTile(
             key: const ValueKey('theme-sources'),
             leading: const Icon(Icons.travel_explore_rounded),
-            title: const Text('Browse themes'),
+            title: const Text('Theme sources'),
             subtitle: Text(
               updates == 0
-                  ? 'OpenDash gallery and theme sources'
+                  ? 'Themes other people publish'
                   : updates == 1
                   ? 'An update to send'
                   : '$updates updates to send',

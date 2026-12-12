@@ -9,7 +9,9 @@ import '../scooter/operations.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/providers.dart';
 import '../state/theme_store.dart';
+import '../scooter/known_apps.dart' show SignerCheck;
 import 'actions.dart';
+import 'theme_rating_card.dart';
 import 'theme_send.dart';
 
 /// The theme the rider tapped here; null while they haven't.
@@ -46,10 +48,6 @@ class ThemePicker extends ConsumerWidget {
     final shown = themeShown(status, picked);
     final themes = themesOffered(status, beta: beta, build: build);
     final installed = status.openDashInstalled;
-    // Keep the action visible once OpenDash is installed. Before the rider
-    // picks a different theme it explains that choice; after selection it
-    // becomes the apply/send action.
-    final showApply = installed;
     // Only an OpenDash that has answered this app has a folder to leave it
     // in, and only one that reads a theme from it (an older one is updated
     // first), and offers it on the channel it is on: "now" sends no channel.
@@ -61,6 +59,7 @@ class ThemePicker extends ConsumerWidget {
         themeOffered(picked, beta: status.accepts?.beta ?? false, build: installedBuild);
     final sendsPack = picked != null && picked != 'classic' && takesPacks(status);
     final name = themeName(shown);
+    final inUse = installed ? themeInUse(status) : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -94,27 +93,27 @@ class ThemePicker extends ConsumerWidget {
                     : 'OpenDash switches to $name with the next install or update${canApply ? ', or now' : ''}.',
             style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
-          if (showApply) ...[
+          // The line above says why when nothing can be sent now; the
+          // button is there only when it does something.
+          if (canApply) ...[
             const SizedBox(height: 10),
             FilledButton.tonalIcon(
               key: const ValueKey('apply-theme'),
-              onPressed: enabled && canApply
+              onPressed: enabled
                   ? sendsPack
                       ? () => sendGalleryTheme(context, ref, picked, scooterBuild: status.trustedBuild, beta: status.accepts?.beta ?? false)
                       : () => applyTheme(context, ref, picked, viaHome: status.openDashIsHome)
                   : null,
               icon: const Icon(Icons.palette_outlined),
-              label: Text(
-                canApply
-                    ? sendsPack ? 'Send $name to scooter' : 'Use $name now'
-                    : !takesHandoffs(status.openDashBuild) || themeToSend(status, picked, beta: beta, build: build) != null
-                        ? 'Update OpenDash first'
-                        : status.accepts == null
-                            ? 'Reconnect to OpenDash'
-                            : 'Choose a different theme',
-              ),
+              label: Text(sendsPack ? 'Send $name to scooter' : 'Use $name now'),
             ),
           ],
+          // Only a theme the server takes a vote for.
+          if (themeRatingsEnabled &&
+              inUse != null &&
+              ratings.rated.contains(inUse) &&
+              status.openDashSigner == SignerCheck.genuine)
+            ThemeRatingCard(themeId: inUse, themeName: themeName(inUse)),
         ]),
       ),
     );

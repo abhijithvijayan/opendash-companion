@@ -63,6 +63,12 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
         if (!state.sources.any((s) => s.url == r.url && s.key == r.key)) r,
     ];
     final muted = t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    // The gallery's themes are on the Themes tab; here only while it has an
+    // update to send.
+    final shown = [
+      for (final s in state.sources)
+        if (!isGallery(s) || updates.any((u) => u.source.sourceId == s.sourceId)) s,
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('Theme sources'), actions: [
         if (state.refreshing) const Padding(padding: EdgeInsets.all(16), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
@@ -77,8 +83,8 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
         Text('A source is a list of themes someone publishes, signed with their key. This phone fetches it, checks each theme, '
             'and sends what you choose to the scooter, which checks it again.', style: muted),
         const SizedBox(height: 12),
-        if (state.sources.isEmpty) Text('No sources yet.', style: t.textTheme.bodyMedium),
-        for (final s in state.sources)
+        if (shown.isEmpty) Text('No sources yet.', style: t.textTheme.bodyMedium),
+        for (final s in shown)
           _SourceCard(
             source: s,
             error: state.errors[s.sourceId],

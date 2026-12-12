@@ -87,6 +87,35 @@ class ProgressScreen extends ConsumerWidget {
                         textAlign: TextAlign.center,
                       ),
                     ],
+                    if (!running && op.cancelled && op.cancelNote != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        op.cancelNote!,
+                        key: const ValueKey('cancel-note'),
+                        style: t.textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                    if (op.offersReconnect) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        key: const ValueKey('reconnect-after-send'),
+                        icon: const Icon(Icons.cable_rounded),
+                        label: const Text('Reconnect'),
+                        onPressed: ref.watch(
+                              connectionProvider.select((c) => c.busy),
+                            )
+                            ? null
+                            : () {
+                                final conn = ref.read(
+                                  connectionProvider.notifier,
+                                );
+                                ref.read(operationProvider.notifier).clear();
+                                Navigator.of(context).pop();
+                                conn.reconnect();
+                              },
+                      ),
+                    ],
                     if (running && op.onScooter) ...[
                       const SizedBox(height: 16),
                       Text(
@@ -175,30 +204,44 @@ class ProgressScreen extends ConsumerWidget {
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Text(
+                            'Tap Keep on the scooter',
+                            key: const ValueKey('tap-keep'),
+                            style: t.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'The trial ends by itself after 30 seconds unless you keep it.',
+                            style: t.textTheme.bodyMedium?.copyWith(
+                              color: t.colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 12),
                           SizedBox(
                             width: double.infinity,
-                            child: FilledButton.icon(
-                              key: const ValueKey('view-live-trial'),
+                            child: FilledButton(
                               onPressed: () {
                                 ref.read(operationProvider.notifier).clear();
-                                Navigator.of(context).pushReplacement(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        const ScooterPreviewScreen(),
-                                  ),
-                                );
+                                Navigator.of(context).pop();
                               },
-                              icon: const Icon(Icons.connected_tv_rounded),
-                              label: const Text('View live scooter screen'),
+                              child: const Text('Done'),
                             ),
                           ),
-                          const SizedBox(height: 8),
                           TextButton(
+                            key: const ValueKey('view-live-trial'),
                             onPressed: () {
                               ref.read(operationProvider.notifier).clear();
-                              Navigator.of(context).pop();
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const ScooterPreviewScreen(),
+                                ),
+                              );
                             },
-                            child: const Text('Done'),
+                            child: const Text('See the scooter screen'),
                           ),
                         ],
                       )

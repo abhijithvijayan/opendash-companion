@@ -144,6 +144,24 @@ class StoreBook {
 
   Future<void> keepFlagged(String sourceId, String reason, int at) => _write('flag_kept', {..._kept, '$sourceId|$reason': at});
 
+  /// The last pack OpenDash refused: its SHA-256, OpenDash's reason and the
+  /// OpenDash build that refused it. The same bytes to the same build are
+  /// refused again, so they are not sent again.
+  ({String sha, String reason, int build})? get lastRefused => switch (_read('last_refused')) {
+        {'sha': String sha, 'reason': String reason, 'build': int build} => (sha: sha, reason: reason, build: build),
+        _ => null,
+      };
+
+  Future<void> setLastRefused(String sha, String reason, int build) =>
+      _write('last_refused', {'sha': sha, 'reason': reason, 'build': build});
+
+  /// Why [shas] would be refused again by OpenDash [build]; null when not known to be.
+  String? refusedAgain(Iterable<String> shas, int? build) {
+    final r = lastRefused;
+    if (r == null || build == null || r.build != build || !shas.contains(r.sha)) return null;
+    return r.reason;
+  }
+
   /// Updates already announced, as `space/id@version`.
   Set<String> get announced => {for (final s in _read('announced') as List? ?? const []) if (s is String) s};
   Future<void> setAnnounced(Set<String> v) => _write('announced', v.toList());

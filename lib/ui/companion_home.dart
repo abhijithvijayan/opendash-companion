@@ -44,7 +44,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
         builder: (routeContext) => ConnectScreen(
           onConnected: () =>
               Navigator.of(routeContext)
-                  .popUntil((route) => route.settings.name == 'make-theme'),
+                  .popUntil(
+                    (route) =>
+                        route.settings.name == 'make-theme' || route.isFirst,
+                  ),
         ),
       ),
     );
@@ -127,7 +130,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
     );
     if (_tab == 0) {
       return _hasConnectedScooter || connection.connected
-          ? ScooterScreen(bottomNavigationBar: navigationBar)
+          ? ScooterScreen(
+              bottomNavigationBar: navigationBar,
+              onOpenThemes: () => setState(() => _tab = 1),
+            )
           : ConnectScreen(bottomNavigationBar: navigationBar);
     }
     return ThemesScreen(

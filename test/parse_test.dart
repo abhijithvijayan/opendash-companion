@@ -77,6 +77,14 @@ package:com.ola.olalogger.receiver
     expect(parseAccepts('{"v":1}'), isNull);
   });
 
+  test('parseAccepts reads the versions of the rider\'s own themes OpenDash has', () {
+    final a = parseAccepts(
+      '{"v":1,"auto":true,"installed":1,"skipped":0,"localPacks":{"gta-3f9a":4,"bad":"x","zero":0}}',
+    )!;
+    expect(a.localPacks, {'gta-3f9a': 4});
+    expect(parseAccepts('{"v":1,"auto":true,"installed":1,"skipped":0}')!.localPacks, isEmpty);
+  });
+
   test('parseAccepts preserves the usage consent, count state, and anonymous payload', () {
     final a = parseAccepts(
       '{"v":1,"auto":false,"installed":2041,"skipped":0,"usage":{"enabled":true,"counted":false,"payload":{"stock":"5.0.4"}}}',

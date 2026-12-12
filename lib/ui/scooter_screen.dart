@@ -9,11 +9,12 @@ import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../state/notices.dart';
 import '../state/providers.dart';
+import 'about_screen.dart';
 import 'actions.dart';
 import 'install_app.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
-import 'theme_store_card.dart';
+import '../scooter/theme_handoff.dart';
 import 'report_actions.dart';
 import 'update_alerts.dart';
 import 'update_notices.dart';
@@ -108,7 +109,10 @@ class MakeHomeNotifier extends Notifier<bool> {
 final makeHomeProvider = NotifierProvider<MakeHomeNotifier, bool>(MakeHomeNotifier.new);
 
 class ScooterScreen extends ConsumerWidget {
-  const ScooterScreen({super.key, this.asRoute = false, this.bottomNavigationBar});
+  const ScooterScreen({super.key, this.asRoute = false, this.bottomNavigationBar, this.onOpenThemes});
+
+  /// Opens the Themes tab: the one place themes are chosen, sent and rated.
+  final VoidCallback? onOpenThemes;
 
   /// Theme editing can open the existing scooter controls above itself when
   /// OpenDash still needs installing or starting.
@@ -149,6 +153,21 @@ class ScooterScreen extends ConsumerWidget {
                       ref.read(connectionProvider.notifier).refresh();
                     },
             ),
+            IconButton(
+              key: const ValueKey('scooter-about'),
+              tooltip: 'About',
+              icon: const Icon(Icons.info_outline_rounded),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())),
+            ),
+            if (!asRoute)
+              TextButton.icon(
+                key: const ValueKey('scooter-disconnect'),
+                icon: const Icon(Icons.link_off_rounded),
+                label: const Text('Switch scooter'),
+                onPressed: (ref.watch(operationProvider)?.running ?? false)
+                    ? null
+                    : () => ref.read(connectionProvider.notifier).disconnect(),
+              ),
           ],
         ),
         body: switch (status) {
@@ -167,6 +186,7 @@ class ScooterScreen extends ConsumerWidget {
               )],
             ),
           final s => _Body(
+            onOpenThemes: onOpenThemes ?? (asRoute ? () => Navigator.of(context).popUntil((r) => r.isFirst) : null),
             status: s,
             lost: !conn.connected,
             host: conn.host,
@@ -174,6 +194,31 @@ class ScooterScreen extends ConsumerWidget {
             bottomPadding: bottomNavigationBar == null ? 32 : 112,
           ),
         },
+      ),
+    );
+  }
+}
+
+/// The theme here is only named: it is chosen, sent and rated on the Themes
+/// tab, one place for themes whichever way the rider came.
+class _ThemesLink extends ConsumerWidget {
+  const _ThemesLink({required this.status, required this.onOpen});
+  final ScooterStatus status;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = themeName(themeShown(status, ref.watch(themePickProvider)));
+    return Card(
+      child: ListTile(
+        key: const ValueKey('open-themes'),
+        leading: Icon(Icons.palette_outlined, color: Theme.of(context).colorScheme.primary),
+        title: Text('Dashboard theme: $name'),
+        subtitle: Text(status.openDashInstalled
+            ? 'Choose, send, make or rate themes'
+            : 'OpenDash starts with $name. Choose another before installing.'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: onOpen,
       ),
     );
   }
@@ -205,7 +250,8 @@ class _Lost extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.status, required this.lost, required this.host, required this.bottomPadding, this.error});
+  const _Body({required this.status, required this.lost, required this.host, required this.bottomPadding, this.error, this.onOpenThemes});
+  final VoidCallback? onOpenThemes;
   final ScooterStatus status;
   final bool lost;
   final String? host;
@@ -318,7 +364,7 @@ class _Body extends ConsumerWidget {
           const SectionLabel('OpenDash'),
           // Before a first install the choice comes first; once installed,
           // what the rider came for (update, start) stays on top.
-          if (!installed && handsOver) ...[ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 16)],
+          if (!installed && handsOver && onOpenThemes != null) ...[_ThemesLink(status: status, onOpen: onOpenThemes!), const SizedBox(height: 16)],
           // Before a first install, Install is what the rider came for: the
           // stock dashboard is running anyway.
           if (!installed && latest != null) ...[
@@ -406,8 +452,7 @@ class _Body extends ConsumerWidget {
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
           ],
-          if (installed && handsOver) ...[const SizedBox(height: 6), ThemePicker(status: status, nextBuild: latest?.build, enabled: enabled), const SizedBox(height: 10)],
-          if (installed) ...[const ThemeStoreCard(), const SizedBox(height: 10)],
+          if (installed && handsOver && onOpenThemes != null) ...[const SizedBox(height: 6), _ThemesLink(status: status, onOpen: onOpenThemes!), const SizedBox(height: 10)],
           BetaUpdatesTile(status: status, handsOver: handsOver),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),

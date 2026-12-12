@@ -27,6 +27,7 @@ import 'progress_screen.dart';
 import 'report_actions.dart' show openUrl;
 import 'restart_dialog.dart';
 import 'theme_picker.dart';
+import 'theme_send.dart' show sendOverLiveLink;
 import 'widgets.dart';
 
 final hostApiProvider = Provider<AdbHostApi>((ref) => AdbHostApi());
@@ -87,6 +88,7 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
   step: (
     OpStep('theme-pack', 'Send ${themeName(id)}'),
     (step, changed) async {
+      final connection = ref.read(connectionProvider.notifier);
       try {
         final adb = ref.read(adbProvider);
         final result = await ref
@@ -102,25 +104,34 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
             result.error ?? 'The selected theme could not be prepared.',
           );
         }
-        var there = false;
-        for (var i = 0; i < kInboxTries && !there; i++) {
-          if (step.cancelled) throw const StepError('Stopped.');
-          there =
-              (await adb.shell('[ -f $kOpenDashInbox/accepts.json ]'))
-                  .exitCode ==
-              0;
-          if (!there) await Future<void>.delayed(kInboxPoll);
-        }
-        if (!there) {
-          throw const StepWarning(
-            'OpenDash started, but did not make its theme inbox. The selected theme was not sent.',
-          );
-        }
-        final request = await packHandoff(
-          adb,
-          [theme.file],
-          tryIt: theme.file.sha,
-          galleryIndex: theme.index,
+        final request = await sendOverLiveLink(
+          connection,
+          step,
+          () async {
+            var there = false;
+            for (var i = 0; i < kInboxTries && !there; i++) {
+              if (step.cancelled) throw const StepError('Stopped.');
+              there =
+                  (await adb.shell('[ -f $kOpenDashInbox/accepts.json ]'))
+                      .exitCode ==
+                  0;
+              if (!there) await Future<void>.delayed(kInboxPoll);
+            }
+            if (!there) {
+              throw const StepWarning(
+                'OpenDash started, but did not make its theme inbox. The selected theme was not sent.',
+              );
+            }
+            return packHandoff(
+              adb,
+              [theme.file],
+              tryIt: theme.file.sha,
+              galleryIndex: theme.index,
+            );
+          },
+          failure:
+              'OpenDash was installed, but the selected theme could not be sent. Open Themes and try again.',
+          warn: true,
         );
         OpenDashAccepts? accepts;
         try {
@@ -167,7 +178,8 @@ HandoffStep _galleryThemePackStep(WidgetRef ref, String id, int build) => (
         rethrow;
       } on StepWarning {
         rethrow;
-      } catch (_) {
+      } catch (e) {
+        step.cause ??= '${e.runtimeType}';
         throw const StepWarning(
           'OpenDash was installed, but the selected theme could not be sent. Open Themes and try again.',
         );

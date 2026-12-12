@@ -7,7 +7,7 @@ import '../theme_pack/ground_check.dart';
 import '../theme_pack/pack_check.dart';
 import '../theme_pack/pack_format.dart';
 import '../theme_pack/palette_check.dart';
-import 'pack_handoff.dart' show cleanText;
+import 'pack_handoff.dart' show cleanText, sha256Hex;
 import 'builtin_grounds.dart';
 import 'picture.dart';
 
@@ -44,6 +44,21 @@ String? packIdFrom(String name) {
   if (id.length > 24) id = id.substring(0, 24).replaceAll(RegExp(r'-+$'), '');
   return id;
 }
+
+/// A new theme's id: [packIdFrom]'s, with [suffix] (four hex, made once per
+/// theme) so a second theme of the same name never replaces the first.
+String newOwnPackId(String base, String suffix) {
+  final room = 24 - suffix.length - 1;
+  final head = base.length > room
+      ? base.substring(0, room).replaceAll(RegExp(r'-+$'), '')
+      : base;
+  return '$head-$suffix';
+}
+
+/// Where a theme file the rider opened is kept on the scooter: apart from
+/// the themes they made here (`local`), so a file never replaces one of
+/// theirs by sharing its id.
+final kOpenedFileSpace = sha256Hex(utf8.encode('opendash-companion:opened-file')).substring(0, 16);
 
 String _hex(Color c) =>
     '#${c.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
@@ -320,12 +335,14 @@ Future<Uint8List> photoFirstPackBytes({
   return Uint8List.fromList(utf8.encode(jsonEncode(j)));
 }
 
-/// A reopened theme advances past both its file version and local send/save
-/// history; a new one uses the Companion's next locally recorded version.
-int nextOwnPackVersion(int nextLocal, {int? previous}) {
-  final afterPrevious = (previous ?? 0) + 1;
-  return nextLocal > afterPrevious ? nextLocal : afterPrevious;
-}
+/// A reopened theme advances past its file version, this phone's send/save
+/// history and the version the scooter says it has ([onScooter]: after a
+/// reinstall, from a second phone, or a send whose answer never came).
+int nextOwnPackVersion(int nextLocal, {int? previous, int? onScooter}) => [
+  nextLocal,
+  (previous ?? 0) + 1,
+  (onScooter ?? 0) + 1,
+].reduce((a, b) => a > b ? a : b);
 
 /// A pack of the rider's own: Classic's layout, Classic's night or day
 /// palette, and [png] under the dash, the lock or both.

@@ -116,7 +116,14 @@ class _OpenPackScreenState extends ConsumerState<OpenPackScreen> {
   Future<void> _send() async {
     final c = _checked, pack = c?.pack;
     if (c == null || pack == null) return;
-    final file = PackFile(c.bytes, space: 'local', sourceName: 'Yours');
+    // One the rider made here and saved is theirs; any other file is kept
+    // apart from theirs.
+    final own = isEditableOwnPack(pack);
+    final file = PackFile(
+      c.bytes,
+      space: own ? 'local' : kOpenedFileSpace,
+      sourceName: own ? 'Yours' : 'A theme file',
+    );
     await sendPacks(context, ref, [
       (file: file, id: pack.id, version: pack.version, name: pack.name),
     ], tryIt: file.sha);

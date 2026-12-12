@@ -170,6 +170,19 @@ void main() {
     },
   );
 
+  test('the scooter\'s version of a theme seeds the next one above it', () {
+    expect(nextOwnPackVersion(1, onScooter: 6), 7);
+    expect(nextOwnPackVersion(9, previous: 2, onScooter: 6), 9);
+  });
+
+  test('a new theme gets an id of its own; a theme file another space', () {
+    expect(newOwnPackId('gta', '3f9a'), 'gta-3f9a');
+    expect(newOwnPackId('a-very-long-name-for-a-th', '3f9a'), 'a-very-long-name-fo-3f9a');
+    expect(newOwnPackId('a-very-long-name-for-a-th', '3f9a').length, lessThanOrEqualTo(24));
+    expect(newOwnPackId('gta', '3f9a'), isNot(newOwnPackId('gta', '0b11')));
+    expect(kOpenedFileSpace, matches(RegExp(r'^[0-9a-f]{16}$')));
+  });
+
   test('own picture: local glass keeps white photos readable', () {
     expect(
       checkOwnPicture(

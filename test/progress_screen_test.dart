@@ -53,6 +53,30 @@ void main() {
     expect(find.textContaining('scooter'), findsNothing);
   });
 
+  testWidgets('a send on a lost link offers Reconnect; a stopped send says what happened', (t) async {
+    final lost = OpStep('send', 'Send to the scooter')
+      ..state = StepState.failed
+      ..detail = kLostScooter;
+    await _show(t, OperationState('Sending Gta', [lost], running: false));
+    expect(find.text(kLostScooter), findsOneWidget);
+    expect(find.byKey(const ValueKey('reconnect-after-send')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await _show(t, OperationState('Sending Gta', [_step(StepState.failed)], running: false));
+    expect(find.byKey(const ValueKey('reconnect-after-send')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await _show(
+      t,
+      OperationState(
+        'Sending Gta',
+        [_step(StepState.cancelled)],
+        running: false,
+        cancelled: true,
+        cancelNote: 'Withdrawn: OpenDash had not taken it yet.',
+      ),
+    );
+    expect(find.text('Withdrawn: OpenDash had not taken it yet.'), findsOneWidget);
+  });
+
   testWidgets('a failed update offers the release page to download it by hand', (t) async {
     await _show(t, OperationState('Updating this app to 0.2.1', [_step(StepState.failed)], running: false, manual: _manual));
     expect(find.text('Download from GitHub'), findsOneWidget);

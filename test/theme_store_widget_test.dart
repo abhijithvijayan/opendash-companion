@@ -52,6 +52,9 @@ Future<FakeAdb> connected(
   await t.enterText(find.byType(TextField), '10.1.1.5');
   await t.tap(find.text('Connect'));
   await t.pumpAndSettle();
+  // Themes live on the Themes tab, whichever way the rider came.
+  await t.tap(find.byKey(const ValueKey('tab-themes')));
+  await t.pumpAndSettle();
   return adb;
 }
 
@@ -112,14 +115,14 @@ void main() {
       );
       expect(find.text('Create a wallpaper theme'), findsOneWidget);
       expect(find.text('Open a theme file'), findsOneWidget);
-      expect(find.text('Browse themes'), findsOneWidget);
+      expect(find.text('Theme sources'), findsOneWidget);
       await tapOn(t, find.byKey(const ValueKey('make-own')));
       expect(find.byKey(const ValueKey('pick-picture')), findsOneWidget);
     },
   );
 
   testWidgets(
-    'a theme file is shown with its credits and sent as one of the rider\'s own, with a trial',
+    'a theme file is shown with its credits and sent apart from the rider\'s own, with a trial',
     (t) async {
       final adb = await connected(t);
       await t.scrollUntilVisible(
@@ -151,7 +154,7 @@ void main() {
       expect(pending, {
         'v': 1,
         'packs': [
-          {'sha256': sha, 'space': 'local', 'sourceName': 'Yours'},
+          {'sha256': sha, 'space': kOpenedFileSpace, 'sourceName': 'A theme file'},
         ],
         'try': sha,
       });
@@ -163,7 +166,7 @@ void main() {
             .read(storeBookProvider)
             .allSent
             .values
-            .single['local/dusk']!
+            .single['$kOpenedFileSpace/dusk']!
             .version,
         1,
       );
@@ -309,7 +312,7 @@ void main() {
       final bytes =
           adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
       final pack = parsePack(bytes).pack!;
-      expect(pack.id, 'river-sky');
+      expect(pack.id, matches(RegExp(r'^river-sky-[0-9a-f]{4}$')));
       expect(pack.dash, isA<PackBase>());
       expect(isEditableOwnPack(pack), isTrue);
       expect(
@@ -407,7 +410,7 @@ void main() {
       final bytes =
           adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
       final pack = parsePack(bytes).pack!;
-      expect(pack.id, 'river-sky');
+      expect(pack.id, matches(RegExp(r'^river-sky-[0-9a-f]{4}$')));
       expect(pack.dash, isA<PackElements>());
       expect(isEditablePhotoFirstPack(pack), isTrue);
       expect(
@@ -486,12 +489,12 @@ void main() {
       (t) async {
         final adb = await connected(t, client: client);
         await toSources(t);
-        // The gallery is built in: it is the one source before any is added.
-        expect(find.text('No sources yet.'), findsNothing);
-        expect(find.text('OpenDash gallery'), findsWidgets);
+        // The gallery is built in, but its themes are on the Themes tab:
+        // with nothing to update it is not listed again here.
+        expect(find.text('No sources yet.'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('source-$kGalleryUrl')),
-          findsOneWidget,
+          findsNothing,
         );
         await tapOn(t, find.byKey(const ValueKey('add-source')));
         await t.enterText(
@@ -598,8 +601,8 @@ void main() {
         expect(find.byKey(const ValueKey('source-$indexUrl')), findsNothing);
         expect(
           find.byKey(const ValueKey('source-$kGalleryUrl')),
-          findsOneWidget,
-          reason: 'the gallery stays',
+          findsNothing,
+          reason: 'the gallery is on the Themes tab',
         );
         final container = ProviderScope.containerOf(
           t.element(find.byType(Scaffold).last),

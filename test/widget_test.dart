@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opendash_companion/ui/about_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -361,6 +362,22 @@ void main() {
 
   testWidgets('an accepted acknowledgement goes straight to Connect', (t) async {
     await pumpApp(t, prefs: {'ack_version': kAckVersion});
+    expect(find.text('Connect to your scooter'), findsOneWidget);
+  });
+
+  testWidgets('the scooter screen has a visible way back to Connect, and About', (t) async {
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: FakeAdb(answers: const {'pm path com.olaelectric.hmiclient': 'package:/x.apk'}));
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text('Your scooter'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('scooter-about')));
+    await t.pumpAndSettle();
+    expect(find.byType(AboutScreen), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('scooter-disconnect')));
+    await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
 

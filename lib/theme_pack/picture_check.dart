@@ -110,9 +110,8 @@ Map<String, double> scrimsFor(Pack pack, Map<String, PackPicture> pictures) =>
   bool grounds(PackBackground b) =>
       [b.dark, b.light].any((g) => g is PackImage && g.asset == asset);
   if (pack.backgrounds.any(grounds) ||
-      (pack.lock?.background != null && grounds(pack.lock!.background!))) {
+      (pack.lock?.background != null && grounds(pack.lock!.background!)))
     return panel;
-  }
   PackImageElement? first(List<PackElement> list) {
     for (final e in list) {
       final found = switch (e) {

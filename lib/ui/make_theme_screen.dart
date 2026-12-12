@@ -492,7 +492,17 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     );
   }
 
-  String? get _packId => widget.editing?.id ?? packIdFrom(_name.text);
+  /// Made once: a new theme keeps its id while it is tried again and again.
+  final _idSuffix = List.generate(
+    2,
+    (_) => math.Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+
+  String? get _packId {
+    if (widget.editing case final pack?) return pack.id;
+    final base = packIdFrom(_name.text);
+    return base == null ? null : newOwnPackId(base, _idSuffix);
+  }
 
   bool get _passes =>
       !_checking &&
@@ -509,6 +519,11 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
     final version = nextOwnPackVersion(
       nextVersion,
       previous: widget.editing?.version,
+      onScooter: ref
+          .read(connectionProvider)
+          .status
+          ?.accepts
+          ?.localPacks[id],
     );
     final side = _sideNow;
     final name = cleanText(_name.text, 24);
@@ -640,7 +655,7 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
           ),
         ],
         tryIt: file.sha,
-        afterwards: () => book.recordOwnVersion(built.id, built.version),
+        staged: () => book.recordOwnVersion(built.id, built.version),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -648,7 +663,20 @@ class _MakeThemeScreenState extends ConsumerState<MakeThemeScreen> {
   }
 
   Future<void> _connectOrSend() async {
-    final connection = ref.read(connectionProvider);
+    var connection = ref.read(connectionProvider);
+    // A scooter being connected or refreshed is waited for, never connected
+    // to a second time.
+    if (connection.busy && connection.host != null) {
+      _say('Waiting for the scooter to answer…');
+      for (var i = 0; i < 30 && connection.busy; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
+        connection = ref.read(connectionProvider);
+      }
+      if (connection.busy) {
+        return _say('The scooter is still busy. Try again in a moment.');
+      }
+    }
     if (connection.connected && !connection.busy && connection.status != null) {
       final problem = sendBlocked(connection.connected, connection.status);
       if (problem != null) {

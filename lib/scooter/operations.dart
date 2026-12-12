@@ -57,6 +57,10 @@ class StepError implements Exception {
   final String message;
 }
 
+/// A send whose link to the scooter was dead and did not come back: the
+/// progress screen offers Reconnect beside it.
+const kLostScooter = 'The phone lost the scooter. Reconnect, then send again.';
+
 class StepWarning implements Exception {
   const StepWarning(this.message);
   final String message;
@@ -204,8 +208,15 @@ class Operation {
   /// [afterwards], once started.
   Future<String>? background;
 
+  /// What a stop did, set by [cleanup] (a send withdrawn, or one OpenDash
+  /// had already taken); shown once the operation has stopped.
+  String? cancelNote;
+
   final List<OpStep> steps;
   final List<StepAction> _actions;
+
+  /// The work of step [i], to run it as part of another operation.
+  StepAction actionAt(int i) => _actions[i];
 
   bool _cancelled = false;
   final _stop = Completer<void>();
@@ -306,8 +317,13 @@ StepAction shellStep(Adb adb, String cmd) => (step, changed) async {
   }
 };
 
-StepAction _soft(Adb adb, String cmd, String warning) => (step, changed) async {
-  final r = await adb.shell(cmd);
+StepAction _soft(Adb adb, String cmd, String warning, {Duration within = const Duration(seconds: 20)}) => (step, changed) async {
+  final ShellReply r;
+  try {
+    r = await adb.shell(cmd).timeout(within);
+  } on TimeoutException {
+    throw StepWarning(warning);
+  }
   if (r.exitCode != 0 ||
       r.output.contains('Error') ||
       r.output.contains('Exception')) {
@@ -888,8 +904,27 @@ StepAction _restoreMode(Adb adb, String host, String mode) =>
       } catch (_) {}
     };
 
-Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
-    Operation('Removing OpenDash', [
+/// What a stopped operation had done, step by step, for the progress screen.
+String stoppedPartWay(List<OpStep> steps) {
+  final done = [
+    for (final s in steps)
+      if (s.state == StepState.done || s.state == StepState.warning) s.label,
+  ];
+  final left = [
+    for (final s in steps)
+      if (s.state != StepState.done && s.state != StepState.warning) s.label,
+  ];
+  return [
+    done.isEmpty ? 'Stopped before anything was done.' : 'Done before the stop: ${done.join('; ')}.',
+    if (left.isNotEmpty) 'Not done: ${left.join('; ')}.',
+  ].join(' ');
+}
+
+Operation uninstallOps(Adb adb, {String? host, String? priorMode, Duration stockStartWithin = const Duration(seconds: 10)}) {
+  late final Operation op;
+  return op = Operation('Removing OpenDash', cleanup: () async {
+    if (op.cancelled) op.cancelNote = stoppedPartWay(op.steps);
+  }, [
       (
         OpStep('home', 'Give the home screen back to the stock dashboard'),
         _soft(
@@ -900,10 +935,12 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
       ),
       (
         OpStep('stock', 'Start the stock dashboard'),
+        // Not -W: a stock dashboard slow to draw held this for a minute.
         _soft(
           adb,
-          'am start -W -n $kStockActivity',
+          'am start -n $kStockActivity',
           "Couldn't start the stock dashboard; it starts on the next boot.",
+          within: stockStartWithin,
         ),
       ),
       helperRemoveStep(adb),
@@ -917,6 +954,7 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode}) =>
           _restoreMode(adb, host, priorMode),
         ),
     ]);
+}
 
 Operation uninstallOtherOps(Adb adb, String pkg) {
   if (isStockPackage(pkg)) {

@@ -2,21 +2,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ratings/theme_ratings.dart';
+import '../scooter/known_apps.dart';
+import '../state/providers.dart';
+import '../state/theme_store.dart' show scooterKeyProvider;
 
+/// Stars for the theme in use, on the theme's own card: links this phone's
+/// vote with the scooter's OpenDash first (once per scooter while the app
+/// runs).
 class ThemeRatingCard extends ConsumerStatefulWidget {
   const ThemeRatingCard({
     super.key,
     required this.themeId,
     required this.themeName,
-    this.pairing = false,
-    this.paired = true,
-    this.capable = true,
-    this.onRetryPair,
   });
 
   final String themeId, themeName;
-  final bool pairing, paired, capable;
-  final VoidCallback? onRetryPair;
 
   @override
   ConsumerState<ThemeRatingCard> createState() => _ThemeRatingCardState();
@@ -38,15 +38,35 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _capable) ref.read(ratingPairProvider.notifier).ensure();
+    });
+  }
+
+  bool get _capable {
+    final status = ref.read(connectionProvider).status;
+    return status?.openDashSigner == SignerCheck.genuine &&
+        (status?.accepts?.themeRatings ?? 0) >= 1;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final ratings = ref.watch(themeRatingsProvider);
+    ref.watch(connectionProvider.select((c) => c.status));
+    final key = ref.watch(scooterKeyProvider);
+    final pair = key == null ? null : ref.watch(ratingPairProvider)[key];
+    final capable = _capable;
+    final pairing = pair == RatingPair.pairing || (capable && pair == null);
+    final paired = pair == RatingPair.paired;
     final previous = ratings.votes[widget.themeId];
     final selected = _draft == 0 ? (previous ?? 0) : _draft;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+    return Padding(
+        key: const ValueKey('theme-rating'),
+        padding: const EdgeInsets.only(top: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -73,7 +93,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
                       height: 56,
                     ),
                     tooltip: '$star ${star == 1 ? 'star' : 'stars'}',
-                    onPressed: ratings.submitting || !widget.paired
+                    onPressed: ratings.submitting || !paired
                         ? null
                         : () => setState(() {
                             _draft = star;
@@ -102,25 +122,25 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
                 ),
               ),
             ],
-            if (widget.pairing || !widget.paired) ...[
+            if (pairing || !paired) ...[
               const SizedBox(height: 4),
               Text(
-                widget.pairing
+                pairing
                     ? 'Linking your rating to OpenDash…'
-                    : widget.capable
+                    : capable
                     ? 'Pair with OpenDash to rate and sync the same vote.'
                     : 'Update OpenDash to sync your vote between apps.',
                 style: t.textTheme.bodySmall?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),
               ),
-              if (!widget.pairing &&
-                  widget.capable &&
-                  widget.onRetryPair != null)
+              if (!pairing && capable)
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
-                    onPressed: widget.onRetryPair,
+                    onPressed: () => ref
+                        .read(ratingPairProvider.notifier)
+                        .ensure(retry: true),
                     icon: const Icon(Icons.link_rounded),
                     label: const Text('Retry pairing'),
                   ),
@@ -130,7 +150,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.tonalIcon(
-                onPressed: selected == 0 || ratings.submitting || !widget.paired
+                onPressed: selected == 0 || ratings.submitting || !paired
                     ? null
                     : () async {
                         final error = await ref
@@ -161,7 +181,6 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
             ),
           ],
         ),
-      ),
     );
   }
 }
