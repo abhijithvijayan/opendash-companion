@@ -92,6 +92,7 @@ Future<void> sendPacks(
   List<OutgoingPack> packs, {
   String? tryIt,
   Future<void> Function()? afterwards,
+  Future<void> Function()? staged,
   ({String json, String sig})? galleryIndex,
 }) async {
   if (!await _canSend(context, ref) || !context.mounted) return;
@@ -123,6 +124,9 @@ Future<void> sendPacks(
               ),
               failure: "Couldn't leave the theme on the scooter. Try again.",
             );
+            // In the inbox, OpenDash may take it whatever the answer: the
+            // next one goes out above it.
+            await staged?.call();
             if (waitsForReceipt) {
               final receipt = await waitForThemeHandoffReceipt(
                 adb,

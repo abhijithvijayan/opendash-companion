@@ -119,7 +119,7 @@ void main() {
   );
 
   testWidgets(
-    'a theme file is shown with its credits and sent as one of the rider\'s own, with a trial',
+    'a theme file is shown with its credits and sent apart from the rider\'s own, with a trial',
     (t) async {
       final adb = await connected(t);
       await t.scrollUntilVisible(
@@ -151,7 +151,7 @@ void main() {
       expect(pending, {
         'v': 1,
         'packs': [
-          {'sha256': sha, 'space': 'local', 'sourceName': 'Yours'},
+          {'sha256': sha, 'space': kOpenedFileSpace, 'sourceName': 'A theme file'},
         ],
         'try': sha,
       });
@@ -163,7 +163,7 @@ void main() {
             .read(storeBookProvider)
             .allSent
             .values
-            .single['local/dusk']!
+            .single['$kOpenedFileSpace/dusk']!
             .version,
         1,
       );
@@ -309,7 +309,7 @@ void main() {
       final bytes =
           adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
       final pack = parsePack(bytes).pack!;
-      expect(pack.id, 'river-sky');
+      expect(pack.id, matches(RegExp(r'^river-sky-[0-9a-f]{4}$')));
       expect(pack.dash, isA<PackBase>());
       expect(isEditableOwnPack(pack), isTrue);
       expect(
@@ -407,7 +407,7 @@ void main() {
       final bytes =
           adb.pushedBytes['$kOpenDashInbox/theme-packs/$sha.odtheme.part']!;
       final pack = parsePack(bytes).pack!;
-      expect(pack.id, 'river-sky');
+      expect(pack.id, matches(RegExp(r'^river-sky-[0-9a-f]{4}$')));
       expect(pack.dash, isA<PackElements>());
       expect(isEditablePhotoFirstPack(pack), isTrue);
       expect(

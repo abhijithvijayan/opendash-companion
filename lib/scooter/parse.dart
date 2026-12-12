@@ -55,6 +55,7 @@ class OpenDashAccepts {
     this.beta,
     this.themeReceipts,
     this.themeRatings,
+    this.localPacks = const {},
   });
   final bool auto;
   final int installed;
@@ -67,6 +68,10 @@ class OpenDashAccepts {
   /// Protocol version for correlated theme and picture handoff results.
   final int? themeReceipts;
   final int? themeRatings;
+
+  /// The version of each theme the rider made (`local` space) that OpenDash
+  /// has, installed or waiting for Keep; empty from one that does not say.
+  final Map<String, int> localPacks;
 }
 
 Map<String, Object?>? _json(String out) {
@@ -95,6 +100,11 @@ OpenDashAccepts? parseAccepts(String out) {
         ? m!['themeReceipts'] as int
         : null,
     themeRatings: m?['themeRatings'] is int ? m!['themeRatings'] as int : null,
+    localPacks: {
+      if (m?['localPacks'] case final Map<String, Object?> local)
+        for (final e in local.entries)
+          if (e.value case final int v when v > 0 && e.key.length <= 24) e.key: v,
+    },
   );
 }
 
