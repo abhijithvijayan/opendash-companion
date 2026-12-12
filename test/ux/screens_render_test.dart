@@ -4,8 +4,6 @@
 //
 // PNGs for a look by eye:
 //   flutter test test/ux/screens_render_test.dart --dart-define=UX_SHOTS=<dir>
-// (with --dart-define=USAGE_PING_URL=https://example.invalid/v1/ping for the
-// rating card, which a build without that address never shows).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -533,6 +531,8 @@ Future<List<String>> _pump(
           companionReleaseProvider.overrideWith((ref) async => const ReleaseMissing()),
           phoneNoticeQueueProvider.overrideWithValue(c.notices ?? const []),
           if (c.ratings != null) themeRatingsProvider.overrideWith(() => _Ratings(c.ratings!)),
+          // A build with the rating address, so the card's own states show.
+          if (c.ratings != null) themeRatingsEnabledProvider.overrideWithValue(true),
           if (c.pair != null) ratingPairProvider.overrideWith(() => _Pairs({'192.168.1.42': c.pair!})),
           scooterKeyProvider.overrideWithValue(c.conn?.status == null ? null : _host),
           autoSendDelayProvider.overrideWithValue(const Duration(seconds: 10)),

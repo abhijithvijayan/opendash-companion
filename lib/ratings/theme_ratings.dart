@@ -62,6 +62,28 @@ readRatingsAnswer(Map body) {
 
 bool get themeRatingsEnabled => themeRatingsEndpoint('ratings') != null;
 
+/// Whether this build can rate at all ([themeRatingsEnabled]); a provider so
+/// a test can stand for a build with or without the rating address.
+final themeRatingsEnabledProvider = Provider<bool>((ref) => themeRatingsEnabled);
+
+/// Why linking this phone's vote with OpenDash did not happen.
+enum PairFailure {
+  /// Not connected, or the scooter is busy with an operation.
+  notReady,
+
+  /// The OpenDash on the scooter is not the genuine one.
+  notGenuine,
+
+  /// The OpenDash on the scooter is too old to rate.
+  tooOld,
+
+  /// OpenDash did not pick up the request in time.
+  noAnswer,
+
+  /// Something went wrong on the way (adb, files, the phone).
+  error,
+}
+
 class ThemeRatingSummary {
   const ThemeRatingSummary({required this.average, required this.count});
 
@@ -123,10 +145,21 @@ final themeRatingsProvider =
     );
 
 class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
+  final _notedUnrated = <String>{};
+
+  // Never a voter id, a pair id, a rating key or anything about the rider.
+  void _log(String line) {
+    if (ref.mounted) ref.read(appLogProvider).add('ratings: $line');
+  }
+
   @override
   ThemeRatingsState build() {
-    final enabled = themeRatingsEnabled;
-    if (enabled) unawaited(Future<void>.microtask(refresh));
+    final enabled = ref.read(themeRatingsEnabledProvider);
+    if (enabled) {
+      unawaited(Future<void>.microtask(refresh));
+    } else {
+      _log("this build can't rate themes (no rating address)");
+    }
     return ThemeRatingsState(
       votes: ref.read(prefsProvider).themeRatingVotes,
       loading: enabled,
@@ -135,7 +168,10 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
 
   Future<void> refresh() async {
     final endpoint = themeRatingsEndpoint('ratings');
-    if (endpoint == null) return;
+    if (endpoint == null) {
+      if (state.loading) state = state.copyWith(loading: false);
+      return;
+    }
     state = state.copyWith(loading: true, clearError: true);
     try {
       final ids = [
@@ -143,6 +179,7 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
           if (e['id'] is String) e['id']! as String,
       ];
       if (ids.isEmpty) {
+        _log('not loaded: the catalogue lists no themes');
         state = state.copyWith(summaries: const {}, loading: false);
         return;
       }
@@ -154,13 +191,14 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
           )
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
-        throw const FormatException('ratings request failed');
+        throw FormatException('the server answered ${response.statusCode}');
       }
       final body = jsonDecode(response.body);
       if (body is! Map || body['ratings'] is! Map) {
-        throw const FormatException('invalid ratings response');
+        throw const FormatException('the answer was not ratings');
       }
       final (:rated, :summaries) = readRatingsAnswer(body);
+      _log('loaded: ${rated.length} themes take a vote, ${summaries.length} have ratings');
       if (!ref.mounted) return;
       state = state.copyWith(
         summaries: summaries,
@@ -169,7 +207,8 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
         clearError: true,
       );
       await _refreshMyRatings();
-    } catch (_) {
+    } catch (e) {
+      _log('load failed: ${e is FormatException ? e.message : e.runtimeType}');
       if (!ref.mounted) return;
       state = state.copyWith(
         loading: false,
@@ -180,8 +219,13 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
 
   Future<String?> rate(String theme, int stars) async {
     final endpoint = themeRatingsEndpoint('rating');
-    if (endpoint == null || !state.rated.contains(theme)) {
-      return 'Theme ratings are unavailable.';
+    if (endpoint == null || !ref.read(themeRatingsEnabledProvider)) {
+      _log("vote not sent: this build can't rate themes");
+      return "This version of the app can't rate themes.";
+    }
+    if (!state.rated.contains(theme)) {
+      _log('vote not sent: $theme is not in the server\'s rated list');
+      return 'Only themes from the gallery can be rated.';
     }
     if (stars < 1 || stars > 5) return 'Choose between one and five stars.';
     if (state.submitting) return 'A rating is already being sent.';
@@ -204,6 +248,7 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
             body: jsonEncode({'vote': vote, 'n': nonce}),
           )
           .timeout(const Duration(seconds: 20));
+      _log('vote of $stars stars for $theme: the server answered ${response.statusCode}');
       if (response.statusCode != 204) {
         return response.statusCode == 429
             ? 'Too many rating requests. Try again in a minute.'
@@ -215,10 +260,14 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
       state = state.copyWith(votes: votes);
       unawaited(refresh());
       return null;
-    } catch (_) {
+    } catch (e) {
+      _log('vote of $stars stars for $theme failed: ${e.runtimeType}');
       if (voter != null) {
         await _refreshMyRatings(voter: voter);
-        if (ref.mounted && state.votes[theme] == stars) return null;
+        if (ref.mounted && state.votes[theme] == stars) {
+          _log('the vote for $theme had reached the server');
+          return null;
+        }
       }
       return 'Could not send the rating. Check your connection and try again.';
     } finally {
@@ -245,27 +294,43 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
   /// before are merged into it on the server from here (this phone is the
   /// one online); OpenDash keeps its own until told they are. An older
   /// OpenDash (ratings 1) is given this phone's own id, as it always was.
-  Future<bool> pairWithOpenDash(Adb adb) async {
+  /// Null once linked, else why not.
+  Future<PairFailure?> pairWithOpenDash(Adb adb) async {
     final connection = ref.read(connectionProvider);
     final accepts = connection.status?.accepts;
-    if (!connection.connected ||
-        connection.busy ||
-        connection.status?.openDashSigner != SignerCheck.genuine ||
-        (accepts?.themeRatings ?? 0) < 1) {
-      return false;
+    final PairFailure? not = !connection.connected || connection.busy
+        ? PairFailure.notReady
+        : connection.status?.openDashSigner != SignerCheck.genuine
+        ? PairFailure.notGenuine
+        : (accepts?.themeRatings ?? 0) < 1
+        ? PairFailure.tooOld
+        : null;
+    if (not != null) {
+      _log('pairing not started: ${not.name}');
+      return not;
     }
     try {
       final prefs = ref.read(prefsProvider);
       final key = accepts!.ratingKey;
       if (accepts.themeRatings! < 2 || key == null) {
+        _log('pairing started (v1)');
         final voter = await _ratingId(prefs);
         final result = await pairThemeRatingIdentity(adb, voter, v: 1);
-        if (result != null && ref.mounted) await _refreshMyRatings(voter: voter);
-        return result != null;
+        if (result == null) {
+          _log('pairing failed: OpenDash did not answer');
+          return PairFailure.noAnswer;
+        }
+        _log('pairing ok (v1)');
+        if (ref.mounted) await _refreshMyRatings(voter: voter);
+        return null;
       }
+      _log('pairing started (v2)');
       final voter = pairVoterId(await _secret(prefs), key);
       final result = await pairThemeRatingIdentity(adb, voter);
-      if (result == null) return false;
+      if (result == null) {
+        _log('pairing failed: OpenDash did not answer');
+        return PairFailure.noAnswer;
+      }
       await prefs.setLastRatingKey(key);
       final waiting = [...result.merge];
       final own = prefs.themeRaterId;
@@ -279,6 +344,9 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
         if (await _merge(voter, previous)) merged.add(previous);
       }
       if (mergeOwn && merged.contains(own)) await prefs.setThemeRaterOwnMerged();
+      final unmerged = waiting.where((id) => id != voter).length - merged.length;
+      _log('pairing ok (v2): ${merged.length} earlier ids merged'
+          '${unmerged > 0 ? ', $unmerged left for OpenDash to merge' : ''}');
       final told = [
         for (final id in merged)
           if (result.merge.contains(id)) id,
@@ -289,10 +357,22 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
         // OpenDash merges them itself when it is online; nothing is lost.
       }
       if (ref.mounted) await _refreshMyRatings(voter: voter);
-      return true;
-    } catch (_) {
-      return false;
+      return null;
+    } catch (e) {
+      _log('pairing failed: ${e.runtimeType}');
+      return PairFailure.error;
     }
+  }
+
+  /// Logs, once per theme while the app runs, that the theme in use is not
+  /// offered a vote: [gallery] false for one of the rider's own (whose id
+  /// is not logged).
+  void noteUnrated(String theme, {required bool gallery}) {
+    final enabled = ref.read(themeRatingsEnabledProvider);
+    if (!enabled || state.loading || !_notedUnrated.add(gallery ? theme : '')) return;
+    _log(gallery
+        ? '$theme is not in the server\'s rated list: no vote offered'
+        : 'the theme in use is not from the gallery: no vote offered');
   }
 
   /// Moves [previous]'s votes to [voter] on the server; true once it has.
@@ -313,8 +393,12 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
             body: jsonEncode({'pair': pair, 'n': nonce}),
           )
           .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 204) {
+        _log('merge: the server answered ${response.statusCode}');
+      }
       return response.statusCode == 204;
-    } catch (_) {
+    } catch (e) {
+      _log('merge failed: ${e.runtimeType}');
       return false;
     }
   }
@@ -376,6 +460,11 @@ class RatingPairNotifier extends Notifier<Map<String, RatingPair>> {
   @override
   Map<String, RatingPair> build() => const {};
 
+  final _why = <String, PairFailure>{};
+
+  /// Why linking with scooter [key] last failed, if it did.
+  PairFailure? why(String key) => _why[key];
+
   /// Links with the connected scooter once; [retry] after a failure.
   Future<void> ensure({bool retry = false}) async {
     final key = ref.read(scooterKeyProvider);
@@ -384,11 +473,19 @@ class RatingPairNotifier extends Notifier<Map<String, RatingPair>> {
     if (now == RatingPair.pairing || now == RatingPair.paired) return;
     if (now == RatingPair.failed && !retry) return;
     state = {...state, key: RatingPair.pairing};
-    final ok = await ref
+    final failure = await ref
         .read(themeRatingsProvider.notifier)
         .pairWithOpenDash(ref.read(adbProvider));
     if (!ref.mounted) return;
-    state = {...state, key: ok ? RatingPair.paired : RatingPair.failed};
+    if (failure == null) {
+      _why.remove(key);
+    } else {
+      _why[key] = failure;
+    }
+    state = {
+      ...state,
+      key: failure == null ? RatingPair.paired : RatingPair.failed,
+    };
   }
 }
 

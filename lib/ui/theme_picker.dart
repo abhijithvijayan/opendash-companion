@@ -60,6 +60,7 @@ class ThemePicker extends ConsumerWidget {
     final sendsPack = picked != null && picked != 'classic' && takesPacks(status);
     final name = themeName(shown);
     final inUse = installed ? themeInUse(status) : null;
+    final reported = installed ? themeReported(status) : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -72,7 +73,7 @@ class ThemePicker extends ConsumerWidget {
             onSelected: (id) => ref.read(themePickProvider.notifier).set(id),
             horizontal: !gallery,
             ratings: ratings.summaries,
-            showRatings: themeRatingsEnabled,
+            showRatings: ref.watch(themeRatingsEnabledProvider),
             ratingsLoading: ratings.loading,
             ratingsError: ratings.error != null,
           ),
@@ -108,12 +109,14 @@ class ThemePicker extends ConsumerWidget {
               label: Text(sendsPack ? 'Send $name to scooter' : 'Use $name now'),
             ),
           ],
-          // Only a theme the server takes a vote for.
-          if (themeRatingsEnabled &&
-              inUse != null &&
-              ratings.rated.contains(inUse) &&
-              status.openDashSigner == SignerCheck.genuine)
-            ThemeRatingCard(themeId: inUse, themeName: themeName(inUse)),
+          // The theme in use: stars when the server takes a vote for it,
+          // else why not.
+          if (reported != null && status.openDashSigner == SignerCheck.genuine)
+            ThemeRatingCard(
+              themeId: reported,
+              themeName: inUse == null ? 'this theme' : themeName(inUse),
+              gallery: inUse != null,
+            ),
         ]),
       ),
     );
