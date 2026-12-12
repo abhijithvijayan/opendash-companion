@@ -5,7 +5,7 @@ import 'sources.dart';
 import 'store_book.dart';
 
 /// Whether [s] is the gallery built into this build.
-bool isGallery(StoredSource s) => kGalleryUrl.isNotEmpty && s.url == kGalleryUrl && s.key == normalizeKey(kGalleryKey);
+bool isGallery(StoredSource s) => kGalleryUrl.isNotEmpty && s.isAt(kGalleryUrl, normalizeKey(kGalleryKey) ?? '');
 
 /// The gallery as a source, when this build has one.
 StoredSource? builtInGallery() {

@@ -71,7 +71,7 @@ class SourcesNotifier extends Notifier<SourcesState> {
     final kept = _book.sources;
     final gallery = builtInGallery();
     return SourcesState(sources: [
-      if (gallery != null && !kept.any((s) => s.sourceId == gallery.sourceId)) gallery,
+      if (gallery != null && !kept.any(isGallery)) gallery,
       ...kept,
     ]);
   }
@@ -162,15 +162,22 @@ class SourcesNotifier extends Notifier<SourcesState> {
   }
 
   /// Adds the source [link] names once its index verifies; why not, else.
+  /// One address with one key is one source, however the address is
+  /// written ([normalizeSourceUrl]). One key at two addresses is allowed: a
+  /// publisher may serve the same signed list from a mirror, as the gallery
+  /// itself is served.
   Future<String?> add(SourceLink link) async {
-    final id = StoredSource(url: link.url, key: link.key, name: '').sourceId;
-    if (state.sources.any((s) => s.sourceId == id)) return 'That source is already here.';
-    final r = await fetchIndex(ref.read(httpProvider), url: link.url, key: link.key);
+    final url = normalizeSourceUrl(link.url);
+    if (url == null) return "That isn't a source's address.";
+    if (state.sources.any((s) => s.isAt(url, link.key))) return 'That source is already here.';
+    final r = await fetchIndex(ref.read(httpProvider), url: url, key: link.key);
     if (r is IndexRefused) return r.why;
+    // A second tap may have added it while this one waited for the list.
+    if (state.sources.any((s) => s.isAt(url, link.key))) return 'That source is already here.';
     final f = r as IndexFetched;
-    final name = link.name ?? (f.index.name.isNotEmpty ? f.index.name : Uri.parse(link.url).host);
+    final name = link.name ?? (f.index.name.isNotEmpty ? f.index.name : Uri.parse(url).host);
     final s = StoredSource(
-        url: link.url,
+        url: url,
         key: link.key,
         name: cleanSourceName(name),
         issued: f.index.issued,

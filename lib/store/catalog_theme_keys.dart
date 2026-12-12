@@ -18,7 +18,7 @@ class FlaggedSource {
   /// `warn` or `remove`, as for flagged apps.
   final String severity;
 
-  bool matches(String sourceUrl, String sourceKey) => (key != null && key == sourceKey) || (url != null && url == sourceUrl);
+  bool matches(String sourceUrl, String sourceKey) => (key != null && key == sourceKey) || (url != null && sameSourceUrl(url!, sourceUrl));
 }
 
 /// A pack never to offer or send: one file by its hash, or a publisher's
@@ -112,5 +112,5 @@ class CatalogThemeKeys {
     return null;
   }
 
-  bool recommends(String url, String key) => recommended.any((r) => r.url == url && r.key == key);
+  bool recommends(String url, String key) => recommended.any((r) => r.key == key && sameSourceUrl(r.url, url));
 }
