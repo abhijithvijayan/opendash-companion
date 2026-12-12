@@ -1483,16 +1483,17 @@ class _Result extends StatelessWidget {
   }
 }
 
+/// Photo First's readings as the preview shows them: each rect is the
+/// plate the scooter fits around the preview's sample reading, less the 8
+/// the preview's glass grows by (the scooter fits each plate to the text
+/// it backs, never to the room the template gives it). Keyed as the
+/// template's elements, for the strength the check found.
 const _photoFirstRegions = <CoreRegion>[
-  CoreRegion('elements[0].child[0]', Rect.fromLTWH(76, 232, 220, 80), 'text'),
-  CoreRegion('elements[1]', Rect.fromLTWH(120, 316, 500, 180), 'text'),
-  CoreRegion('elements[2]', Rect.fromLTWH(120, 500, 220, 42), 'text'),
-  CoreRegion('elements[3]', Rect.fromLTWH(116, 544, 220, 56), 'text'),
-  CoreRegion('elements[4]', Rect.fromLTWH(84, 600, 200, 26), 'text'),
-  CoreRegion('elements[5]', Rect.fromLTWH(338, 544, 220, 56), 'text'),
-  CoreRegion('elements[6]', Rect.fromLTWH(342, 600, 200, 26), 'text'),
-  CoreRegion('elements[7]', Rect.fromLTWH(596, 544, 250, 56), 'text'),
-  CoreRegion('elements[8]', Rect.fromLTWH(600, 600, 220, 26), 'text'),
+  CoreRegion('elements[0].child[0]', Rect.fromLTWH(140, 240, 116, 36), 'text'),
+  CoreRegion('elements[1]', Rect.fromLTWH(140, 308, 168, 140), 'text'),
+  CoreRegion('elements[2]', Rect.fromLTWH(140, 477, 76, 36), 'text'),
+  CoreRegion('elements[3]', Rect.fromLTWH(252, 477, 80, 36), 'text'),
+  CoreRegion('elements[4]', Rect.fromLTWH(140, 547, 184, 40), 'text'),
   CoreRegion('host.trunkKey', PackCore.trunkKeyRect, 'text'),
 ];
 
@@ -1662,102 +1663,55 @@ class _CropDashboardPainter extends CustomPainter {
     if (photoFirst) _drawPhotoFirst(canvas, k, light);
   }
 
+  /// The samples where `assets/theme-templates/photo-first.json` puts
+  /// each reading, at its sizes: a unit after its figure, on its baseline.
   void _drawPhotoFirst(Canvas canvas, double scale, bool light) {
     final colors = ownPalette(light ? 'light' : 'dark').colors;
-    final fg = light ? const Color(0xFF101318) : const Color(0xFFF2F4F7);
-    final muted = light ? const Color(0xFF535B66) : const Color(0xFF9AA3AE);
-    const modeDesign = Rect.fromLTWH(76, 232, 220, 80);
-    _text(canvas, 'ECO', modeDesign, 26 * scale, colors.eco, scale);
-    _text(
-      canvas,
-      '32',
-      const Rect.fromLTWH(72, 316, 500, 180),
-      132 * scale,
-      fg,
-      scale,
-    );
-    _text(
-      canvas,
-      'km/h',
-      const Rect.fromLTWH(88, 500, 220, 42),
-      27 * scale,
-      muted,
-      scale,
-    );
-    _text(
-      canvas,
-      '78%',
-      const Rect.fromLTWH(80, 544, 220, 56),
-      42 * scale,
-      fg,
-      scale,
-    );
-    _text(
-      canvas,
-      'BATTERY',
-      const Rect.fromLTWH(84, 600, 200, 26),
-      20 * scale,
-      muted,
-      scale,
-    );
-    _text(
-      canvas,
-      '96 km',
-      const Rect.fromLTWH(338, 544, 220, 56),
-      42 * scale,
-      fg,
-      scale,
-    );
-    _text(
-      canvas,
-      'RANGE',
-      const Rect.fromLTWH(342, 600, 200, 26),
-      20 * scale,
-      muted,
-      scale,
-    );
-    _text(
-      canvas,
-      '4.2 kW',
-      const Rect.fromLTWH(596, 544, 250, 56),
-      38 * scale,
-      fg,
-      scale,
-    );
-    _text(
-      canvas,
-      'POWER',
-      const Rect.fromLTWH(600, 600, 220, 26),
-      20 * scale,
-      muted,
-      scale,
-    );
-    _text(canvas, 'TRUNK', PackCore.trunkKeyRect, 18 * scale, fg, scale);
+    final fg = colors.bone, muted = colors.ash;
+    _spans(canvas, const Rect.fromLTWH(144, 216, 240, 80), scale, [
+      ('NORMAL', 26, colors.normal),
+    ]);
+    _spans(canvas, const Rect.fromLTWH(144, 304, 560, 132), scale, [
+      ('48', 132, fg),
+    ]);
+    _spans(canvas, const Rect.fromLTWH(144, 469, 104, 48), scale, [
+      ('KM/H', 26, muted),
+    ]);
+    _spans(canvas, const Rect.fromLTWH(256, 469, 208, 48), scale, [
+      ('8.5', 26, fg),
+      (' kW', 20, muted),
+    ]);
+    _spans(canvas, const Rect.fromLTWH(144, 531, 400, 68), scale, [
+      ('82', 36, fg),
+      ('%', 22, muted),
+      ('   82', 36, fg),
+      (' KM', 22, muted),
+    ]);
+    _spans(canvas, PackCore.trunkKeyRect, scale, [('TRUNK', 20, fg)]);
   }
 
-  void _text(
+  void _spans(
     Canvas canvas,
-    String value,
     Rect designRect,
-    double fontSize,
-    Color color,
     double scale,
+    List<(String, double, Color)> parts,
   ) {
-    final rect = Rect.fromLTWH(
-      designRect.left * scale,
-      designRect.top * scale,
-      designRect.width * scale,
-      designRect.height * scale,
-    );
+    final rect = _scaledRect(designRect, scale);
     final painter = TextPainter(
       text: TextSpan(
-        text: value,
-        style: TextStyle(
-          fontFamily: 'Chakra Petch',
-          fontSize: fontSize,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
+        children: [
+          for (final (text, size, color) in parts)
+            TextSpan(
+              text: text,
+              style: TextStyle(
+                fontFamily: 'Chakra Petch',
+                fontSize: size * scale,
+                fontWeight: FontWeight.w600,
+                height: 1,
+                color: color,
+              ),
+            ),
+        ],
       ),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.left,
@@ -1770,7 +1724,6 @@ class _CropDashboardPainter extends CustomPainter {
     painter.dispose();
   }
 
-  @override
   @override
   bool shouldRepaint(_CropDashboardPainter old) =>
       old.regions != regions ||

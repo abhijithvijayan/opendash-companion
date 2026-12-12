@@ -188,8 +188,15 @@ bool isEditablePhotoFirstPack(Pack pack) {
       _isOwnPictureGround(lock.background?.light);
   if (!dashPicture && !lockPicture) return false;
   final elements = (pack.dash as PackElements).elements;
+  // The unit stands on the speed's baseline now; before 2026-12-12 it was
+  // a readout of its own under it.
   return elements.any((e) => e is PackReadout && e.bind == 'hero.text') &&
-      elements.any((e) => e is PackReadout && e.bind == 'hero.unit') &&
+      elements.any(
+        (e) =>
+            e is PackReadout &&
+            (e.bind == 'hero.unit' ||
+                e.suffix.any((s) => s.bind == 'hero.unit')),
+      ) &&
       elements.any((e) => e is PackControl && e.name == 'modeBadge');
 }
 

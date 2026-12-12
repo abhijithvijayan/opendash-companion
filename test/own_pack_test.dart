@@ -3,8 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opendash_companion/store/builtin_grounds.dart';
 import 'package:opendash_companion/store/own_pack.dart';
+import 'package:opendash_companion/theme_pack/color_maths.dart';
+import 'package:opendash_companion/theme_pack/core_data.dart';
 import 'package:opendash_companion/theme_pack/pack_format.dart';
+import 'package:opendash_companion/theme_pack/palette_check.dart';
 
 PackPicture flat(int r, int g, int b) => PackPicture(
   32,
@@ -216,6 +220,59 @@ void main() {
     );
     expect(r.refusals, isNotEmpty);
     expect(plainRefusal(r.refusals.first), contains('pixels do not match'));
+  });
+
+  test('Photo First stacks its readings on one left edge, clear of each other and of the Trunk key', () async {
+    final pack = parsePack(
+      await photoFirstPackBytes(
+        id: 'river-photo',
+        version: 1,
+        name: 'River',
+        side: 'both',
+        png: png,
+        dash: true,
+        lock: true,
+      ),
+    ).pack!;
+    final rects = [for (final e in (pack.dash as PackElements).elements) e.rect];
+    // The speed's figures and the readings under it start where the mode does.
+    expect({for (final r in rects) if (r.left < 200) r.left}, {144});
+    for (var i = 0; i < rects.length; i++) {
+      // Their plates are fitted with 10 px to spare: 24 keeps them off the key.
+      expect(rects[i].overlaps(PackCore.trunkKeyRect.inflate(24)), isFalse, reason: '${rects[i]}');
+      for (var j = i + 1; j < rects.length; j++) {
+        expect(rects[i].overlaps(rects[j]), isFalse, reason: '${rects[i]} ${rects[j]}');
+      }
+    }
+    // Above the nav bar, below the banner's reach.
+    expect(rects.every((r) => r.top >= 216 && r.bottom <= 632), isTrue);
+  });
+
+  test('the day palette keeps its floors through the strongest glass over a black picture', () {
+    final day = BuiltInGrounds.wallpaperDay.colors;
+    expect(readabilityGaps(day), isEmpty);
+    expect(modeGaps(day), isEmpty);
+    expect(hueGaps(day), isEmpty);
+    // The strongest glass lets a tenth of the picture through.
+    final glass = Color.lerp(day.ink, const Color(0xFF000000), 1 - PackCore.glassMaxOpacity)!;
+    for (final MapEntry(:key, :value) in day.accents.entries) {
+      expect(contrast(value, glass), greaterThanOrEqualTo(PackCore.gaugeContrast), reason: key);
+    }
+    for (final c in [day.bone, day.warning, day.critical]) {
+      expect(contrast(c, glass), greaterThanOrEqualTo(PackCore.textContrast));
+    }
+  });
+
+  test('both layouts pass with both palettes and no dimming over dark, white and bright pictures', () async {
+    for (final photoFirst in [false, true]) {
+      final bytes = photoFirst
+          ? await photoFirstPackBytes(id: 'river', version: 1, name: 'River', side: 'both', png: png, dash: true, lock: true)
+          : ownPackBytes(id: 'river', version: 1, name: 'River', side: 'both', png: png, dash: true, lock: true);
+      for (final picture in [flat(8, 10, 14), flat(255, 255, 255), flat(232, 150, 196), flat(120, 120, 120)]) {
+        final r = await checkPackBytes(bytes, decode: decodesAs(picture));
+        expect(r.refusals, isEmpty, reason: 'photo first $photoFirst: ${r.refusals.join('\n')}');
+      }
+    }
   });
 
   group('a pack file', () {
