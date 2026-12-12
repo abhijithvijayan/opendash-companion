@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
 
+import '../adb/adb.dart';
 import '../scooter/operations.dart';
 import '../scooter/inbox_handoff.dart';
 import '../scooter/theme_handoff.dart';
@@ -49,6 +50,37 @@ Future<bool> _canSend(BuildContext context, WidgetRef ref) async {
   );
 }
 
+/// Runs [send] on a link known to answer: tried first, and dialled again
+/// once when dead ([ConnectionNotifier.ensureLink]). A link that stays dead,
+/// or drops during [send], ends the step with [kLostScooter] (Reconnect is
+/// offered) and its cause in the app's log; anything else with [failure].
+Future<T> sendOverLiveLink<T>(
+  ConnectionNotifier connection,
+  OpStep step,
+  Future<T> Function() send, {
+  required String failure,
+  bool warn = false,
+}) async {
+  Never fail(String message, String cause) {
+    step.cause = cause;
+    throw warn ? StepWarning(message) : StepError(message);
+  }
+
+  final dead = await connection.ensureLink();
+  if (dead != null) fail(kLostScooter, dead);
+  try {
+    return await send();
+  } on AdbFailure catch (e) {
+    fail(kLostScooter, e.cause ?? e.message);
+  } on StepError {
+    rethrow;
+  } on StepWarning {
+    rethrow;
+  } catch (e) {
+    fail(failure, '${e.runtimeType}');
+  }
+}
+
 /// One pack to send and what to remember of it.
 typedef OutgoingPack = ({PackFile file, String id, int version, String name});
 
@@ -70,6 +102,7 @@ Future<void> sendPacks(
   final scooter = ref.read(scooterKeyProvider);
   final book = ref.read(storeBookProvider);
   final container = ProviderScope.containerOf(context, listen: false);
+  final connection = ref.read(connectionProvider.notifier);
   final names = packs.map((p) => p.name).join(', ');
   await runOperation(
     context,
@@ -80,19 +113,17 @@ Future<void> sendPacks(
         (
           OpStep('send', 'Send to the scooter'),
           (step, changed) async {
-            late final String request;
-            try {
-              request = await packHandoff(
+            final request = await sendOverLiveLink(
+              connection,
+              step,
+              () => packHandoff(
                 adb,
                 [for (final p in packs) p.file],
                 tryIt: tryIt,
                 galleryIndex: galleryIndex,
-              );
-            } catch (_) {
-              throw const StepError(
-                "Couldn't leave the theme on the scooter. Check the connection and try again.",
-              );
-            }
+              ),
+              failure: "Couldn't leave the theme on the scooter. Try again.",
+            );
             if (waitsForReceipt) {
               final receipt = await waitForThemeHandoffReceipt(
                 adb,
@@ -224,6 +255,7 @@ Future<bool> _sendOwnPicture(
 }) async {
   if (!await _canSend(context, ref) || !context.mounted) return false;
   final adb = ref.read(adbProvider);
+  final connection = ref.read(connectionProvider.notifier);
   final waitsForReceipt =
       ref.read(connectionProvider).status?.accepts?.themeReceipts == 1;
   final parts = [...remove, if (dash != null) 'dash', if (lock != null) 'lock'];
@@ -238,9 +270,10 @@ Future<bool> _sendOwnPicture(
           remove.isEmpty ? 'Send to the scooter' : 'Clear wallpaper',
         ),
         (step, changed) async {
-          late final String request;
-          try {
-            request = await ownPictureHandoff(
+          final request = await sendOverLiveLink(
+            connection,
+            step,
+            () => ownPictureHandoff(
               adb,
               theme: theme,
               dash: dash,
@@ -248,12 +281,9 @@ Future<bool> _sendOwnPicture(
               remove: remove,
               extra: extra,
               side: side,
-            );
-          } catch (_) {
-            throw const StepError(
-              "Couldn't leave the request on the scooter. Check the connection and try again.",
-            );
-          }
+            ),
+            failure: "Couldn't leave the request on the scooter. Try again.",
+          );
           if (waitsForReceipt) {
             final receipt = await waitForThemeHandoffReceipt(
               adb,

@@ -87,6 +87,35 @@ class ProgressScreen extends ConsumerWidget {
                         textAlign: TextAlign.center,
                       ),
                     ],
+                    if (!running && op.cancelled && op.cancelNote != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        op.cancelNote!,
+                        key: const ValueKey('cancel-note'),
+                        style: t.textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                    if (op.offersReconnect) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        key: const ValueKey('reconnect-after-send'),
+                        icon: const Icon(Icons.cable_rounded),
+                        label: const Text('Reconnect'),
+                        onPressed: ref.watch(
+                              connectionProvider.select((c) => c.busy),
+                            )
+                            ? null
+                            : () {
+                                final conn = ref.read(
+                                  connectionProvider.notifier,
+                                );
+                                ref.read(operationProvider.notifier).clear();
+                                Navigator.of(context).pop();
+                                conn.reconnect();
+                              },
+                      ),
+                    ],
                     if (running && op.onScooter) ...[
                       const SizedBox(height: 16),
                       Text(

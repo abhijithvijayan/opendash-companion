@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -407,6 +408,66 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     return readStatus(_adb, prefs: ref.read(prefsProvider));
   }
 
+  /// Before something is sent: [connected] only flips after a command fails,
+  /// so the link is tried with one quick line, and a dead one is dialled
+  /// again once, all within [within]. Null when the scooter answers; else
+  /// what went wrong, for the app's log (the caller tells the rider).
+  Future<String?> ensureLink({
+    Duration within = const Duration(seconds: 15),
+  }) async {
+    final host = state.host;
+    if (host == null) return 'no scooter chosen';
+    final clock = Stopwatch()..start();
+    var cause = await _probe(const Duration(seconds: 4));
+    if (cause == null) return null;
+    _log('link to $_label dead before a send: ${maskAddresses(cause)}');
+    try {
+      final left = within - clock.elapsed;
+      final outcome = await _dial(
+        host,
+        'reconnect',
+        const [2, 3],
+        (o) => o == ConnectOutcome.busy,
+        () => clock.elapsed >= within,
+      ).timeout(left.isNegative ? Duration.zero : left);
+      if (outcome == ConnectOutcome.ok) {
+        cause = await _probe(const Duration(seconds: 4));
+      } else {
+        cause = 'reconnect: ${outcome.name}';
+      }
+    } on TimeoutException {
+      cause = 'reconnect: no answer in ${within.inSeconds} s';
+    } catch (e) {
+      cause = 'reconnect: ${e.runtimeType}';
+    }
+    _log(
+      cause == null
+          ? '$_label answered again after ${clock.elapsed.inSeconds} s'
+          : 'could not reach $_label again: ${maskAddresses(cause)}',
+    );
+    return cause;
+  }
+
+  Future<String?> _probe(Duration within) async {
+    try {
+      final r = await _adb.shell('echo ok').timeout(within);
+      return r.exitCode == 0 ? null : 'probe: exit ${r.exitCode}';
+    } on AdbFailure catch (e) {
+      return 'probe: ${e.cause ?? e.message}';
+    } on TimeoutException {
+      return 'probe: no answer in ${within.inSeconds} s';
+    } catch (e) {
+      return 'probe: ${e.runtimeType}';
+    }
+  }
+
+  /// Dials the scooter last chosen again, as the rider's Reconnect.
+  Future<void> reconnect() async {
+    final host = state.host;
+    if (host == null || state.busy) return;
+    await connect(host, mac: _mac, manual: _label == 'manual address');
+  }
+
   void _log(String line) => ref.read(appLogProvider).add(line);
 
   Future<void> disconnect({bool restarting = false}) async {
@@ -530,8 +591,21 @@ class OperationState {
     this.viewLivePreview = false,
     this.replace,
     this.onScooter = true,
+    this.cancelNote,
   });
   final String title;
+
+  /// [Operation.cancelNote].
+  final String? cancelNote;
+
+  /// A send failed on a link that did not come back ([kLostScooter]).
+  bool get offersReconnect =>
+      !running &&
+      steps.any(
+        (s) =>
+            (s.state == StepState.failed || s.state == StepState.warning) &&
+            s.detail == kLostScooter,
+      );
 
   /// [Operation.replace].
   final ReplaceRetry? replace;
@@ -617,6 +691,7 @@ class OperationNotifier extends Notifier<OperationState?> {
       viewLivePreview: op.viewLivePreview,
       replace: op.replace,
       onScooter: op.onScooter,
+      cancelNote: op.cancelNote,
     );
     _current = null;
     final log = ref.read(appLogProvider);

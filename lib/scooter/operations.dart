@@ -57,6 +57,10 @@ class StepError implements Exception {
   final String message;
 }
 
+/// A send whose link to the scooter was dead and did not come back: the
+/// progress screen offers Reconnect beside it.
+const kLostScooter = 'The phone lost the scooter. Reconnect, then send again.';
+
 class StepWarning implements Exception {
   const StepWarning(this.message);
   final String message;
@@ -203,6 +207,10 @@ class Operation {
 
   /// [afterwards], once started.
   Future<String>? background;
+
+  /// What a stop did, set by [cleanup] (a send withdrawn, or one OpenDash
+  /// had already taken); shown once the operation has stopped.
+  String? cancelNote;
 
   final List<OpStep> steps;
   final List<StepAction> _actions;

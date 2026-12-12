@@ -28,8 +28,15 @@ class FakeAdb implements Adb {
   int provisionCalls = 0;
   Object? setModeError;
 
+  /// What [connect] answers; ok when unset.
+  ConnectOutcome Function(String host)? onConnect;
+  int connects = 0;
+
   @override
-  Future<ConnectOutcome> connect(String host) async => ConnectOutcome.ok;
+  Future<ConnectOutcome> connect(String host) async {
+    connects++;
+    return onConnect?.call(host) ?? ConnectOutcome.ok;
+  }
 
   /// What [connectKnown] answers, by host; unreachable for any other.
   final Map<String, ConnectOutcome> known = {};
