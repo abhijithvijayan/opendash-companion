@@ -43,7 +43,12 @@ class _AckScreenState extends ConsumerState<AckScreen> {
   bool _read = false;
 
   bool _check(ScrollMetrics m) {
-    if (!_read && m.pixels >= m.maxScrollExtent - 24) setState(() => _read = true);
+    // Metrics arrive during layout too: the change waits for the frame.
+    if (!_read && m.pixels >= m.maxScrollExtent - 24) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_read) setState(() => _read = true);
+      });
+    }
     return false;
   }
 
