@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:opendash_companion/ui/install_app.dart';
 
 import 'app_file_test.dart' show kSignerA;
+import 'app_grants_test.dart' show dumpsys;
 import 'fake_adb.dart';
 import 'widget_test.dart' show pumpApp;
 
@@ -115,8 +116,8 @@ void main() {
       CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync());
     });
 
-    Future<FakeAdb> open(WidgetTester t) async {
-      final adb = FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'});
+    Future<FakeAdb> open(WidgetTester t, {FakeAdb? with_}) async {
+      final adb = with_ ?? FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'});
       await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, dir: dir, inspect: (_) async => _info);
       await t.enterText(find.byType(TextField), '10.1.1.5');
       await t.tap(find.text('Connect'));
@@ -167,6 +168,68 @@ void main() {
       expect(t.any(listed), isFalse, reason: 'the fake scooter lists nothing; the name is kept for when it does');
       final prefs = Prefs(await SharedPreferences.getInstance());
       expect(prefs.installedLabels, {'com.example.app': 'Example Notes'});
+    });
+
+    testWidgets('after the install, what the app asks for is offered, and only what is left ticked is allowed', (t) async {
+      FilePicker.platform = _Picker(apk);
+      final granted = <String>{};
+      await open(t, with_: FakeAdb(answers: {'pm path com.olaelectric.hmiclient': 'package:/x.apk'}, onShell: (cmd) {
+        final m = RegExp(r'^pm grant com\.example\.app android\.permission\.(\w+)$').firstMatch(cmd);
+        if (m != null) granted.add(m.group(1)!);
+        if (cmd == 'dumpsys package com.example.app') return ShellReply(output: dumpsys(granted: granted), exitCode: 0);
+        return null;
+      }));
+      await tapAndRead(t);
+      await t.runAsync(() async {
+        await t.tap(find.text('Install'));
+        for (var i = 0; i < 40 && find.byType(CheckboxListTile).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await t.pump();
+        }
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Allow what Example Notes asks for?'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNWidgets(3));
+      await t.tap(find.byKey(const ValueKey('grant-Microphone')));
+      await t.tap(find.byKey(const ValueKey('grant-Notifications')));
+      await t.pump();
+      await t.runAsync(() async {
+        await t.tap(find.text('Allow'));
+        for (var i = 0; i < 40 && find.byType(SnackBar).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await t.pump();
+        }
+      });
+      await t.pump();
+      expect(granted, {'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'});
+      expect(find.text('Allowed Location.'), findsOneWidget);
+      final log = File('${dir.path}/companion.log').readAsStringSync();
+      expect(log, contains('permissions: Location, Microphone, Notifications offered; allowed Location'));
+      expect(log, isNot(contains('Example Notes')));
+    });
+
+    testWidgets('Not now allows nothing', (t) async {
+      FilePicker.platform = _Picker(apk);
+      final adb = await open(t, with_: FakeAdb(answers: {
+        'pm path com.olaelectric.hmiclient': 'package:/x.apk',
+        'dumpsys package com.example.app': dumpsys(),
+      }));
+      await tapAndRead(t);
+      await t.runAsync(() async {
+        await t.tap(find.text('Install'));
+        for (var i = 0; i < 40 && find.byType(CheckboxListTile).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await t.pump();
+        }
+      });
+      await t.pumpAndSettle();
+      await t.runAsync(() async {
+        await t.tap(find.text('Not now'));
+        await t.pumpAndSettle();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      expect(adb.log.where((c) => c.startsWith('pm grant')), isEmpty);
+      expect(File('${dir.path}/companion.log').readAsStringSync(), contains('offered, not now'));
     });
 
     testWidgets('an app this phone installed is listed by its name, with its package', (t) async {

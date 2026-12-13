@@ -297,19 +297,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ]),
               ),
             ],
-            const SectionLabel('Or type its address'),
+            const SectionLabel('Or type its IP or MAC address'),
             TextField(
               controller: _address,
               keyboardType: TextInputType.url,
               autocorrect: false,
               textInputAction: TextInputAction.go,
               onSubmitted: _connect,
-              decoration: const InputDecoration(
-                hintText: 'e.g. 192.168.1.42',
-                helperText: 'Or its MAC address, from your hotspot\'s list of connected devices',
-                helperMaxLines: 2,
-                prefixIcon: Icon(Icons.lan_outlined),
-              ),
+              decoration: const InputDecoration(hintText: 'e.g. 192.168.1.42, or a MAC address', prefixIcon: Icon(Icons.lan_outlined)),
             ),
             const SizedBox(height: 12),
             OutlinedButton(

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
 import '../scooter/app_file.dart';
+import '../scooter/app_grants.dart';
 import '../scooter/app_install.dart';
 import '../scooter/catalog.dart';
 import '../state/providers.dart';
@@ -108,6 +109,64 @@ class AppRefusedSheet extends StatelessWidget {
   }
 }
 
+/// After an install: the permissions the app asks for, each ticked, to
+/// allow now. Pops the ones left ticked, or null for Not now.
+class AppGrantsSheet extends StatefulWidget {
+  const AppGrantsSheet({super.key, required this.name, required this.groups});
+  final String name;
+  final List<GrantGroup> groups;
+
+  @override
+  State<AppGrantsSheet> createState() => _AppGrantsSheetState();
+}
+
+class _AppGrantsSheetState extends State<AppGrantsSheet> {
+  late final _on = {for (final g in widget.groups) g.name};
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final muted = t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Allow what ${widget.name} asks for?', style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          Text(
+            "Allowing them here saves answering Android's questions on the scooter's screen. "
+            'Anything you leave off, the app can still ask for there.',
+            style: muted,
+          ),
+          const SizedBox(height: 8),
+          for (final g in widget.groups)
+            CheckboxListTile(
+              key: ValueKey('grant-${g.name}'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(g.name),
+              value: _on.contains(g.name),
+              onChanged: (v) => setState(() => v == true ? _on.add(g.name) : _on.remove(g.name)),
+            ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Not now'))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: _on.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, [for (final g in widget.groups) if (_on.contains(g.name)) g]),
+                child: const Text('Allow'),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
 Future<T?> _sheet<T>(BuildContext context, Widget child) =>
     showModalBottomSheet<T>(context: context, showDragHandle: true, isScrollControlled: true, builder: (_) => child);
 
@@ -150,19 +209,19 @@ Future<String> _neutral(String picked, Directory work) async {
   return to;
 }
 
-/// Runs [work] behind a small "Reading the app…" dialog.
-Future<T> _whileReading<T>(BuildContext context, Future<T> Function() work) async {
+/// Runs [work] behind a small dialog saying [what] is going on.
+Future<T> _whileReading<T>(BuildContext context, Future<T> Function() work, {String what = 'Reading the app…'}) async {
   final nav = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const PopScope(
+    builder: (_) => PopScope(
       canPop: false,
       child: AlertDialog(
         content: Row(children: [
-          SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
-          SizedBox(width: 20),
-          Expanded(child: Text('Reading the app…')),
+          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 20),
+          Expanded(child: Text(what)),
         ]),
       ),
     ),
@@ -254,7 +313,47 @@ Future<void> installAnApp(BuildContext context, WidgetRef ref) async {
         : downgrade
         ? 'installed (older version)'
         : 'installed'));
+    if (!op.failed && !op.cancelled && context.mounted) await _offerGrants(context, ref, info.packageName, name);
   } finally {
     if (!handedOver) await cleanUp();
   }
+}
+
+/// Offers the permissions the newly installed [pkg] asks for and lacks.
+/// The log has the groups' names and what came of them, never the app's.
+Future<void> _offerGrants(BuildContext context, WidgetRef ref, String pkg, String name) async {
+  final log = ref.read(appLogProvider);
+  final adb = ref.read(adbProvider);
+  final List<GrantGroup> groups;
+  try {
+    groups = await readUngranted(adb, pkg);
+  } on AdbFailure catch (e) {
+    log.add('permissions: not read (${e.cause ?? 'no connection'})');
+    return;
+  }
+  if (groups.isEmpty || !context.mounted) return;
+  final names = [for (final g in groups) g.name];
+  final chosen = await _sheet<List<GrantGroup>>(context, AppGrantsSheet(name: name, groups: groups));
+  if (chosen == null || chosen.isEmpty || !context.mounted) {
+    log.add('permissions: ${names.join(', ')} offered, not now');
+    return;
+  }
+  final ({List<String> allowed, List<String> refused}) r;
+  try {
+    r = await _whileReading(context, () => grantGroups(adb, pkg, chosen), what: 'Allowing…');
+  } on AdbFailure catch (e) {
+    log.add('permissions: not allowed (${e.cause ?? 'no connection'})');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't reach the scooter. $name can still ask on the scooter's screen.")));
+    }
+    return;
+  }
+  log.add('permissions: ${names.join(', ')} offered; allowed ${r.allowed.isEmpty ? 'none' : r.allowed.join(', ')}'
+      '${r.refused.isEmpty ? '' : '; refused ${r.refused.join(', ')}'}');
+  if (!context.mounted) return;
+  final text = [
+    if (r.allowed.isNotEmpty) 'Allowed ${namesList(r.allowed)}.',
+    if (r.refused.isNotEmpty) "Android didn't allow ${namesList(r.refused)}: $name can ask for ${r.refused.length == 1 ? 'it' : 'them'} on the scooter's screen.",
+  ].join(' ');
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
