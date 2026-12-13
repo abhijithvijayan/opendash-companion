@@ -73,4 +73,22 @@ PING ff02::1%wlan0(ff02::1) 56 data bytes
       expect(d.addresses.single.host, '172.20.10.5');
     });
   });
+
+  group('by MAC', () {
+    test('one candidate per network, scoped', () {
+      expect(scopedCandidates('b4:ed:d5:25:2a:61', ['wlan0', 'ap0']),
+          ['fe80::b6ed:d5ff:fe25:2a61%wlan0', 'fe80::b6ed:d5ff:fe25:2a61%ap0']);
+    });
+
+    test('the first network that answers wins, none answering is null', () async {
+      Future<bool> slowNo(String h) async {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        return false;
+      }
+
+      expect(await firstAnswering(['a%wlan0', 'a%ap0'], (h) async => h.endsWith('ap0') || await slowNo(h)), 'a%ap0');
+      expect(await firstAnswering(['a%wlan0', 'a%ap0'], slowNo), isNull);
+      expect(await firstAnswering([], slowNo), isNull);
+    });
+  });
 }

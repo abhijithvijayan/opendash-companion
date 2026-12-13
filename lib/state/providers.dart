@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
 import '../discovery/identity.dart';
+import '../discovery/scan.dart' show findByMac;
 import '../flows.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
@@ -26,6 +27,9 @@ final prefsProvider = Provider<Prefs>(
 );
 final adbProvider = Provider<Adb>((ref) => PigeonAdb());
 final inspectProvider = Provider<Inspect>((ref) => AdbHostApi().inspectApk);
+
+/// The scoped link-local host of the scooter with a MAC, or null.
+final macLookupProvider = Provider<Future<String?> Function(String mac)>((ref) => findByMac);
 
 /// The app's cache, which the installer's FileProvider shares from.
 final downloadDirProvider = Provider<Directory>(
@@ -183,6 +187,24 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     bool manual = false,
     bool skipProvision = false,
   }) async {
+    final typedMac = parseMac(host);
+    if (typedMac != null) {
+      state = ConnectionState(host: host.trim(), busy: true, note: 'Looking for the scooter with this MAC address…');
+      final found = await ref.read(macLookupProvider)(typedMac);
+      if (found == null) {
+        _log('connect by MAC: nothing answered');
+        state = ConnectionState(
+          host: host.trim(),
+          outcome: ConnectOutcome.unreachable,
+          error: "Nothing with this MAC address answered. Check it against the phone hotspot's list of connected devices.",
+        );
+        return;
+      }
+      _log('connect by MAC: found on ${found.split('%').last}');
+      host = found;
+      mac = typedMac;
+      manual = true;
+    }
     host = normalizeHost(host);
     _label = manual
         ? 'manual address'

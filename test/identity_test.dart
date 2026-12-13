@@ -20,4 +20,28 @@ void main() {
       expect(macFromLinkLocal('172.20.10.5'), isNull);
     });
   });
+
+  group('parseMac', () {
+    test('takes colons, dashes or none, any case', () {
+      expect(parseMac('B4:ED:D5:25:2A:61'), 'b4:ed:d5:25:2a:61');
+      expect(parseMac(' b4-ed-d5-25-2a-61 '), 'b4:ed:d5:25:2a:61');
+      expect(parseMac('b4edd5252a61'), 'b4:ed:d5:25:2a:61');
+    });
+
+    test('is null for addresses and for half-separated text', () {
+      expect(parseMac('192.168.1.42'), isNull);
+      expect(parseMac('fe80::b6ed:d5ff:fe25:2a61'), isNull);
+      expect(parseMac('b4:edd5:25:2a:61'), isNull);
+      expect(parseMac('b4:ed:d5:25:2a'), isNull);
+    });
+  });
+
+  group('linkLocalFromMac', () {
+    test('is the EUI-64 link-local, the inverse of macFromLinkLocal', () {
+      expect(linkLocalFromMac('b4:ed:d5:25:2a:61'), 'fe80::b6ed:d5ff:fe25:2a61');
+      for (final mac in ['00:00:00:00:00:01', '02:1a:00:ff:0e:00', 'b4:ed:d5:25:2a:61']) {
+        expect(macFromLinkLocal(linkLocalFromMac(mac)), mac);
+      }
+    });
+  });
 }
