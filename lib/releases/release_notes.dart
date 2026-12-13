@@ -10,6 +10,14 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.9': [
+    ReleaseNoteSection('Connecting', [
+      'Type the scooter\'s MAC address when your phone\'s hotspot lists it without an IP: the companion finds it on each of the phone\'s networks and remembers it.',
+    ]),
+    ReleaseNoteSection('Apps', [
+      'After an app from your phone is installed on the scooter, the permissions it asks for are listed, and allowed only when you tap Allow. Not now allows nothing; the app can still ask on the scooter.',
+    ]),
+  ],
   '0.5.4-beta.8': [
     ReleaseNoteSection('Photo themes', [
       'Make a theme is first on the Themes tab.',
