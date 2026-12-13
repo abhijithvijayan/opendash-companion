@@ -10,9 +10,17 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
-  '0.5.4-beta.7': [
+  '0.5.4-beta.8': [
     ReleaseNoteSection('Photo themes', [
       'Make a theme is first on the Themes tab.',
+      'Photo themes are checked the way OpenDash 0.6.0-beta.22 draws them: labels over the photo stay readable, and red warnings on the lock screen get a solid backing where needed.',
+    ]),
+    ReleaseNoteSection('Theme ratings', [
+      'The rating card says why a theme can\'t be rated, and what to do when linking with the scooter fails.',
+    ]),
+  ],
+  '0.5.4-beta.7': [
+    ReleaseNoteSection('Photo themes', [
       'Make one theme from up to eight photos; on the scooter, pick a picture and its colours come with it.',
       'Add photos from your gallery, a zip or folder you downloaded, or a link.',
       'Find pictures lists places with free pictures; they open in your browser.',
