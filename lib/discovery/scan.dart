@@ -85,6 +85,37 @@ Future<List<String>> _ipv6Neighbours(List<NetworkInterface> ifaces) async {
   return out;
 }
 
+/// The scoped link-local host of the scooter with [mac], found by trying its
+/// EUI-64 address on each of the phone's networks; null when none answers
+/// on adb. A link-local address means nothing without the network it is on,
+/// and which one is the hotspot differs by phone (`ap0`, `swlan0`, `wlan1`…).
+Future<String?> findByMac(String mac, {Duration timeout = const Duration(seconds: 3)}) async {
+  final ifaces = (await NetworkInterface.list(includeLinkLocal: true, type: InternetAddressType.IPv6))
+      .where((i) => i.name != 'lo' && !i.name.startsWith('rmnet') && !i.name.startsWith('dummy'))
+      .toList();
+  return firstAnswering(scopedCandidates(mac, [for (final i in ifaces) i.name]), (h) => _open(h, kAdbPort, timeout));
+}
+
+/// [mac]'s link-local address scoped to each of [ifaces].
+List<String> scopedCandidates(String mac, List<String> ifaces) {
+  final addr = linkLocalFromMac(mac);
+  return [for (final i in ifaces) '$addr%$i'];
+}
+
+/// The first of [hosts] for which [open] says yes, all tried at once.
+Future<String?> firstAnswering(List<String> hosts, Future<bool> Function(String host) open) async {
+  if (hosts.isEmpty) return null;
+  final done = Completer<String?>();
+  var left = hosts.length;
+  for (final h in hosts) {
+    open(h).then((ok) {
+      if (ok && !done.isCompleted) done.complete(h);
+      if (--left == 0 && !done.isCompleted) done.complete(null);
+    });
+  }
+  return done.future;
+}
+
 /// What one [scan] did, for the app's log: no addresses, only counts.
 class ScanReport {
   ScanReport({required this.interfaces, required this.hosts, required this.found, required this.passes, required this.elapsed});

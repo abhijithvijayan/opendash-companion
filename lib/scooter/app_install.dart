@@ -102,6 +102,9 @@ const kScooterSoftware = "This is part of the scooter's own software, which can'
 
 final _packageName = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$');
 
+/// [pkg] is a package name, safe to put in a shell line.
+bool validPackageName(String pkg) => _packageName.hasMatch(pkg);
+
 /// The scooter's own software by name alone, before asking the scooter.
 bool scooterSoftwareName(String pkg) => isStockPackage(pkg) || pkg == 'android' || pkg.startsWith('com.android.');
 

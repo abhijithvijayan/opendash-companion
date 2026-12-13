@@ -17,7 +17,7 @@ import 'fake_adb.dart';
 /// The waits asked for; none is waited out.
 final pauses = <Duration>[];
 
-Future<ProviderContainer> make({Map<String, Object> prefs = const {}, Adb? adb, AppLog? log}) async {
+Future<ProviderContainer> make({Map<String, Object> prefs = const {}, Adb? adb, AppLog? log, Future<String?> Function(String mac)? lookup}) async {
   pauses.clear();
   SharedPreferences.setMockInitialValues(prefs);
   final p = Prefs(await SharedPreferences.getInstance());
@@ -26,6 +26,7 @@ Future<ProviderContainer> make({Map<String, Object> prefs = const {}, Adb? adb, 
     adbProvider.overrideWithValue(adb ?? FakeAdb(answers: _scooter)),
     pauseProvider.overrideWithValue((d) async => pauses.add(d)),
     if (log != null) appLogProvider.overrideWithValue(log),
+    if (lookup != null) macLookupProvider.overrideWithValue(lookup),
   ]);
   addTearDown(c.dispose);
   return c;
@@ -135,6 +136,32 @@ void main() {
     await c.read(connectionProvider.notifier).connect('fe80::b6ed:d5ff:fe25:2a61%wlan0');
     // Stored under the MAC, not the address — so a later IPv4-side lookup finds it.
     expect(c.read(prefsProvider).priorScooterMode('b4:ed:d5:25:2a:61'), 'cust');
+  });
+
+  test('a typed MAC connects on the network it answers on, remembered by that MAC', () async {
+    final asked = <String>[];
+    final scoped = await make(lookup: (mac) async {
+      asked.add(mac);
+      return 'fe80::b6ed:d5ff:fe25:2a61%ap0';
+    });
+    await scoped.read(connectionProvider.notifier).connect('B4-ED-D5-25-2A-61');
+    expect(asked, ['b4:ed:d5:25:2a:61']);
+    expect(scoped.read(connectionProvider).connected, isTrue);
+    expect(scoped.read(recentsProvider).single.mac, 'b4:ed:d5:25:2a:61');
+  });
+
+  test('a typed MAC nothing answers on says so, and dials nothing', () async {
+    final adb = FakeAdb(answers: _scooter);
+    final log = AppLog(File('${Directory.systemTemp.createTempSync('state').path}/c.log'));
+    final scoped = await make(adb: adb, log: log, lookup: (_) async => null);
+    await scoped.read(connectionProvider.notifier).connect('b4:ed:d5:25:2a:61');
+    final s = scoped.read(connectionProvider);
+    expect(s.outcome, ConnectOutcome.unreachable);
+    expect(s.busy, isFalse);
+    expect(s.error, contains('MAC address'));
+    expect(adb.dials, 0);
+    expect(log.read(), contains('connect by MAC: nothing answered'));
+    expect(log.read(), isNot(contains('2a:61')));
   });
 
   test('an unauthorised phone is provisioned and then connects', () async {
