@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.10': [
+    ReleaseNoteSection('Updating OpenDash', [
+      'Only the newest OpenDash is sent to the scooter; an older build kept from before is let go once a newer one is out.',
+      'On the beta channel, a newer release that cannot be read stops the check instead of offering an older one in its place.',
+    ]),
+  ],
   '0.5.4-beta.9': [
     ReleaseNoteSection('Connecting', [
       'Type the scooter\'s MAC address when your phone\'s hotspot lists it without an IP: the companion finds it on each of the phone\'s networks and remembers it.',
