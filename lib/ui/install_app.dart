@@ -193,7 +193,6 @@ Future<_Read> _read(WidgetRef ref, String picked, Directory work) async {
     base: info,
     flagged: CompanionCatalog.flagged,
     scooter: scooter,
-    otaShieldSigner: CompanionCatalog.byPackage[kOtaShieldPackage]?.signer,
   );
   final send = file.pieces.length > 1 ? piecesFor(file.pieces, await readAbis(adb)) : file.pieces;
   return (verdict: verdict, file: file, info: info, send: send, scooter: scooter);

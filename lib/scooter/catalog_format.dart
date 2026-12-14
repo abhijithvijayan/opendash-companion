@@ -22,7 +22,7 @@ const kCatalogPublicKey = String.fromEnvironment('CATALOG_PUBLIC_KEY', defaultVa
 const kCatalogMaxSchema = 1;
 
 /// Entries the code reads by id. A catalogue may hide them but not drop them.
-const kRequiredCatalogIds = {'carplay', 'maps', 'ota-shield'};
+const kRequiredCatalogIds = {'carplay', 'maps'};
 
 /// The apps of the last OpenDash that carried its list in the code. One
 /// updating from it has no entry of its own for an app it installed, so
