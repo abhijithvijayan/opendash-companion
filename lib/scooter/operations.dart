@@ -6,6 +6,8 @@ import '../state/prefs.dart';
 import 'apk_signer.dart';
 import 'catalog.dart';
 import 'catalog_format.dart' show flaggedFor;
+import 'diagnostics.dart';
+import 'firmware_block_cleanup.dart';
 import 'notices.dart';
 import 'helper.dart';
 import 'ids.dart';
@@ -920,7 +922,13 @@ String stoppedPartWay(List<OpStep> steps) {
   ].join(' ');
 }
 
-Operation uninstallOps(Adb adb, {String? host, String? priorMode, Duration stockStartWithin = const Duration(seconds: 10)}) {
+Operation uninstallOps(
+  Adb adb, {
+  String? host,
+  String? priorMode,
+  Duration stockStartWithin = const Duration(seconds: 10),
+  DiagnosticsShell Function(String host) diagnostics = GrpcDiagnostics.new,
+}) {
   late final Operation op;
   return op = Operation('Removing OpenDash', cleanup: () async {
     if (op.cancelled) op.cancelNote = stoppedPartWay(op.steps);
@@ -944,6 +952,9 @@ Operation uninstallOps(Adb adb, {String? host, String? priorMode, Duration stock
         ),
       ),
       helperRemoveStep(adb),
+      // Android tells an app nothing of its uninstall, so its block on
+      // Ola's updates is taken off here, through the root service it used.
+      if (host != null) firmwareBlockStep(host, diagnostics),
       (
         OpStep('uninstall', 'Uninstall OpenDash'),
         _pmUninstall(adb, kOpenDashPackage),

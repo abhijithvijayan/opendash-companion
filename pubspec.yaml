@@ -23,6 +23,7 @@ dependencies:
   workmanager: ^0.10.10
   flutter_local_notifications: ^23.0.4
   nsd: ^5.0.1
+  grpc: ^5.2.0
   engine_hook:
     path: packages/engine_hook
 
