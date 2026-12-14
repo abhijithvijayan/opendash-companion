@@ -99,15 +99,17 @@ class FirmwareBlock {
     ];
   }
 
-  /// Unlocks, then puts the original back, or removes the copy OpenDash
-  /// made where there was none: HOTA reads the /vendor copy again.
-  static List<String> releaseCommands(List<String> paths, {required bool saved}) {
+  /// Unlocks, then puts the original back ([saved]), or removes the copy
+  /// OpenDash made where there was none ([absent]): HOTA reads the /vendor
+  /// copy again. With neither, only the lock comes off: a file OpenDash did
+  /// not make is never deleted (on a Gen 1 it is Ola's own).
+  static List<String> releaseCommands(List<String> paths, {required bool saved, required bool absent}) {
     final data = _data(paths);
     return [
       'chattr -i $data',
       if (saved) 'mv ${FirmwareBlock.saved(data)} $data',
-      if (!saved) 'rm $data',
-      if (!saved) 'rm ${absent(data)}',
+      if (!saved && absent) 'rm $data',
+      if (!saved && absent) 'rm ${FirmwareBlock.absent(data)}',
     ];
   }
 

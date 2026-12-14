@@ -36,7 +36,7 @@ Future<String> releaseFirmwareBlock(DiagnosticsShell shell) async {
     final found = await _read(shell, paths);
     if (!_any(found)) continue;
     var ran = true;
-    for (final c in FirmwareBlock.releaseCommands(paths, saved: found.saved)) {
+    for (final c in FirmwareBlock.releaseCommands(paths, saved: found.saved, absent: found.absent)) {
       if (!(await shell.run(c)).ok) {
         ran = false;
         break;

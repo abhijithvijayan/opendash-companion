@@ -38,7 +38,7 @@ void main() {
     expect(_step(steps, 'uninstall').state, StepState.done);
     expect(diag.files.keys, [_gen3Vendor]);
     expect(diag.locked, isEmpty);
-    expect(diag.writes, FirmwareBlock.releaseCommands([_gen3, _gen3Vendor], saved: false));
+    expect(diag.writes, FirmwareBlock.releaseCommands([_gen3, _gen3Vendor], saved: false, absent: true));
     expect(diag.closed, isTrue);
   });
 
