@@ -277,4 +277,55 @@ void main() {
     const rel = Release(version: '0.2.1', build: 2041, sha256: 'a', apkUrl: 'https://dl/x.apk', apkName: 'x.apk');
     await expectLater(download(client, rel, dir, (_, _) {}, idleTimeout: const Duration(milliseconds: 100)), throwsA(isA<TimeoutException>()));
   });
+
+  // 2026-12-14: a rider was offered beta.6, then beta.7, ... A release whose
+  // file could not be read was passed over for the one below it.
+  group('a newer release that cannot be read', () {
+    Map<String, Object?> gh(String src, int n) => {
+          'tag_name': 'v0.6.0-beta.$n',
+          'prerelease': true,
+          'html_url': '$_base/tag/v0.6.0-beta.$n',
+          'published_at': '',
+          'body': '',
+          'assets': [
+            {'name': _manifest, 'browser_download_url': 'https://dl/$src/$n.json'},
+            {'id': n, 'name': 'opendash-0.6.0-beta.$n.apk', 'browser_download_url': 'https://dl/$src/$n.apk'},
+          ],
+        };
+    const mirror = 'https://mirror.example/gh';
+    MockClient client({required Set<String> unread}) => MockClient((req) async {
+          final u = req.url.toString();
+          for (final (src, base) in [('gh', 'https://api.github.com'), ('m', mirror)]) {
+            if (u == '$base/repos/$_repo/releases?per_page=$kBetaListSize') {
+              return http.Response(jsonEncode([for (var n = 22; n > 17; n--) gh(src, n)]), 200);
+            }
+          }
+          final m = RegExp(r'^https://dl/(\w+)/(\d+)\.json$').firstMatch(u);
+          if (m == null) return http.Response('nope', 404);
+          if (unread.contains('${m[1]}/${m[2]}')) return http.Response('', 503);
+          final n = int.parse(m[2]!);
+          return http.Response(
+              jsonEncode({'version': '0.6.0-beta.$n', 'build': 59950 + n, 'apk': 'opendash-0.6.0-beta.$n.apk', 'sha256': _checksum, 'min_build': 0}),
+              200);
+        });
+
+    test('is never passed over for an older one', () async {
+      final r = await fetchLatest(client(unread: {'gh/22'}), repo: _repo, jsonAsset: _manifest, beta: true, sources: _githubOnly);
+      expect(r, isA<CheckFailed>());
+      expect((r as CheckFailed).why, 'Version 0.6.0-beta.22 could not be read. Try again soon.');
+    });
+
+    test('the next source is asked, and its answer counts', () async {
+      final answered = <int>[];
+      final r = await fetchLatest(client(unread: {'gh/22'}), repo: _repo, jsonAsset: _manifest, beta: true,
+          sources: const [UpdateSource('https://api.github.com'), UpdateSource(mirror)], answered: answered.add);
+      expect((r as ReleaseFound).release.version, '0.6.0-beta.22');
+      expect(answered, [1]);
+    });
+
+    test('an older one that cannot be read changes nothing', () async {
+      final r = await fetchLatest(client(unread: {'gh/19'}), repo: _repo, jsonAsset: _manifest, beta: true, sources: _githubOnly);
+      expect((r as ReleaseFound).release.version, '0.6.0-beta.22');
+    });
+  });
 }

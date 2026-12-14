@@ -235,24 +235,73 @@ Future<(int, ReleaseCheck)> _fromSource(http.Client client, UpdateSource source,
       final pin = source.certSha256;
       if (!beta && gh is Map) return _describe(client, repo, jsonAsset, gh: gh, api: api, pin: pin);
       if (beta && gh is List) {
-        return _highest([
+        final listed = [
           for (final r in gh)
-            if (r is Map && r['draft'] != true) _describe(client, repo, jsonAsset, gh: r, api: api, pin: pin),
-        ]);
+            if (r is Map && r['draft'] != true) r,
+        ];
+        return _highest({
+          for (final r in listed) '${r['tag_name']}': _describe(client, repo, jsonAsset, gh: r, api: api, pin: pin),
+        });
       }
       return const CheckFailed('GitHub sent something unexpected.');
     }),
   );
 }
 
-Future<ReleaseCheck> _highest(List<Future<ReleaseCheck>> candidates) async {
-  final checks = await Future.wait(candidates);
+/// The highest build among [candidates], by tag. One newer than that which
+/// could not be read fails the check: an older release is never offered in
+/// its place, so the rider is not taken one step at a time (2026-12-14).
+Future<ReleaseCheck> _highest(Map<String, Future<ReleaseCheck>> candidates) async {
+  final tags = candidates.keys.toList();
+  final checks = await Future.wait(candidates.values);
   Release? best;
   for (final c in checks) {
     if (c is ReleaseFound && (best == null || c.release.build > best.build)) best = c.release;
   }
-  if (best != null) return ReleaseFound(best);
+  if (best != null) {
+    String? unread;
+    for (var i = 0; i < checks.length; i++) {
+      final v = tags[i].replaceFirst(RegExp('^v'), '');
+      if (checks[i] is! CheckFailed || !_version.hasMatch(v)) continue;
+      if (compareVersions(v, best.version) > 0 && (unread == null || compareVersions(v, unread) > 0)) unread = v;
+    }
+    return unread == null ? ReleaseFound(best) : CheckFailed('Version $unread could not be read. Try again soon.');
+  }
   return checks.whereType<CheckFailed>().firstOrNull ?? const ReleaseMissing();
+}
+
+/// Semantic version order: numbers by value, and `1.0.0-beta.2` before
+/// `1.0.0`. A missing part counts as 0. As OpenDash's `compareVersions`.
+int compareVersions(String a, String b) {
+  final (ac, ap) = _splitVersion(a);
+  final (bc, bp) = _splitVersion(b);
+  for (var i = 0; i < 3; i++) {
+    final d = ac[i].compareTo(bc[i]);
+    if (d != 0) return d;
+  }
+  if (ap.isEmpty || bp.isEmpty) return ap.isEmpty == bp.isEmpty ? 0 : (ap.isEmpty ? 1 : -1);
+  for (var i = 0; i < ap.length && i < bp.length; i++) {
+    final x = int.tryParse(ap[i]), y = int.tryParse(bp[i]);
+    final d = x != null && y != null
+        ? x.compareTo(y)
+        : x != null
+            ? -1
+            : y != null
+                ? 1
+                : ap[i].compareTo(bp[i]);
+    if (d != 0) return d;
+  }
+  return ap.length.compareTo(bp.length);
+}
+
+(List<int>, List<String>) _splitVersion(String v) {
+  final s = v.split('+').first;
+  final dash = s.indexOf('-');
+  final core = (dash < 0 ? s : s.substring(0, dash)).split('.').map((p) => int.tryParse(p) ?? 0).toList();
+  while (core.length < 3) {
+    core.add(0);
+  }
+  return (core, dash < 0 ? const <String>[] : s.substring(dash + 1).split('.'));
 }
 
 Future<ReleaseCheck> _fromFeed(http.Client client, String repo, String jsonAsset) async {
@@ -270,7 +319,7 @@ Future<ReleaseCheck> _fromFeed(http.Client client, String repo, String jsonAsset
       if (tag.startsWith('v') && _version.hasMatch(tag.substring(1))) tags.add(tag);
     }
   }
-  return _highest([for (final tag in tags) _describe(client, repo, jsonAsset, tag: tag)]);
+  return _highest({for (final tag in tags) tag: _describe(client, repo, jsonAsset, tag: tag)});
 }
 
 Future<http.Response> _get(http.Client client, String url) =>
