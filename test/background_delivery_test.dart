@@ -284,7 +284,7 @@ void main() {
       expect(offered, isEmpty);
       expect(heldBuild(prefs), isNull);
       expect(held.apk.existsSync(), isFalse);
-      expect(log, ['background: kept 2045 is behind 2050, let go']);
+      expect(log, ['background: kept 2045 is not the newest (2050), let go']);
     });
 
     test('with no answer about the newest, the kept build waits', () async {
@@ -298,6 +298,41 @@ void main() {
       expect(adb.log, isEmpty);
       expect(offered, isEmpty);
       expect(heldBuild(prefs), isNotNull, reason: 'kept for a run that knows it is the newest');
+    });
+
+    // 2026-12-14: a rider who put the scooter back on stable while the phone
+    // was away went on being told of betas: the run read the channel and
+    // dropped it.
+    test('the channel the scooter is on is kept from every visit, even when nothing is wanted', () async {
+      final prefs = await _prefs();
+      await prefs.setLastScooterBeta(true);
+      await _held(prefs, dir, r: _rel(prerelease: true));
+      final adb = FakeAdb(answers: {'cat $kOpenDashInbox/accepts.json': jsonEncode({'auto': true, 'installed': 2041, 'skipped': 0, 'beta': false})})
+        ..known['10.0.0.5'] = ConnectOutcome.ok;
+      await deliverInBackground(
+          prefs: prefs, client: client, latest: _rel(prerelease: true), platform: platform(adb),
+          notify: (_, _) async => fail('a beta is not sent to a stable OpenDash'), deadline: later);
+      expect(prefs.lastScooterBeta, isFalse);
+    });
+
+    test('a kept build that is not the newest on this channel is let go, a newer or an older one', () async {
+      final prefs = await _prefs();
+      final held = await _held(prefs, dir, r: _rel(build: 2060, prerelease: true));
+      final log = <String>[];
+      await deliverInBackground(
+          prefs: prefs, client: client, latest: _rel(), platform: platform(FakeAdb(), wifi: true, unmetered: false, log: log),
+          notify: (_, _) async => fail('nothing is sent'), deadline: later);
+      expect(heldBuild(prefs), isNull);
+      expect(held.apk.existsSync(), isFalse);
+      expect(log, ['background: kept 2060 is not the newest (2050), let go']);
+    });
+
+    test("the app's own check lets go only of a build a newer release has passed", () async {
+      final prefs = await _prefs();
+      await _held(prefs, dir, r: _rel(build: 2060, prerelease: true));
+      final kept = await dropSuperseded(prefs, heldBuild(prefs), _rel());
+      expect(kept, isNotNull, reason: 'away from the scooter it may look on another channel');
+      expect(await dropSuperseded(prefs, kept, _rel(build: 2070)), isNull);
     });
 
     test('the setting is on by default', () async => expect((await _prefs()).sendInBackground, isTrue));
