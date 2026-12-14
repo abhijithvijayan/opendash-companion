@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.11': [
+    ReleaseNoteSection('Firmware updates', [
+      'Uninstall OpenDash takes OpenDash\'s firmware block off first, so Ola\'s updates work again on the stock dashboard.',
+      'OTA Shield is retired: OpenDash keeps Ola\'s updates off by itself now.',
+    ]),
+  ],
   '0.5.4-beta.10': [
     ReleaseNoteSection('Scooter memory', [
       'When the scooter is low on memory, a card names the apps using most of it, with a button to close them.',
