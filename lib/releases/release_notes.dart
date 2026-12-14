@@ -12,8 +12,8 @@ class ReleaseNoteSection {
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
   '0.5.4-beta.11': [
     ReleaseNoteSection('Scooter memory', [
-      'When the scooter is low on memory, a card names the app using most of it, with a button to close it.',
-      'Restart OpenDash checks memory first and offers to close the app using it, so OpenDash does not open to a blank screen.',
+      'When the scooter is low on memory, a card names the apps using most of it, with a button to close them.',
+      'Restart OpenDash checks memory first and offers to close the apps using it, so OpenDash does not open to a blank screen.',
     ]),
     ReleaseNoteSection('Updating OpenDash', [
       'Update notices follow the scooter\'s own channel, beta or stable.',

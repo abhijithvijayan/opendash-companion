@@ -139,8 +139,39 @@ void main() {
 
   test('sizes in rider words', () {
     expect(formatMb(180), '180 MB');
+    expect(formatMb(999), '999 MB');
+    expect(formatMb(1000), '1.0 GB');
     expect(formatKb(1153434 + 90000), '1.2 GB');
     expect(formatKb(1153434), '1.1 GB');
+  });
+
+  group('the apps named', () {
+    const calendar = MemoryHog('com.example.calendar', 1258291); // 1.2 GB
+    const chrome = MemoryHog('com.example.chrome', 600 * 1024);
+    const small = MemoryHog('com.example.small', 149 * 1024 + 1023);
+    const edge = MemoryHog('com.example.edge', 150 * 1024);
+
+    test('150 MB or more, protected never, most first', () {
+      expect(
+        hogsToName([small, chrome, const MemoryHog('com.hxmst.otablocker', 900000), edge, calendar,
+            const MemoryHog('in.abhijithvijayan.opendash.helper', 900000), const MemoryHog('com.swiftkey.keyboard', 800000)],
+            inputMethod: 'com.swiftkey.keyboard'),
+        [calendar, chrome, edge],
+      );
+      expect(hogsToName([small]), isEmpty);
+      expect(const ScooterMemory(MemInfo(totalMb: 2800, availableMb: 180), [chrome, small, calendar]).named, [calendar, chrome]);
+    });
+
+    test('one, two, three or more', () {
+      expect(hogsLine([calendar]), 'com.example.calendar is using 1.2 GB');
+      expect(closeHogsLabel([calendar]), 'Close com.example.calendar');
+      expect(hogsLine([calendar, chrome]), 'com.example.calendar 1.2 GB, com.example.chrome 600 MB');
+      expect(closeHogsLabel([calendar, chrome]), 'Close both');
+      expect(hogsLine([calendar, chrome, edge]), 'com.example.calendar, com.example.chrome and 1 more');
+      expect(closeHogsLabel([calendar, chrome, edge]), 'Close 3 apps');
+      expect(hogsLine([calendar, chrome, edge, edge, edge]), 'com.example.calendar, com.example.chrome and 3 more');
+      expect(closeHogsLabel([calendar, chrome, edge, edge, edge]), 'Close 5 apps');
+    });
   });
 
   group('readScooterMemory', () {
@@ -165,7 +196,7 @@ void main() {
 
     test('the log line has numbers, never an app', () async {
       final line = describeMemory((await readScooterMemory(_scooter()))!);
-      expect(line, 'memory: 180 MB free of 2800 MB (low), top closable app 1214 MB');
+      expect(line, 'memory: 180 MB free of 2800 MB (low), top closable app 1214 MB, 1 over 150 MB');
       expect(line.contains('intra'), isFalse);
     });
   });
@@ -198,10 +229,24 @@ void main() {
 
     test('as a restart step: a failed close warns, never names the app', () async {
       final adb = FakeAdb(onShell: (_) => throw const AdbFailure('gone'));
-      final op = Operation('Starting OpenDash', [closeAppStep(adb, 'app.intra')]);
+      final op = Operation('Starting OpenDash', [closeAppsStep(adb, ['app.intra'])]);
       final steps = await op.run().last;
       expect(steps.single.state, StepState.warning);
       expect('${steps.single.label} ${steps.single.detail}'.contains('intra'), isFalse);
+    });
+
+    test('closes every app named; one failing does not stop the rest', () async {
+      final adb = _scooter();
+      expect(await closeApps(adb, ['app.intra', 'com.android.settings', 'com.spotify.music']), 2);
+      expect(adb.log.where((c) => c.startsWith('am ')), ['am force-stop app.intra', 'am force-stop com.spotify.music']);
+    });
+
+    test('as a restart step: all closed is done, one short warns with the count', () async {
+      final ok = await Operation('Starting OpenDash', [closeAppsStep(_scooter(), ['app.intra', 'com.spotify.music'])]).run().last;
+      expect(ok.single.state, StepState.done);
+      final short = await Operation('Starting OpenDash', [closeAppsStep(_scooter(), ['app.intra', 'com.android.settings'])]).run().last;
+      expect(short.single.state, StepState.warning);
+      expect(short.single.detail, "Couldn't close 1 of the 2 apps. OpenDash restarts anyway.");
     });
   });
 
@@ -228,14 +273,36 @@ void main() {
       expect(find.text('Restart anyway'), findsOneWidget);
       await t.tap(find.text('Close app.intra and restart'));
       await t.pumpAndSettle();
-      expect((await result)!.close!.package, 'app.intra');
+      expect([for (final h in (await result)!.close) h.package], ['app.intra']);
+    });
+
+    testWidgets('two apps: both named, both closed', (t) async {
+      final result = await open(t, Future.value(const [MemoryHog('app.intra', 1258291), MemoryHog('com.spotify.music', 600 * 1024), MemoryHog('com.tiny', 1000)]));
+      expect(find.textContaining('(180 MB free). app.intra 1.2 GB, com.spotify.music 600 MB.'), findsOneWidget);
+      await t.tap(find.text('Close both and restart'));
+      await t.pumpAndSettle();
+      expect([for (final h in (await result)!.close) h.package], ['app.intra', 'com.spotify.music']);
+    });
+
+    testWidgets('three or more: two named and the rest counted', (t) async {
+      final result = await open(t, Future.value([for (var i = 5; i > 0; i--) MemoryHog('com.app$i', i * 200 * 1024)]));
+      expect(find.textContaining('(180 MB free). com.app5, com.app4 and 3 more.'), findsOneWidget);
+      await t.tap(find.text('Close 5 apps and restart'));
+      await t.pumpAndSettle();
+      expect((await result)!.close, hasLength(5));
+    });
+
+    testWidgets('nothing over 150 MB: restart anyway only', (t) async {
+      await open(t, Future.value(const [MemoryHog('app.intra', 100 * 1024)]));
+      expect(find.byKey(const ValueKey('low-memory-close-restart')), findsNothing);
+      expect(find.textContaining('Restarting the scooter frees it.'), findsOneWidget);
     });
 
     testWidgets('restart anyway closes nothing', (t) async {
       final result = await open(t, Future.value(const [MemoryHog('app.intra', 1153434)]));
       await t.tap(find.byKey(const ValueKey('low-memory-restart-anyway')));
       await t.pumpAndSettle();
-      expect((await result)!.close, isNull);
+      expect((await result)!.close, isEmpty);
     });
 
     testWidgets('no app to close, or a failed read: restart anyway only', (t) async {
@@ -262,6 +329,12 @@ void main() {
       expect(lowMemoryTitle(fine), isNull);
       expect(lowMemoryTitle(low), 'Scooter memory is low · app.intra is using 1.1 GB');
       expect(lowMemoryTitle(lowNoApp), 'Scooter memory is low · 180 MB free');
+      const two = ScooterMemory(MemInfo(totalMb: 2800, availableMb: 180), [MemoryHog('app.intra', 1258291), MemoryHog('com.spotify.music', 600 * 1024)]);
+      expect(lowMemoryTitle(two), 'Scooter memory is low · app.intra 1.2 GB, com.spotify.music 600 MB');
+      final five = ScooterMemory(const MemInfo(totalMb: 2800, availableMb: 180), [for (var i = 5; i > 0; i--) MemoryHog('com.app$i', i * 200 * 1024)]);
+      expect(lowMemoryTitle(five), 'Scooter memory is low · com.app5, com.app4 and 3 more');
+      const under = ScooterMemory(MemInfo(totalMb: 2800, availableMb: 180), [MemoryHog('app.intra', 149 * 1024)]);
+      expect(lowMemoryTitle(under), 'Scooter memory is low · 180 MB free');
     });
 
     Future<File> pump(WidgetTester t, FakeAdb adb, {bool active = true}) async {
@@ -297,9 +370,47 @@ void main() {
       expect(adb.log, contains('am force-stop app.intra'));
       expect(find.byKey(const ValueKey('low-memory')), findsNothing);
       final text = log.readAsStringSync();
-      expect(text, contains('memory: close the top app closed'));
+      expect(text, contains('memory: closed 1 of 1 apps'));
       expect(text, contains('memory: 900 MB free of 2800 MB'));
       expect(text.contains('intra'), isFalse);
+    });
+
+    testWidgets('two apps: one tap closes both, then memory is read at once and 2 s later', (t) async {
+      const dumpsys = 'Total PSS by process:\n'
+          '    1,258,291K: app.intra (pid 4321 / activities)\n'
+          '      614,400K: com.spotify.music (pid 5555)\n'
+          '       90,000K: com.tiny.app (pid 5556)\n\n';
+      var available = 180 * 1024;
+      final adb = FakeAdb(
+        answers: {
+          'timeout 15 dumpsys meminfo': dumpsys,
+          'pm list packages -3': 'package:app.intra\npackage:com.spotify.music\npackage:com.tiny.app\n',
+          'cmd package resolve-activity': 'in.abhijithvijayan.opendash/.MainActivity\n',
+        },
+        onShell: (cmd) => cmd == 'cat /proc/meminfo' ? ShellReply(output: _meminfo(available), exitCode: 0) : null,
+      );
+      final log = await pump(t, adb);
+      expect(find.text('Scooter memory is low · app.intra 1.2 GB, com.spotify.music 600 MB'), findsOneWidget);
+      expect(find.text('Close both'), findsOneWidget);
+      // Android has not reclaimed it yet at the first read.
+      available = 200 * 1024;
+      await t.tap(find.byKey(const ValueKey('low-memory-close')));
+      await t.pump();
+      await t.pump();
+      final stops = adb.log.where((c) => c.startsWith('am ')).toList();
+      expect(stops, ['am force-stop app.intra', 'am force-stop com.spotify.music']);
+      final reads = adb.log.where((c) => c == 'cat /proc/meminfo').length;
+      expect(reads, 2);
+      expect(find.byKey(const ValueKey('low-memory')), findsOneWidget);
+      available = 900 * 1024;
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      expect(adb.log.where((c) => c == 'cat /proc/meminfo').length, 3);
+      expect(find.byKey(const ValueKey('low-memory')), findsNothing);
+      final text = log.readAsStringSync();
+      expect(text, contains('memory: closed 2 of 2 apps'));
+      expect(text.contains('intra'), isFalse);
+      expect(text.contains('spotify'), isFalse);
     });
 
     testWidgets('fine: nothing at all', (t) async {

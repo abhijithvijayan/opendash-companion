@@ -657,7 +657,7 @@ Future<void> rebootScooter(BuildContext context, WidgetRef ref) async {
 
 /// Force-stop + relaunch (launchOps does a fresh-Surface start), to recover a crashed or white-screened dashboard.
 /// With the scooter low on memory, OpenDash started again may be killed as it
-/// starts and come up blank: the rider is offered closing the app using most.
+/// starts and come up blank: the rider is offered closing the apps using most.
 Future<void> restartOpenDash(
   BuildContext context,
   WidgetRef ref, {
@@ -677,10 +677,10 @@ Future<void> restartOpenDash(
   if (!context.mounted) return;
   if (info != null && info.low) {
     final choice = await showLowMemoryRestartDialog(context, info, readMemoryHogs(adb));
-    log.add('memory low before restart: ${choice == null ? 'cancelled' : choice.close == null ? 'restart anyway' : 'close the top app and restart'}');
+    log.add('memory low before restart: ${choice == null ? 'cancelled' : choice.close.isEmpty ? 'restart anyway' : 'close ${choice.close.length} apps and restart'}');
     if (choice == null || !context.mounted) return;
     _run(context, ref, Operation('Starting OpenDash', [
-      if (choice.close != null) closeAppStep(adb, choice.close!.package),
+      if (choice.close.isNotEmpty) closeAppsStep(adb, [for (final h in choice.close) h.package]),
       launchStep(adb, viaHome: viaHome),
     ]));
     return;
