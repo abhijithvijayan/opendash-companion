@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../adb/adb.dart';
-import 'app_install.dart' show kOtaShieldPackage;
 import 'ids.dart';
 import 'known_apps.dart';
 import 'operations.dart';
@@ -56,11 +55,10 @@ Map<String, int> parseProcessMemory(String out) {
 }
 
 /// Never closed from this app: OpenDash and its helper (and any later app of
-/// its), OTA Shield (it keeps firmware updates blocked), the scooter's own
+/// its), the scooter's own
 /// software, Android's and Google's, and the keyboard and home app in use.
 bool isProtectedPackage(String pkg, {String? inputMethod, String? home}) =>
     pkg.startsWith(kOpenDashPackage) ||
-    pkg == kOtaShieldPackage ||
     pkg.startsWith('com.olaelectric.') ||
     pkg.startsWith('com.ola') ||
     pkg == 'com.android.hmiserverapp' ||

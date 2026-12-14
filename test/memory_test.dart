@@ -31,7 +31,7 @@ Total PSS by process:
       220,500K: in.abhijithvijayan.opendash (pid 2222 / activities)
        90,000K: app.intra:sync (pid 4322)
        80,000K: com.spotify.music (pid 5555)
-       60,000K: com.hxmst.otablocker (pid 6666)
+       60,000K: com.olaelectric.vehicleparser (pid 6666)
        50,000K: com.swiftkey.keyboard (pid 7777)
        40,000K: com.olaelectric.hmiclient (pid 8888)
 
@@ -52,7 +52,7 @@ const _thirdParty = '''
 package:app.intra
 package:com.spotify.music
 package:in.abhijithvijayan.opendash
-package:com.hxmst.otablocker
+package:com.olaelectric.vehicleparser
 package:com.swiftkey.keyboard
 ''';
 
@@ -102,7 +102,6 @@ void main() {
       'in.abhijithvijayan.opendash',
       'in.abhijithvijayan.opendash.helper',
       'in.abhijithvijayan.opendash.anything',
-      'com.hxmst.otablocker',
       'com.olaelectric.hmiclient',
       'com.olaelectric.anything',
       'com.ola.maps',
@@ -153,7 +152,7 @@ void main() {
 
     test('150 MB or more, protected never, most first', () {
       expect(
-        hogsToName([small, chrome, const MemoryHog('com.hxmst.otablocker', 900000), edge, calendar,
+        hogsToName([small, chrome, const MemoryHog('com.olaelectric.hmiclient', 900000), edge, calendar,
             const MemoryHog('in.abhijithvijayan.opendash.helper', 900000), const MemoryHog('com.swiftkey.keyboard', 800000)],
             inputMethod: 'com.swiftkey.keyboard'),
         [calendar, chrome, edge],
@@ -209,7 +208,7 @@ void main() {
     });
 
     test('refuses a protected or malformed name, sending nothing', () async {
-      for (final pkg in ['in.abhijithvijayan.opendash.helper', 'com.hxmst.otablocker', 'com.android.systemui', 'app.intra; reboot', 'intra']) {
+      for (final pkg in ['in.abhijithvijayan.opendash.helper', 'com.olaelectric.hmiclient', 'com.android.systemui', 'app.intra; reboot', 'intra']) {
         final adb = _scooter();
         expect(await closeApp(adb, pkg), CloseOutcome.refused, reason: pkg);
         expect(adb.log.where((c) => c.startsWith('am ')), isEmpty, reason: pkg);

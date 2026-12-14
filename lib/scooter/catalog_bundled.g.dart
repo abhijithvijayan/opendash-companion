@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 14,
+  "issued": 15,
   "apps": [
     {
       "id": "android-auto",
@@ -209,7 +209,8 @@ const kBundledCatalogJson = r'''{
       "license": "GPL-3.0",
       "passcode": true,
       "hidden": true,
-      "note": "OTA Shield, by its own developer (Codeberg, not GitHub): keeps Ola's firmware updates off the scooter with a root daemon on the head unit. OpenDash installs and opens it, reads its status for Settings → Updates (`ota_shield_state.dart`) and can ask it to activate; turning the block off is OTA Shield's alone. Signer read with `apksigner` from v1.0.0 (CN=Jacob). Behind the passcode: it can take the block down. Hidden because its block does not hold well yet (2026-11-25): not offered to new riders until it does. Set hidden to false to offer it again."
+      "revoked": true,
+      "note": "OTA Shield, by its own developer (Codeberg, not GitHub): kept Ola's firmware updates off the scooter with a root daemon on the head unit. Signer read with `apksigner` from v1.0.0 (CN=Jacob). Retired 2026-12-15 (owner): no longer maintained, and OpenDash keeps firmware updates off by itself. Revoked so it is neither updated nor opened from a tile; the `ota-shield` entry under `flagged` is what asks a rider who has it to remove it, with the reason, and Apps shows that tile in place of this one. Kept, not dropped: a legacy id (kLegacyCatalogIds)."
     }
   ],
   "themes": [
@@ -273,6 +274,19 @@ const kBundledCatalogJson = r'''{
       ],
       "packagePrefixes": ["com.asjohn720."],
       "note": "Signers read with `apksigner verify --print-certs` from S1Mods v1.5 and v1.6 (github.com/Asjohn720/ola-s1-mods/releases) and the APKs inside them: the first signs S1Mods, S1HMI and SmartBall, the second (a debug key) its renamed copies of Headunit Revived, DiPlay and a music player. v1.7 (2026-12-06) is signed with the same two keys. Every version read (1.0, 1.3, 1.5, 1.6) runs `setprop persist.ola.security.scootermode serv`; S1HMI is a HOME app."
+    },
+    {
+      "id": "ota-shield",
+      "name": "OTA Shield",
+      "reason": "OTA Shield is no longer maintained. OpenDash now keeps Ola's firmware updates off by itself, so it is not needed.",
+      "severity": "remove",
+      "signers": [
+        "4244c54f0d5e847d72d9dbbf0db00252040e1cb60806cc7a1f5cccf74fe05adb"
+      ],
+      "packages": [
+        "com.hxmst.otablocker"
+      ],
+      "note": "Retired 2026-12-15 (owner). The signer is the one its `apps` entry pinned (v1.0.0, CN=Jacob); the package as well, for a copy signed otherwise. Its `apps` entry is revoked and stays (legacy id)."
     },
     {
       "id": "companion-on-scooter",
