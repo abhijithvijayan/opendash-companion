@@ -9,6 +9,7 @@ import '../adb/adb_api.g.dart';
 import '../discovery/identity.dart';
 import '../discovery/scan.dart' show findByMac;
 import '../flows.dart';
+import '../releases/background.dart' show dropSuperseded, heldBuild;
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/operations.dart';
@@ -542,16 +543,20 @@ final betaChannelProvider = Provider<bool>(
   ),
 );
 
-final openDashReleaseProvider = FutureProvider<ReleaseCheck>(
-  (ref) => checkRelease(
-    ref.read(prefsProvider),
+final openDashReleaseProvider = FutureProvider<ReleaseCheck>((ref) async {
+  final prefs = ref.read(prefsProvider);
+  final check = await checkRelease(
+    prefs,
     ref.watch(httpProvider),
     repo: kOpenDashRepo,
     jsonAsset: 'opendash-release.json',
     beta: ref.watch(betaChannelProvider),
     log: ref.read(appLogProvider).add,
-  ),
-);
+  );
+  // A kept build a newer release has passed is no longer offered nearby.
+  if (check is ReleaseFound) await dropSuperseded(prefs, heldBuild(prefs), check.release);
+  return check;
+});
 
 final companionReleaseProvider = FutureProvider<ReleaseCheck>(
   (ref) => checkRelease(

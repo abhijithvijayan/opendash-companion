@@ -66,6 +66,17 @@ HeldBuild? heldBuild(Prefs prefs) {
   return null;
 }
 
+/// Lets go of [held] once [latest] has passed it, its file with it: it is
+/// neither sent nor offered again. The kept build, or null.
+Future<HeldBuild?> dropSuperseded(Prefs prefs, HeldBuild? held, Release? latest) async {
+  if (held == null || latest == null || latest.build <= held.release.build) return held;
+  await prefs.setHeldOpenDash(null);
+  try {
+    await held.apk.delete();
+  } catch (_) {}
+  return null;
+}
+
 /// Downloads [r] into [dir], checks it as the foreground does (the release's
 /// checksum, OpenDash's package, its release key) and keeps it as the only
 /// build there. Null when any of that fails; what was kept before stays.
@@ -223,7 +234,13 @@ Future<void> deliverInBackground({
       p.log('background: download ${latest.build} ${got == null ? 'failed' : 'kept'}');
       held = got ?? held;
     }
-    if (held == null || !prefs.sendInBackground || await p.appInForeground()) return;
+    final behind = held?.release.build;
+    held = await dropSuperseded(prefs, held, latest);
+    if (behind != null && held == null) p.log('background: kept $behind is behind ${latest!.build}, let go');
+    // Only the newest goes to the scooter: one a newer release has passed
+    // would take the rider one step, to a build already behind.
+    if (held == null || latest == null || held.release.build != latest.build) return;
+    if (!prefs.sendInBackground || await p.appInForeground()) return;
     final sent = await sendInBackground(prefs, p.adb, held, Directory('${p.dir.path}/send'), discover: p.discover, notify: notify);
     p.log('background: send ${held.release.build}: $sent');
     if (!(await p.network()).wifi) return;

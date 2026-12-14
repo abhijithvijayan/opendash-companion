@@ -269,6 +269,37 @@ void main() {
       expect(offered, isEmpty);
     });
 
+    // 2026-12-14: the build kept for the scooter was sent while the phone
+    // already knew of newer ones, so the rider stepped through each beta.
+    test('a kept build that a newer release has passed is neither sent nor offered, and is let go', () async {
+      final prefs = await _prefs();
+      final held = await _held(prefs, dir, r: _rel(build: 2045));
+      final adb = FakeAdb(answers: {'cat $kOpenDashInbox/accepts.json': _acceptsJson()})..known['10.0.0.5'] = ConnectOutcome.ok;
+      final offered = <String>[];
+      final log = <String>[];
+      await deliverInBackground(
+          prefs: prefs, client: client, latest: _rel(), platform: platform(adb, wifi: true, unmetered: false, offered: offered, log: log),
+          notify: (_, _) async => fail('nothing is sent'), deadline: later);
+      expect(adb.log, isEmpty);
+      expect(offered, isEmpty);
+      expect(heldBuild(prefs), isNull);
+      expect(held.apk.existsSync(), isFalse);
+      expect(log, ['background: kept 2045 is behind 2050, let go']);
+    });
+
+    test('with no answer about the newest, the kept build waits', () async {
+      final prefs = await _prefs();
+      await _held(prefs, dir);
+      final adb = FakeAdb(answers: {'cat $kOpenDashInbox/accepts.json': _acceptsJson()})..known['10.0.0.5'] = ConnectOutcome.ok;
+      final offered = <String>[];
+      await deliverInBackground(
+          prefs: prefs, client: client, latest: null, platform: platform(adb, offered: offered),
+          notify: (_, _) async => fail('nothing is sent'), deadline: later);
+      expect(adb.log, isEmpty);
+      expect(offered, isEmpty);
+      expect(heldBuild(prefs), isNotNull, reason: 'kept for a run that knows it is the newest');
+    });
+
     test('the setting is on by default', () async => expect((await _prefs()).sendInBackground, isTrue));
   });
 
