@@ -66,10 +66,16 @@ HeldBuild? heldBuild(Prefs prefs) {
   return null;
 }
 
-/// Lets go of [held] once [latest] has passed it, its file with it: it is
-/// neither sent nor offered again. The kept build, or null.
-Future<HeldBuild?> dropSuperseded(Prefs prefs, HeldBuild? held, Release? latest) async {
-  if (held == null || latest == null || latest.build <= held.release.build) return held;
+/// Lets go of [held], its file with it, once a newer release [latest] has
+/// passed it; with [unlessNewest] (the background run, which looks on the
+/// channel it downloaded on) once it is not [latest] at all: a beta after
+/// the scooter went back to stable, or a release since pulled. It is
+/// neither sent nor offered again. The kept build, or null. The app's own
+/// check passes only [latest]: away from the scooter it may look on another
+/// channel than the one the build was kept for.
+Future<HeldBuild?> dropSuperseded(Prefs prefs, HeldBuild? held, Release? latest, {bool unlessNewest = false}) async {
+  if (held == null || latest == null) return held;
+  if (unlessNewest ? latest.build == held.release.build : latest.build <= held.release.build) return held;
   await prefs.setHeldOpenDash(null);
   try {
     await held.apk.delete();
@@ -179,6 +185,10 @@ Future<String> _send(Prefs prefs, Adb adb, HeldBuild held, Directory tmp, Stream
   if (!connected) return refused ? 'the scooter does not allow this phone yet' : 'no scooter found';
 
   final accepts = parseAccepts((await adb.shell('cat $kOpenDashInbox/accepts.json')).output);
+  // The scooter's channel, kept as a visit in the app keeps it: the next
+  // run checks on it (a rider who went back to stable hears of no betas).
+  final beta = accepts?.beta;
+  if (beta != null) await prefs.setLastScooterBeta(beta);
   final staged = parseStagedBuild((await adb.shell('cat $kOpenDashInbox/incoming/opendash-release.json')).output);
   // A copy signed by another key can claim any build: nothing is sent to it.
   final signers = await installedSigners(adb.shell, kOpenDashPackage);
@@ -235,8 +245,8 @@ Future<void> deliverInBackground({
       held = got ?? held;
     }
     final behind = held?.release.build;
-    held = await dropSuperseded(prefs, held, latest);
-    if (behind != null && held == null) p.log('background: kept $behind is behind ${latest!.build}, let go');
+    held = await dropSuperseded(prefs, held, latest, unlessNewest: true);
+    if (behind != null && held == null) p.log('background: kept $behind is not the newest (${latest!.build}), let go');
     // Only the newest goes to the scooter: one a newer release has passed
     // would take the rider one step, to a build already behind.
     if (held == null || latest == null || held.release.build != latest.build) return;
