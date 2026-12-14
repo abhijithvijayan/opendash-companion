@@ -109,10 +109,39 @@ class ScooterMemory {
 
   bool get low => info.low;
   MemoryHog? get top => hogs.isEmpty ? null : hogs.first;
+
+  /// The apps named and closed together: see [hogsToName].
+  List<MemoryHog> get named => hogsToName(hogs);
 }
 
-/// "180 MB", or "1.1 GB" from a gigabyte up.
-String formatMb(int mb) => mb >= 1024 ? '${(mb / 1024).toStringAsFixed(1)} GB' : '$mb MB';
+/// An app is named, and closed, from this much memory: the OpenDash
+/// dashboard's line too.
+const kHogMb = 150;
+
+/// Every closable app using [kHogMb] or more, most first. Protected apps are
+/// never among them.
+List<MemoryHog> hogsToName(Iterable<MemoryHog> hogs, {String? inputMethod, String? home}) => [
+      for (final h in hogs)
+        if (h.kb ~/ 1024 >= kHogMb && !isProtectedPackage(h.package, inputMethod: inputMethod, home: home)) h,
+    ]..sort((a, b) => b.kb.compareTo(a.kb));
+
+/// "Calendar is using 1.2 GB", "Calendar 1.2 GB, Chrome 600 MB" or
+/// "Calendar, Chrome and 3 more". [named] is not empty.
+String hogsLine(List<MemoryHog> named) => switch (named) {
+      [final a] => '${a.label} is using ${formatKb(a.kb)}',
+      [final a, final b] => '${a.label} ${formatKb(a.kb)}, ${b.label} ${formatKb(b.kb)}',
+      _ => '${named[0].label}, ${named[1].label} and ${named.length - 2} more',
+    };
+
+/// "Close Calendar", "Close both" or "Close 3 apps". [named] is not empty.
+String closeHogsLabel(List<MemoryHog> named) => switch (named.length) {
+      1 => 'Close ${named.single.label}',
+      2 => 'Close both',
+      final n => 'Close $n apps',
+    };
+
+/// "180 MB", or "1.1 GB" from 1000 MB up.
+String formatMb(int mb) => mb >= 1000 ? '${(mb / 1024).toStringAsFixed(1)} GB' : '$mb MB';
 
 String formatKb(int kb) => formatMb(kb ~/ 1024);
 
@@ -175,19 +204,26 @@ Future<CloseOutcome> closeApp(Adb adb, String pkg) async {
   }
 }
 
-/// Closes [pkg] ahead of a restart. A close that does not go through is a
-/// warning: the restart still runs. The label names no app, as it is logged.
-(OpStep, StepAction) closeAppStep(Adb adb, String pkg) => (
-      OpStep('close-app', 'Close the app using the most memory'),
+/// Closes every one of [packages], one after another: one that fails does
+/// not stop the rest. How many closed.
+Future<int> closeApps(Adb adb, Iterable<String> packages) async {
+  var closed = 0;
+  for (final pkg in packages) {
+    if (await closeApp(adb, pkg) == CloseOutcome.closed) closed++;
+  }
+  return closed;
+}
+
+/// Closes [packages] ahead of a restart. A close that does not go through is
+/// a warning: the restart still runs. The label names no app, as it is logged.
+(OpStep, StepAction) closeAppsStep(Adb adb, List<String> packages) => (
+      OpStep('close-app', packages.length == 1 ? 'Close the app using the most memory' : 'Close the apps using the most memory'),
       (step, changed) async {
-        switch (await closeApp(adb, pkg)) {
-          case CloseOutcome.closed:
-            return;
-          case CloseOutcome.refused:
-            throw const StepWarning('That app is never closed from here.');
-          case CloseOutcome.failed:
-            throw const StepWarning("Couldn't close the app. OpenDash restarts anyway.");
-        }
+        final closed = await closeApps(adb, packages);
+        if (closed == packages.length) return;
+        throw StepWarning(packages.length == 1
+            ? "Couldn't close the app. OpenDash restarts anyway."
+            : "Couldn't close ${packages.length - closed} of the ${packages.length} apps. OpenDash restarts anyway.");
       },
     );
 
@@ -195,4 +231,5 @@ Future<CloseOutcome> closeApp(Adb adb, String pkg) async {
 String describeMemory(ScooterMemory m) =>
     'memory: ${m.info.availableMb} MB free of ${m.info.totalMb} MB'
     '${m.low ? ' (${m.info.critical ? 'critical' : 'low'})' : ''}'
-    '${m.top == null ? '' : ', top closable app ${m.top!.kb ~/ 1024} MB'}';
+    '${m.top == null ? '' : ', top closable app ${m.top!.kb ~/ 1024} MB'}'
+    '${m.low ? ', ${m.named.length} over $kHogMb MB' : ''}';

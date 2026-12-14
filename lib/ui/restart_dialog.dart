@@ -131,10 +131,10 @@ class _RestartScooterDialogState extends State<RestartScooterDialog> {
 }
 
 /// The rider's answer to [LowMemoryRestartDialog]: restart after closing
-/// [close], or with nothing closed when it is null.
+/// [close], or with nothing closed when it is empty.
 class LowMemoryRestart {
   const LowMemoryRestart(this.close);
-  final MemoryHog? close;
+  final List<MemoryHog> close;
 }
 
 /// Restarting OpenDash while the scooter is low on memory: Android may kill
@@ -150,9 +150,9 @@ Future<LowMemoryRestart?> showLowMemoryRestartDialog(
 );
 
 /// "The scooter is low on memory (180 MB free). Intra is using 1.1 GB."
-String lowMemorySaying(MemInfo info, MemoryHog? top) =>
+String lowMemorySaying(MemInfo info, List<MemoryHog> named) =>
     'The scooter is low on memory (${formatMb(info.availableMb)} free).'
-    '${top == null ? '' : ' ${top.label} is using ${formatKb(top.kb)}.'}';
+    '${named.isEmpty ? '' : ' ${hogsLine(named)}.'}';
 
 class LowMemoryRestartDialog extends StatelessWidget {
   const LowMemoryRestartDialog({super.key, required this.info, required this.hogs});
@@ -177,7 +177,7 @@ class LowMemoryRestartDialog extends StatelessWidget {
           actions: [cancel],
         );
       }
-      final top = snap.hasError || snap.data!.isEmpty ? null : snap.data!.first;
+      final named = snap.hasError ? const <MemoryHog>[] : hogsToName(snap.data!);
       // The choices scroll with the words: a long app name at a large text
       // size still fits a small phone.
       return AlertDialog(
@@ -188,21 +188,21 @@ class LowMemoryRestartDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${lowMemorySaying(info, top)} OpenDash may open to a blank screen until memory is freed.'
-                '${top == null ? ' Restarting the scooter frees it.' : ''}\n\n$kParkedWarning',
+                '${lowMemorySaying(info, named)} OpenDash may open to a blank screen until memory is freed.'
+                '${named.isEmpty ? ' Restarting the scooter frees it.' : ''}\n\n$kParkedWarning',
               ),
               const SizedBox(height: 16),
-              if (top != null) ...[
+              if (named.isNotEmpty) ...[
                 FilledButton(
                   key: const ValueKey('low-memory-close-restart'),
-                  onPressed: () => Navigator.pop(context, LowMemoryRestart(top)),
-                  child: Text('Close ${top.label} and restart', textAlign: TextAlign.center),
+                  onPressed: () => Navigator.pop(context, LowMemoryRestart(named)),
+                  child: Text('${closeHogsLabel(named)} and restart', textAlign: TextAlign.center),
                 ),
                 const SizedBox(height: 8),
               ],
               OutlinedButton(
                 key: const ValueKey('low-memory-restart-anyway'),
-                onPressed: () => Navigator.pop(context, const LowMemoryRestart(null)),
+                onPressed: () => Navigator.pop(context, const LowMemoryRestart([])),
                 child: const Text('Restart anyway'),
               ),
             ],

@@ -9,18 +9,23 @@ import 'widgets.dart';
 
 const kMemoryPollEvery = Duration(seconds: 30);
 
+/// After a close, memory is read at once and again this much later: Android
+/// takes a moment to reclaim what the closed apps held.
+const kMemoryReReadAfter = Duration(seconds: 2);
+
 /// The card's title, or null for no card: nothing shows while memory is fine.
 String? lowMemoryTitle(ScooterMemory? m) {
   if (m == null || !m.low) return null;
-  final top = m.top;
-  return top == null
+  final named = m.named;
+  return named.isEmpty
       ? 'Scooter memory is low · ${formatMb(m.info.availableMb)} free'
-      : 'Scooter memory is low · ${top.label} is using ${formatKb(top.kb)}';
+      : 'Scooter memory is low · ${hogsLine(named)}';
 }
 
-/// One quiet card while the scooter is low on memory, with the app using
-/// most to close. Read at most every [kMemoryPollEvery], only while [active]
-/// (connected, nothing running), this screen on top and the app in front.
+/// One quiet card while the scooter is low on memory, naming the apps using
+/// most, all closed with one tap. Read at most every [kMemoryPollEvery], only
+/// while [active] (connected, nothing running), this screen on top and the
+/// app in front; and at once after a close.
 class LowMemoryCard extends ConsumerStatefulWidget {
   const LowMemoryCard({super.key, required this.active, this.every = kMemoryPollEvery});
   final bool active;
@@ -76,11 +81,11 @@ class _LowMemoryCardState extends ConsumerState<LowMemoryCard> with WidgetsBindi
     super.dispose();
   }
 
-  void _schedule() {
+  void _schedule([Duration? after]) {
     _timer?.cancel();
     _timer = null;
     if (!mounted || _inBackground || !widget.active) return;
-    _timer = Timer(widget.every, _read);
+    _timer = Timer(after ?? widget.every, _read);
   }
 
   Future<void> _read() async {
@@ -105,14 +110,15 @@ class _LowMemoryCardState extends ConsumerState<LowMemoryCard> with WidgetsBindi
     _schedule();
   }
 
-  Future<void> _close(MemoryHog hog) async {
+  Future<void> _close(List<MemoryHog> named) async {
     setState(() => _closing = true);
-    final outcome = await closeApp(ref.read(adbProvider), hog.package);
+    final closed = await closeApps(ref.read(adbProvider), [for (final h in named) h.package]);
     if (!mounted) return;
-    ref.read(appLogProvider).add('memory: close the top app ${outcome.name}');
+    ref.read(appLogProvider).add('memory: closed $closed of ${named.length} apps');
     setState(() => _closing = false);
     _logged = null;
     await _read();
+    if (mounted) _schedule(kMemoryReReadAfter);
   }
 
   @override
@@ -121,7 +127,7 @@ class _LowMemoryCardState extends ConsumerState<LowMemoryCard> with WidgetsBindi
     final title = lowMemoryTitle(m);
     if (!widget.active || m == null || title == null) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
-    final top = m.top;
+    final named = m.named;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Notice(
@@ -130,12 +136,12 @@ class _LowMemoryCardState extends ConsumerState<LowMemoryCard> with WidgetsBindi
         color: m.info.critical ? cs.error : cs.tertiary,
         title: title,
         actions: [
-          if (top != null)
+          if (named.isNotEmpty)
             FilledButton(
               key: const ValueKey('low-memory-close'),
               style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-              onPressed: _closing ? null : () => _close(top),
-              child: Text('Close ${top.label}'),
+              onPressed: _closing ? null : () => _close(named),
+              child: Text(closeHogsLabel(named)),
             ),
         ],
       ),

@@ -191,6 +191,7 @@ class _Case {
     this.pair = RatingPair.paired,
     this.alertsOn = true,
     this.notices,
+    this.adb,
     this.then,
   });
   final String name;
@@ -203,6 +204,9 @@ class _Case {
   final RatingPair? pair;
   final bool alertsOn;
   final List<CatalogNotice>? notices;
+
+  /// The scooter's shell answers, where a screen reads it.
+  final FakeAdb Function()? adb;
 
   /// Taps or opens something once the screen is up: a dialog, a sheet.
   final Future<void> Function(WidgetTester t)? then;
@@ -246,6 +250,22 @@ Future<void> _tapText(WidgetTester t, String text) async {
   await t.pump();
   await t.pump(const Duration(milliseconds: 400));
 }
+
+/// Five apps over the line, with long names: the longest copy.
+const _hogs = [
+  MemoryHog('com.example.calendar.with.a.long.name', 1253434),
+  MemoryHog('com.example.chrome.with.a.long.name', 614400),
+  MemoryHog('com.example.third.app', 400000),
+  MemoryHog('com.example.fourth.app', 300000),
+  MemoryHog('com.example.fifth.app', 200000),
+];
+
+FakeAdb _lowMemoryAdb() => FakeAdb(answers: {
+      'cat /proc/meminfo': 'MemTotal:        2867200 kB\nMemAvailable:     184320 kB\n',
+      'timeout 15 dumpsys meminfo': 'Total PSS by process:\n'
+          '${[for (final h in _hogs) '    ${h.kb}K: ${h.package} (pid 1)'].join('\n')}\n\n',
+      'pm list packages -3': [for (final h in _hogs) 'package:${h.package}'].join('\n'),
+    });
 
 List<_Case> _cases() {
   final current = _status();
@@ -454,8 +474,17 @@ List<_Case> _cases() {
             t,
             (_) => LowMemoryRestartDialog(
                   info: const MemInfo(totalMb: 2800, availableMb: 180),
+                  hogs: Future.value(_hogs),
+                ))),
+    _Case('dialog: restart low on memory, one app', home, conn: _on(current),
+        then: (t) => _showDialogOf(
+            t,
+            (_) => LowMemoryRestartDialog(
+                  info: const MemInfo(totalMb: 2800, availableMb: 180),
                   hogs: Future.value(const [MemoryHog('com.example.longappname.with.many.parts', 1153434)]),
                 ))),
+    _Case('scooter: low on memory', home, conn: _on(current), adb: _lowMemoryAdb,
+        then: (t) async => expect(find.text('Close 5 apps', skipOffstage: false), findsOneWidget)),
     _Case('dialog: confirm', home, conn: _on(current),
         then: (t) => _showDialogOf(
             t,
@@ -520,7 +549,7 @@ Future<List<String>> _pump(
         key: UniqueKey(),
         overrides: [
           prefsProvider.overrideWithValue(prefs),
-          adbProvider.overrideWithValue(FakeAdb()),
+          adbProvider.overrideWithValue(c.adb?.call() ?? FakeAdb()),
           pauseProvider.overrideWithValue((d) async {}),
           publicKeyProvider.overrideWith((ref) async => 'QAAAAKEYQAAAAKEYQAAAAKEYQAAAAKEYQAAAAKEYQAAAAKEY opendash-companion'),
           httpProvider.overrideWithValue(_client()),
