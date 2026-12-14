@@ -23,6 +23,7 @@ import 'package:opendash_companion/report/app_log.dart';
 import 'package:opendash_companion/scooter/app_install.dart';
 import 'package:opendash_companion/scooter/catalog_format.dart';
 import 'package:opendash_companion/scooter/ids.dart';
+import 'package:opendash_companion/scooter/memory.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/parse.dart';
@@ -448,6 +449,13 @@ List<_Case> _cases() {
     _Case('dialog: what is new', home, conn: _on(old), then: (t) => _tapText(t, "What's new in 0.6.0")),
     _Case('dialog: restart countdown', home, conn: _on(current),
         then: (t) => _showDialogOf(t, (_) => RestartScooterDialog(check: Future.value(RestartCheck.unknown)))),
+    _Case('dialog: restart low on memory', home, conn: _on(current),
+        then: (t) => _showDialogOf(
+            t,
+            (_) => LowMemoryRestartDialog(
+                  info: const MemInfo(totalMb: 2800, availableMb: 180),
+                  hogs: Future.value(const [MemoryHog('com.example.longappname.with.many.parts', 1153434)]),
+                ))),
     _Case('dialog: confirm', home, conn: _on(current),
         then: (t) => _showDialogOf(
             t,
