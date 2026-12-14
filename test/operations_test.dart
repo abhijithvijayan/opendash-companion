@@ -9,6 +9,7 @@ import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
+import 'fake_diagnostics.dart';
 
 Future<List<OpStep>> finish(Operation op) => op.run().last;
 
@@ -333,7 +334,7 @@ void main() {
 
   test('uninstall restores the prior mode as the last step', () async {
     final adb = FakeAdb(answers: {'pm uninstall': 'Success', 'cmd package set-home-activity': 'Success'});
-    final steps = await finish(uninstallOps(adb, host: 'h', priorMode: 'cust'));
+    final steps = await finish(uninstallOps(adb, host: 'h', priorMode: 'cust', diagnostics: (_) => FakeDiagnostics()));
     expect(adb.log.last, 'setScooterMode h cust');
     expect(steps.last.id, 'mode');
     expect(steps.every((s) => s.state == StepState.done), isTrue);
@@ -342,14 +343,14 @@ void main() {
   test('uninstall skips the mode restore when there is no prior or it is mfg', () async {
     for (final mode in [null, 'mfg']) {
       final adb = FakeAdb(answers: {'pm uninstall': 'Success', 'cmd package set-home-activity': 'Success'});
-      await finish(uninstallOps(adb, host: 'h', priorMode: mode));
+      await finish(uninstallOps(adb, host: 'h', priorMode: mode, diagnostics: (_) => FakeDiagnostics()));
       expect(adb.log.any((l) => l.startsWith('setScooterMode')), isFalse);
     }
   });
 
   test('a dropped link while restoring the mode does not fail the uninstall', () async {
     final adb = FakeAdb(answers: {'pm uninstall': 'Success', 'cmd package set-home-activity': 'Success'})..setModeError = const AdbFailure('lost');
-    final steps = await finish(uninstallOps(adb, host: 'h', priorMode: 'cust'));
+    final steps = await finish(uninstallOps(adb, host: 'h', priorMode: 'cust', diagnostics: (_) => FakeDiagnostics()));
     expect(steps.every((s) => s.state == StepState.done), isTrue);
   });
 
