@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../scooter/memory.dart';
 import '../scooter/parse.dart';
+import 'widgets.dart' show kParkedWarning;
 
 /// Asks before restarting the scooter, after asking OpenDash whether it is
 /// parked ([check]). A scooter that is moving or charging can't be restarted
@@ -126,4 +128,88 @@ class _RestartScooterDialogState extends State<RestartScooterDialog> {
       ],
     );
   }
+}
+
+/// The rider's answer to [LowMemoryRestartDialog]: restart after closing
+/// [close], or with nothing closed when it is null.
+class LowMemoryRestart {
+  const LowMemoryRestart(this.close);
+  final MemoryHog? close;
+}
+
+/// Restarting OpenDash while the scooter is low on memory: Android may kill
+/// it again as it starts, and it comes up blank. [hogs] are the apps that
+/// may be closed, most memory first. Null: not restarting.
+Future<LowMemoryRestart?> showLowMemoryRestartDialog(
+  BuildContext context,
+  MemInfo info,
+  Future<List<MemoryHog>> hogs,
+) => showDialog<LowMemoryRestart>(
+  context: context,
+  builder: (_) => LowMemoryRestartDialog(info: info, hogs: hogs),
+);
+
+/// "The scooter is low on memory (180 MB free). Intra is using 1.1 GB."
+String lowMemorySaying(MemInfo info, MemoryHog? top) =>
+    'The scooter is low on memory (${formatMb(info.availableMb)} free).'
+    '${top == null ? '' : ' ${top.label} is using ${formatKb(top.kb)}.'}';
+
+class LowMemoryRestartDialog extends StatelessWidget {
+  const LowMemoryRestartDialog({super.key, required this.info, required this.hogs});
+  final MemInfo info;
+  final Future<List<MemoryHog>> hogs;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<MemoryHog>>(
+    future: hogs,
+    builder: (context, snap) {
+      final cancel = TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'));
+      if (snap.connectionState != ConnectionState.done) {
+        return AlertDialog(
+          title: const Text('Restart OpenDash?'),
+          content: const SingleChildScrollView(
+            child: Row(children: [
+              SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              SizedBox(width: 16),
+              Expanded(child: Text('The scooter is low on memory. Checking what is using it…')),
+            ]),
+          ),
+          actions: [cancel],
+        );
+      }
+      final top = snap.hasError || snap.data!.isEmpty ? null : snap.data!.first;
+      // The choices scroll with the words: a long app name at a large text
+      // size still fits a small phone.
+      return AlertDialog(
+        title: const Text('Restart OpenDash?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${lowMemorySaying(info, top)} OpenDash may open to a blank screen until memory is freed.'
+                '${top == null ? ' Restarting the scooter frees it.' : ''}\n\n$kParkedWarning',
+              ),
+              const SizedBox(height: 16),
+              if (top != null) ...[
+                FilledButton(
+                  key: const ValueKey('low-memory-close-restart'),
+                  onPressed: () => Navigator.pop(context, LowMemoryRestart(top)),
+                  child: Text('Close ${top.label} and restart', textAlign: TextAlign.center),
+                ),
+                const SizedBox(height: 8),
+              ],
+              OutlinedButton(
+                key: const ValueKey('low-memory-restart-anyway'),
+                onPressed: () => Navigator.pop(context, const LowMemoryRestart(null)),
+                child: const Text('Restart anyway'),
+              ),
+            ],
+          ),
+        ),
+        actions: [cancel],
+      );
+    },
+  );
 }

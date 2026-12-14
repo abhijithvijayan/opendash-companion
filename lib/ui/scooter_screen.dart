@@ -12,6 +12,7 @@ import '../state/providers.dart';
 import 'about_screen.dart';
 import 'actions.dart';
 import 'install_app.dart';
+import 'low_memory_card.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
 import '../scooter/theme_handoff.dart';
@@ -321,6 +322,7 @@ class _Body extends ConsumerWidget {
         children: [
           if (lost) ...[_Lost(host: host, error: error, canSwitch: canSwitch), const SizedBox(height: 8)],
           const NoticeCards(),
+          LowMemoryCard(active: enabled && !lost),
           const _BackgroundSend(),
           _StatusCard(status: status, latest: latest, canSwitch: canSwitch && !lost),
           if (unofficial)

@@ -13,6 +13,7 @@ import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/inbox_handoff.dart';
 import '../scooter/known_apps.dart';
+import '../scooter/memory.dart';
 import '../scooter/operations.dart';
 import '../scooter/parse.dart';
 import '../scooter/terms_handoff.dart';
@@ -655,11 +656,35 @@ Future<void> rebootScooter(BuildContext context, WidgetRef ref) async {
 }
 
 /// Force-stop + relaunch (launchOps does a fresh-Surface start), to recover a crashed or white-screened dashboard.
+/// With the scooter low on memory, OpenDash started again may be killed as it
+/// starts and come up blank: the rider is offered closing the app using most.
 Future<void> restartOpenDash(
   BuildContext context,
   WidgetRef ref, {
   required bool viaHome,
 }) async {
+  final adb = ref.read(adbProvider);
+  final log = ref.read(appLogProvider);
+  MemInfo? info;
+  try {
+    info = await readMemInfo(adb);
+    log.add(info == null
+        ? 'memory before restart: not readable'
+        : 'memory before restart: ${info.availableMb} MB free of ${info.totalMb} MB');
+  } catch (e) {
+    log.add('memory before restart: not read (${e.runtimeType})');
+  }
+  if (!context.mounted) return;
+  if (info != null && info.low) {
+    final choice = await showLowMemoryRestartDialog(context, info, readMemoryHogs(adb));
+    log.add('memory low before restart: ${choice == null ? 'cancelled' : choice.close == null ? 'restart anyway' : 'close the top app and restart'}');
+    if (choice == null || !context.mounted) return;
+    _run(context, ref, Operation('Starting OpenDash', [
+      if (choice.close != null) closeAppStep(adb, choice.close!.package),
+      launchStep(adb, viaHome: viaHome),
+    ]));
+    return;
+  }
   final ok = await confirm(
     context,
     title: 'Restart OpenDash?',
