@@ -305,6 +305,11 @@ bool visibleOn(Map e, {required bool beta, required int build}) {
   if (e['hidden'] == true || e['revoked'] == true || e['withdrawn'] == true) return false;
   if (isBeta(e) && !beta) return false;
   final min = e['minOpenDash'];
+  // Shown only below this build: an app a newer OpenDash replaces (Brave by
+  // Firefox Focus, 2026-12-15). A build older than this field ignores it
+  // and keeps the app, which is what it is for.
+  final before = e['beforeOpenDash'];
+  if (before is int && build >= before) return false;
   return (min is int ? min : 0) <= build;
 }
 
