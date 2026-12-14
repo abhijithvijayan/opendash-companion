@@ -53,10 +53,13 @@ String usagePing(Map<String, Object?> payload, String week, {String? codeWeek}) 
   'new': true,
 });
 
-Future<int> usageProofAsync(String ping, {int bits = 22}) =>
+/// The leading zero bits the usage server asks of a report's proof.
+const kUsageProofBits = 22;
+
+Future<int> usageProofAsync(String ping, {int bits = kUsageProofBits}) =>
     Isolate.run(() => usageProof(ping, bits: bits));
 
-int usageProof(String ping, {int bits = 22}) {
+int usageProof(String ping, {int bits = kUsageProofBits}) {
   final random = Random.secure();
   var n = (random.nextInt(1 << 32) << 8) | random.nextInt(1 << 8);
   while (true) {

@@ -140,6 +140,7 @@ Operation githubInstallOps(
   Duration idleTimeout = const Duration(seconds: 30),
   String usagePingUrl = kUsagePingUrl,
   Duration usagePoll = const Duration(seconds: 2),
+  int usageProofBits = kUsageProofBits,
   bool replace = false,
   ReplaceRetry? replaceRetry,
 }) {
@@ -151,6 +152,7 @@ Operation githubInstallOps(
     build: r.build,
     poll: usagePoll,
     theme: themeSent,
+    proofBits: usageProofBits,
   );
   return Operation(
     'Installing OpenDash ${r.version}',
@@ -222,6 +224,7 @@ UsageSteps? companionUsageSteps(
   Duration wait = _wait,
   Duration timeout = const Duration(seconds: 20),
   String? theme,
+  int proofBits = kUsageProofBits,
 }) {
   if (url.isEmpty) return null;
   // The old answer is gone (or there never was one), so [report] may run.
@@ -312,7 +315,7 @@ UsageSteps? companionUsageSteps(
 
     final week = usageIsoWeek(DateTime.now().toUtc());
     final ping = usagePing(payload, week, codeWeek: codeWeek);
-    final body = jsonEncode({'ping': ping, 'n': await usageProofAsync(ping)});
+    final body = jsonEncode({'ping': ping, 'n': await usageProofAsync(ping, bits: proofBits)});
     await stage({'body': body, 'week': week, 'accepted': false});
     holding = false;
 

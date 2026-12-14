@@ -14,6 +14,7 @@ import 'package:opendash_companion/scooter/channel_handoff.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/theme_handoff.dart';
+import 'package:opendash_companion/usage/companion_usage.dart' show kUsageProofBits;
 
 import 'fake_adb.dart';
 
@@ -35,6 +36,10 @@ ApkInfo _info(String cert) => ApkInfo(
   versionCode: 2050,
   certSha256: [cert],
 );
+
+/// The report's proof of work at full strength (22 bits) takes seconds and,
+/// from its random start, sometimes past the test timeout on CI.
+const _proofBits = 4;
 
 void main() {
   late Directory dir;
@@ -145,11 +150,13 @@ void main() {
     late int postStatus;
     late http.Client client;
     setUp(() {
-      posts = [];
+      // This test's own list: a report still running from an earlier test
+      // can never land in it.
+      final mine = posts = <http.Request>[];
       postStatus = 204;
       client = MockClient((req) async {
         if (req.method != 'POST') return http.Response.bytes(_bytes, 200);
-        posts.add(req);
+        mine.add(req);
         return http.Response('', postStatus);
       });
     });
@@ -163,6 +170,7 @@ void main() {
       makeHome: true,
       usagePingUrl: url,
       usagePoll: Duration.zero,
+      usageProofBits: _proofBits,
     );
 
     /// An install from a file with [usage] as its report.
@@ -230,7 +238,11 @@ void main() {
           break;
         }
       }
-      expect(leadingZeroBits, greaterThanOrEqualTo(22));
+      expect(leadingZeroBits, greaterThanOrEqualTo(_proofBits));
+    });
+
+    test('a report is proved at the strength the server asks for', () {
+      expect(kUsageProofBits, 22);
     });
 
     test('the install is over before the report: it runs after, and nothing holds the rider', () async {
@@ -328,6 +340,7 @@ void main() {
       final adb = FakeAdb(answers: {accepts: answer(model: ''), 'am start': 'Status: ok'});
       final usage = companionUsageSteps(
         adb,
+        proofBits: _proofBits,
         client,
         url: url,
         poll: const Duration(milliseconds: 40),
@@ -379,7 +392,7 @@ void main() {
         answers: {'am start': 'Status: ok'},
         onShell: (cmd) => cmd == accepts ? ShellReply(output: answer(theme: ++n < 3 ? 'classic' : 'apex'), exitCode: 0) : null,
       );
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'apex')!;
+      final usage = companionUsageSteps(adb, client, proofBits: _proofBits, url: url, poll: Duration.zero, theme: 'apex')!;
       await runAll(fromFile(adb, usage));
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'apex');
@@ -396,7 +409,7 @@ void main() {
             ? ShellReply(output: ++n == 1 ? answer(theme: 'classic', model: '') : answer(theme: 'apex'), exitCode: 0)
             : null,
       );
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, theme: 'classic')!;
+      final usage = companionUsageSteps(adb, client, proofBits: _proofBits, url: url, poll: Duration.zero, theme: 'classic')!;
       await runAll(fromFile(adb, usage));
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'apex');
@@ -405,7 +418,7 @@ void main() {
 
     test('a theme the scooter never takes is waited for only to the cap, then what it has goes', () async {
       final adb = FakeAdb(answers: {accepts: answer(theme: 'classic'), 'am start': 'Status: ok'});
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, wait: const Duration(minutes: 5), theme: 'apex')!;
+      final usage = companionUsageSteps(adb, client, proofBits: _proofBits, url: url, poll: Duration.zero, wait: const Duration(minutes: 5), theme: 'apex')!;
       await runAll(fromFile(adb, usage));
       final ping = jsonDecode((jsonDecode(posts.single.body) as Map)['ping'] as String) as Map;
       expect(ping['theme'], 'classic');
@@ -420,7 +433,7 @@ void main() {
       );
       // The read cap decides here, not the clock: a loaded test run can
       // take longer than the 10 s the scooter is given.
-      final usage = companionUsageSteps(adb, client, url: url, poll: Duration.zero, wait: const Duration(minutes: 5))!;
+      final usage = companionUsageSteps(adb, client, proofBits: _proofBits, url: url, poll: Duration.zero, wait: const Duration(minutes: 5))!;
       final (_, note) = await runAll(fromFile(adb, usage));
       expect(note, 'install report: sent (204)');
       return {
@@ -447,6 +460,7 @@ void main() {
       final adb = FakeAdb(answers: {accepts: answer(), 'am start': 'Status: ok'});
       final usage = companionUsageSteps(
         adb,
+        proofBits: _proofBits,
         MockClient((_) => Completer<http.Response>().future),
         url: url,
         poll: Duration.zero,
