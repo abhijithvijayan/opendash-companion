@@ -39,6 +39,11 @@ const usagePayloadKeys = [
   'emmc_year',
   'emmc_life',
   'emmc_eol',
+  // Whether OpenDash's protections hold (OpenDash 0.6.0-beta.27 on): one
+  // word each, the same on every scooter in the same state. A companion
+  // older than this drops them; the scooter's own weekly pings carry them.
+  'fw_block',
+  'cell_fw',
 ];
 
 /// The inner `ping` of a first report for [week], from OpenDash's [payload].

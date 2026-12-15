@@ -31,6 +31,11 @@ void main() {
     expect([ping['emmc_chip'], ping['emmc_year'], ping['emmc_life'], ping['emmc_eol']], ['GX6BAB', '2023', '11', '1']);
   });
 
+  test('OpenDash\'s protections go with the rest', () {
+    final ping = jsonDecode(usagePing({'v': 2, 'fw_block': 'locked', 'cell_fw': 'on'}, '2026-W51')) as Map;
+    expect([ping['fw_block'], ping['cell_fw']], ['locked', 'on']);
+  });
+
   test('only what the server stores is forwarded', () {
     final ping = jsonDecode(
       usagePing({
