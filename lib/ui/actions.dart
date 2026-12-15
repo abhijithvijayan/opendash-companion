@@ -330,6 +330,8 @@ Future<void> installFromGitHub(
       replaceRetry: replace
           ? null
           : (op: () => op(replace: true), kind: ReplaceKind.official),
+      host: ref.read(connectionProvider).host,
+      diagnostics: ref.read(diagnosticsProvider),
     );
   }
 
@@ -558,6 +560,8 @@ Future<bool> _installPicked(
       build: info?.versionCode,
       replace: replace,
       replaceRetry: replace ? null : (op: () => op(replace: true), kind: kind),
+      host: ref.read(connectionProvider).host,
+      diagnostics: ref.read(diagnosticsProvider),
     );
     return built;
   }

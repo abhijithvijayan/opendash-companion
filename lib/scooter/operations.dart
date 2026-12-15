@@ -8,6 +8,7 @@ import 'catalog.dart';
 import 'catalog_format.dart' show flaggedFor;
 import 'diagnostics.dart';
 import 'firmware_block_cleanup.dart';
+import 'firmware_block_status.dart';
 import 'notices.dart';
 import 'helper.dart';
 import 'ids.dart';
@@ -677,6 +678,8 @@ Operation installOps(
   Duration settle = const Duration(seconds: 3),
   bool replace = false,
   ReplaceRetry? replaceRetry,
+  String? host,
+  DiagnosticsShell Function(String host) diagnostics = GrpcDiagnostics.new,
 }) => Operation(
   'Installing OpenDash',
   [
@@ -693,6 +696,8 @@ Operation installOps(
       comeBack: comeBack,
       build: build,
       settle: settle,
+      host: host,
+      diagnostics: diagnostics,
     ),
   ],
   cleanup: cleanup,
@@ -725,6 +730,8 @@ List<(OpStep, StepAction)> installSteps(
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
+  String? host,
+  DiagnosticsShell Function(String host) diagnostics = GrpcDiagnostics.new,
 }) => [
   if (replace) removeOpenDashStep(adb),
   // The display density is left alone. The stock software sets it as an
@@ -761,6 +768,9 @@ List<(OpStep, StepAction)> installSteps(
   if (channel != null && !channel.beforeLaunch) channel.step,
   if (theme != null && !theme.beforeLaunch) theme.step,
   if (themePack != null) themePack.step,
+  // Last: OpenDash puts its block on Ola's updates a few seconds after it
+  // starts, and the check waits for it.
+  if (host != null) firmwareCheckStep(host, diagnostics),
 ];
 
 (OpStep, StepAction) launchStep(

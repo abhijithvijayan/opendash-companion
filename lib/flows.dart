@@ -8,6 +8,7 @@ import 'adb/adb.dart';
 import 'adb/adb_api.g.dart';
 import 'releases/release.dart';
 import 'releases/verify.dart';
+import 'scooter/diagnostics.dart';
 import 'scooter/ids.dart';
 import 'scooter/operations.dart';
 import 'scooter/parse.dart';
@@ -143,6 +144,8 @@ Operation githubInstallOps(
   int usageProofBits = kUsageProofBits,
   bool replace = false,
   ReplaceRetry? replaceRetry,
+  String? host,
+  DiagnosticsShell Function(String host) diagnostics = GrpcDiagnostics.new,
 }) {
   late String path;
   final usage = companionUsageSteps(
@@ -172,6 +175,8 @@ Operation githubInstallOps(
         comeBack: comeBack,
         build: r.build,
         settle: settle,
+        host: host,
+        diagnostics: diagnostics,
       ),
     ],
     cleanup: () async {
