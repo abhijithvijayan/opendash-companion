@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 import '../adb/adb.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
+import '../scooter/firmware_block_status.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
@@ -612,6 +613,7 @@ class _StatusCard extends ConsumerWidget {
           const SizedBox(height: 4),
           InfoRow('Home screen', status.openDashIsHome ? 'OpenDash' : 'Stock dashboard'),
           InfoRow('Latest release', latest?.version ?? '—'),
+          const _FirmwareBlockRow(),
           if (canSwitch)
             Align(
               alignment: Alignment.centerRight,
@@ -627,6 +629,19 @@ class _StatusCard extends ConsumerWidget {
         ]),
       ),
     );
+  }
+}
+
+/// Quiet: read when the scooter connects and after each operation, and
+/// hidden where the phone can't read it.
+class _FirmwareBlockRow extends ConsumerWidget {
+  const _FirmwareBlockRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = firmwareBlockRowText(ref.watch(firmwareBlockStatusProvider).value);
+    if (text == null) return const SizedBox.shrink();
+    return InfoRow('Ola firmware updates', text, key: const ValueKey('firmware-block-row'));
   }
 }
 

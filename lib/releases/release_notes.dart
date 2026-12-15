@@ -14,6 +14,7 @@ const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
     ReleaseNoteSection('Firmware updates', [
       'Uninstall OpenDash takes OpenDash\'s firmware block off first, so Ola\'s updates work again on the stock dashboard.',
       'OTA Shield is retired: OpenDash keeps Ola\'s updates off by itself now.',
+      'After installing or updating OpenDash, the Companion checks that Ola\'s firmware updates are blocked, and the scooter screen shows it.',
     ]),
   ],
   '0.5.4-beta.10': [

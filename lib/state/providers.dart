@@ -12,6 +12,8 @@ import '../flows.dart';
 import '../releases/background.dart' show dropSuperseded, heldBuild;
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
+import '../scooter/diagnostics.dart';
+import '../scooter/firmware_block_status.dart';
 import '../scooter/operations.dart';
 import 'notices.dart';
 import '../report/app_log.dart';
@@ -797,3 +799,22 @@ String describeOperation(
         '${st.detail == null ? '' : ': ${st.detail}'}'
         '${st.cause == null ? '' : ' [${maskAddresses(st.cause!)}]'}',
 ].join('\n');
+
+/// What [diagnosticsProvider] gives. The tests' config swaps it for a fake
+/// service that can't be reached: a real channel leaves timers behind.
+DiagnosticsShell Function(String host) defaultDiagnostics = GrpcDiagnostics.new;
+
+/// The head unit's root diagnostics service, by host.
+final diagnosticsProvider = Provider<DiagnosticsShell Function(String host)>((ref) => defaultDiagnostics);
+
+/// Whether Ola's firmware updates are blocked on the connected scooter: read
+/// once when it connects and again after each status read (an operation
+/// ends with one), never polled. Null while nothing is connected.
+final firmwareBlockStatusProvider = FutureProvider.autoDispose<FirmwareBlockState?>((ref) async {
+  final host = ref.watch(connectionProvider.select((c) => c.connected ? c.host : null));
+  final status = ref.watch(connectionProvider.select((c) => c.status));
+  if (host == null || status == null) return null;
+  final state = await readFirmwareBlockAt(host, ref.read(diagnosticsProvider));
+  ref.read(appLogProvider).add('firmware block: ${state.name}');
+  return state;
+});
