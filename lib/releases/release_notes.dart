@@ -10,6 +10,11 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.13': [
+    ReleaseNoteSection('Under the hood', [
+      'Groundwork ahead of the 0.6.0 release; nothing changes for you here.',
+    ]),
+  ],
   '0.5.4-beta.12': [
     ReleaseNoteSection('Themes', [
       'Themes you make are checked for OpenDash 0.6.0-beta.28, where the mode reads SMART PARK during Smart park.',
