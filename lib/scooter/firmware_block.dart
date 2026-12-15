@@ -75,18 +75,27 @@ class FirmwareBlock {
   static String saved(String data) => '$data.opendash-stock';
   static String absent(String data) => '$data.opendash-absent';
 
-  /// Unlocks a copy already locked, keeps the original beside it once (or
-  /// marks that there was none, the Gen 3 default), writes [blocked] next to
-  /// it, swaps it in, and locks it (`chattr +i`): HOTA's own rewrite from a
-  /// cloud config command then fails, caught and logged by HOTA
+  /// Takes the lock off ([lockCommand]'s). `toybox` by name: Android 10
+  /// has the command in toybox but no `chattr` link (the api29 emulator,
+  /// 2026-12-15). Sent apart from the edit, and its failure tolerated: a
+  /// head unit that cannot lock still gets the block.
+  static String unlockCommand(List<String> paths) => 'toybox chattr -i ${_data(paths)}';
+
+  /// Locks the copy (`chattr +i`): HOTA's own rewrite from a cloud config
+  /// command then fails, caught and logged by HOTA
   /// (`ConfigUpdateController.writeConfigsToFile`), and the block holds.
+  static String lockCommand(List<String> paths) => 'toybox chattr +i ${_data(paths)}';
+
+  /// The edit, sent unlocked ([unlockCommand] first) and stopped at the
+  /// first failure: keeps the original beside it once (or marks that there
+  /// was none, the Gen 3 default), writes [blocked] next to it and swaps it
+  /// in. [lockCommand] after.
   static List<String> blockCommands(List<String> paths, {required bool dataExists, required bool saved, required String blocked}) {
     final data = _data(paths);
     final dir = data.substring(0, data.lastIndexOf('/'));
     final b64 = base64.encode(utf8.encode(blocked));
     return [
       if (!dataExists) 'mkdir -p $dir',
-      if (dataExists) 'chattr -i $data',
       // -n: never over a kept original, whatever [saved] says (a blocked
       // copy once overwrote it on the emulator when told it was not kept).
       if (dataExists && !saved) 'cp -np $data ${FirmwareBlock.saved(data)}',
@@ -95,18 +104,16 @@ class FirmwareBlock {
       // HOTA itself leaves the file world-readable (chmod 777).
       'chmod 777 $data.opendash-new',
       'mv $data.opendash-new $data',
-      'chattr +i $data',
     ];
   }
 
-  /// Unlocks, then puts the original back ([saved]), or removes the copy
-  /// OpenDash made where there was none ([absent]): HOTA reads the /vendor
-  /// copy again. With neither, only the lock comes off: a file OpenDash did
-  /// not make is never deleted (on a Gen 1 it is Ola's own).
+  /// After [unlockCommand]: puts the original back ([saved]), or removes the
+  /// copy OpenDash made where there was none ([absent]): HOTA reads the
+  /// /vendor copy again. With neither there is nothing to put back: a file
+  /// OpenDash did not make is never deleted (on a Gen 1 it is Ola's own).
   static List<String> releaseCommands(List<String> paths, {required bool saved, required bool absent}) {
     final data = _data(paths);
     return [
-      'chattr -i $data',
       if (saved) 'mv ${FirmwareBlock.saved(data)} $data',
       if (!saved && absent) 'rm $data',
       if (!saved && absent) 'rm ${FirmwareBlock.absent(data)}',
@@ -120,7 +127,7 @@ class FirmwareBlock {
     return [
       'cat $data',
       'cat ${paths[1]}',
-      'lsattr $data',
+      'toybox lsattr $data',
       'ls ${saved(data)}',
       'ls ${absent(data)}',
     ];

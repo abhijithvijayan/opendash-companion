@@ -38,7 +38,7 @@ void main() {
     expect(_step(steps, 'uninstall').state, StepState.done);
     expect(diag.files.keys, [_gen3Vendor]);
     expect(diag.locked, isEmpty);
-    expect(diag.writes, FirmwareBlock.releaseCommands([_gen3, _gen3Vendor], saved: false, absent: true));
+    expect(diag.writes, [FirmwareBlock.unlockCommand([_gen3, _gen3Vendor]), ...FirmwareBlock.releaseCommands([_gen3, _gen3Vendor], saved: false, absent: true)]);
     expect(diag.closed, isTrue);
   });
 
@@ -88,13 +88,13 @@ void main() {
     final diag = FakeDiagnostics(
       files: {_gen3: ServicesConfig.blockedText(_stock)!, _gen3Vendor: _stock, FirmwareBlock.absent(_gen3): ''},
       locked: {_gen3},
-      failOn: (c) => c.startsWith('chattr -i'),
+      failOn: (c) => c.startsWith('toybox chattr -i'),
     );
     final steps = await _uninstall(diag);
     expect(_step(steps, 'firmware').state, StepState.warning);
     expect(_step(steps, 'firmware').detail, kFirmwareBlockStays);
     expect(_step(steps, 'uninstall').state, StepState.done);
-    expect(diag.writes, ['chattr -i $_gen3']);
+    expect(diag.writes, ['toybox chattr -i $_gen3', 'rm $_gen3'], reason: 'the unlock failing is tolerated; the locked file then refuses the rm');
     expect(diag.files.containsKey(_gen3), isTrue);
   });
 
