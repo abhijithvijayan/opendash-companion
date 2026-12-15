@@ -15,14 +15,14 @@ class FakeDiagnostics implements DiagnosticsShell {
   bool closed = false;
 
   static const _writes = {'chattr', 'mv', 'rm', 'cp', 'touch', 'mkdir', 'sh', 'chmod'};
-  List<String> get writes => [for (final c in log) if (_writes.contains(c.split(' ').first)) c];
+  List<String> get writes => [for (final c in log) if (_writes.contains(c.replaceFirst('toybox ', '').split(' ').first)) c];
 
   @override
   Future<DiagReply> run(String command) async {
     if (unavailable != null) throw DiagnosticsUnavailable(unavailable!);
     log.add(command);
     if (failOn?.call(command) ?? false) return (ok: false, message: 'refused');
-    final a = command.split(' ');
+    final a = command.replaceFirst('toybox ', '').split(' ');
     const no = (ok: false, message: '');
     switch (a.first) {
       case 'cat':

@@ -36,6 +36,9 @@ Future<String> releaseFirmwareBlock(DiagnosticsShell shell) async {
     final found = await _read(shell, paths);
     if (!_any(found)) continue;
     var ran = true;
+    // Apart, its failure tolerated: a head unit that cannot lock has no
+    // lock to take off (Android 10 has chattr only in toybox).
+    await shell.run(FirmwareBlock.unlockCommand(paths));
     for (final c in FirmwareBlock.releaseCommands(paths, saved: found.saved, absent: found.absent)) {
       if (!(await shell.run(c)).ok) {
         ran = false;
