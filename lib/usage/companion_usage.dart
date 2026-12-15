@@ -44,6 +44,10 @@ const usagePayloadKeys = [
   // older than this drops them; the scooter's own weekly pings carry them.
   'fw_block',
   'cell_fw',
+  // Which update source last reached OpenDash (0.6.0-beta.29 on): a short
+  // label (gh, mirror1.., ip1.., cat, none), never an address. Forwarded as
+  // OpenDash published it.
+  'upd_src',
 ];
 
 /// The inner `ping` of a first report for [week], from OpenDash's [payload].
