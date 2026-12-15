@@ -6,7 +6,8 @@ enum BindKind { text, fraction }
 /// One readout a pack may draw, by name. Core formats it, colours its states
 /// and rebuilds it; a pack can only place it.
 class PackBinding {
-  const PackBinding(this.kind, this.faces, {this.widest, this.figure = false, this.stateColoured = false, this.onlyInside, this.roles = const []});
+  const PackBinding(this.kind, this.faces,
+      {this.widest, this.figure = false, this.stateColoured = false, this.onlyInside, this.roles = const [], this.shrinks = false});
   final BindKind kind;
   final Set<PackFace> faces;
 
@@ -27,14 +28,28 @@ class PackBinding {
   /// The control a binding is drawn inside, and nowhere else: the kit has no
   /// tap-less form of the trip or the temperatures.
   final String? onlyInside;
+
+  /// [widest] may be drawn smaller to fit its rect, as core draws any text
+  /// that is not free (`PackFace`, a scale-down fit), so long as it stays
+  /// at or above the text floor. The mode slot's SMART PARK (0.6.0-beta.28)
+  /// is wider than the CHARGING packs were made for; held to the full size
+  /// it set aside every pack the companion had made.
+  final bool shrinks;
 }
 
 const _dash = {PackFace.dash, PackFace.charging};
 const _charging = {PackFace.charging};
 const _lock = {PackFace.lock};
 
-PackBinding _t(String? widest, {Set<PackFace> faces = _dash, bool figure = false, bool state = false, String? inside, List<String> roles = const []}) =>
-    PackBinding(BindKind.text, faces, widest: widest, figure: figure, stateColoured: state, onlyInside: inside, roles: roles);
+PackBinding _t(String? widest,
+        {Set<PackFace> faces = _dash,
+        bool figure = false,
+        bool state = false,
+        String? inside,
+        List<String> roles = const [],
+        bool shrinks = false}) =>
+    PackBinding(BindKind.text, faces,
+        widest: widest, figure: figure, stateColoured: state, onlyInside: inside, roles: roles, shrinks: shrinks);
 PackBinding _f({Set<PackFace> faces = _dash}) => PackBinding(BindKind.fraction, faces);
 
 /// Every readout a pack may bind. Held to `readouts.dart` by
@@ -54,7 +69,7 @@ final packBindings = <String, PackBinding>{
   'power.shortWord': _t('REGEN', state: true, roles: ['charging']),
   'power.fraction': _f(),
   'power.limitedWord': _t('LIMITED', state: true),
-  'mode.label': _t('CHARGING'),
+  'mode.label': _t('SMART PARK', shrinks: true),
   'battery.soc': _t('99.9%', figure: true, state: true),
   'battery.value': _t('99.9', figure: true, state: true, roles: ['charging']),
   'battery.level': _f(),

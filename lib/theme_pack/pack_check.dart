@@ -1090,6 +1090,18 @@ class _Check {
       s = Size(s.width + suffix.gap + u.width, math.max(s.height, u.height));
     }
     final shrinks = waived(PackWaiver.shrinksToFit);
+    final fits = e is PackReadout && packBindings[e.bind]!.shrinks;
+    if (fits && !free && !shrinks && s.width > p.rect.width + 0.5 && s.height <= p.rect.height + 0.5) {
+      final drawn = size * p.rect.width / s.width;
+      if (drawn < PackCore.textFloor) {
+        refuse(
+          PackRule.textFit,
+          e.path,
+          '"${text.replaceAll('\n', ' / ')}" fits the ${p.rect.width.floor()} px rect only at ${drawn.toStringAsFixed(1)} px; text is at least ${PackCore.textFloor.toStringAsFixed(0)} anywhere.',
+        );
+      }
+      return;
+    }
     if (s.height > p.rect.height + 0.5 ||
         (!free && !shrinks && s.width > p.rect.width + 0.5)) {
       refuse(
