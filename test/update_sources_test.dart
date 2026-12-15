@@ -61,6 +61,27 @@ void main() {
     }
   });
 
+  test('a build may carry several pinned IP mirrors as a JSON array; unpinned ones are dropped', () {
+    final a = 'aa' * 32, b = 'bb' * 32;
+    expect(
+      builtInSources('[{"url":"https://198.51.100.7/gh","certSha256":"$a"},'
+          '{"url":"https://203.0.113.9/gh","certSha256":"$b"}]'),
+      [
+        const UpdateSource(_gh),
+        const UpdateSource(kMirrorBase),
+        UpdateSource('https://198.51.100.7/gh', certSha256: a),
+        UpdateSource('https://203.0.113.9/gh', certSha256: b),
+      ],
+    );
+    // a named (unpinned) entry in the array is not trusted as a bare-IP source
+    expect(
+      builtInSources('[{"url":"https://198.51.100.7/gh","certSha256":"$a"},{"url":"https://example.com/gh"}]'),
+      [const UpdateSource(_gh), const UpdateSource(kMirrorBase), UpdateSource('https://198.51.100.7/gh', certSha256: a)],
+    );
+    expect(builtInSources('[{"url":"https://198.51.100.7/gh"}]'), hasLength(2));
+    expect(builtInSources('[]'), hasLength(2));
+  });
+
   test('the last source that answered goes first, the rest in list order', () {
     expect(sourceOrder(['a', 'b', 'c'], 'b'), ['b', 'a', 'c']);
     expect(sourceOrder(['a', 'b', 'c'], null), ['a', 'b', 'c']);

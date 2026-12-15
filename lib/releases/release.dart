@@ -98,20 +98,23 @@ const kMirrorBase = String.fromEnvironment('UPDATE_MIRROR', defaultValue: 'https
 /// others (`updateSources`).
 final kBuiltInSources = builtInSources(const String.fromEnvironment('UPDATE_IP_SOURCE'));
 
-/// GitHub, the mirror, and [ipSource] third when a build carries one: the
-/// catalogue's object form, `{"url": "https://<ip>/gh", "certSha256": …}`,
-/// pinned to its certificate. One that does not read is left out.
+/// GitHub, the mirror, and the pinned bare-IP mirror(s) a build carries in
+/// [ipSource]: one object `{"url": "https://<ip>/gh", "certSha256": …}` or a
+/// JSON array of them, injected by the release workflow from a secret so the
+/// addresses are not in the source. Only entries with a pin are kept (a bare
+/// IP is never trusted by name); one that does not read is left out.
 List<UpdateSource> builtInSources(String ipSource) {
-  UpdateSource? ip;
+  final ips = <UpdateSource>[];
   if (ipSource.isNotEmpty) {
     try {
-      final read = readUpdateSources([jsonDecode(ipSource)]);
-      if (read != null && read.single.certSha256 != null) ip = read.single;
+      final m = jsonDecode(ipSource);
+      final read = readUpdateSources(m is List ? m : [m]);
+      if (read != null) ips.addAll(read.where((s) => s.certSha256 != null));
     } on FormatException {
-      ip = null;
+      // a source that does not read is left out
     }
   }
-  return List.unmodifiable([const UpdateSource(_github), const UpdateSource(kMirrorBase), ?ip]);
+  return List.unmodifiable([const UpdateSource(_github), const UpdateSource(kMirrorBase), ...ips]);
 }
 
 /// [lastGood] first when it is still listed, then the rest in list order.

@@ -36,6 +36,11 @@ void main() {
     expect([ping['fw_block'], ping['cell_fw']], ['locked', 'on']);
   });
 
+  test('OpenDash\'s update-source label is forwarded as published', () {
+    final ping = jsonDecode(usagePing({'v': 2, 'upd_src': 'ip1'}, '2026-W51')) as Map;
+    expect(ping['upd_src'], 'ip1');
+  });
+
   test('only what the server stores is forwarded', () {
     final ping = jsonDecode(
       usagePing({
