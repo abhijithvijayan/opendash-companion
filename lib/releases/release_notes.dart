@@ -10,84 +10,25 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
-  '0.5.4-beta.13': [
-    ReleaseNoteSection('Under the hood', [
-      'Groundwork ahead of the 0.6.0 release; nothing changes for you here.',
+  // What changed since 0.5.3. A beta's entry goes when its stable is made.
+  '0.5.4': [
+    ReleaseNoteSection('Ready for OpenDash 0.6.0', [
+      'Update OpenDash from this app and your theme comes along. The newest version is always the one sent.',
+      'After an install or update, the Companion checks that Ola\'s firmware updates are blocked, where your scooter allows it, and shows it on the scooter screen.',
+      'Uninstall OpenDash takes that block off first, so Ola\'s updates work again on the stock dashboard.',
     ]),
-  ],
-  '0.5.4-beta.12': [
+    ReleaseNoteSection('Make a theme from your photos', [
+      'One theme from up to eight photos, from your gallery, a zip, a folder or a link. On the scooter, each picture brings its own colours.',
+      'It is checked before it is sent: the layout, the palette and the dimming that keep every reading clear are found for you.',
+      'It is a theme of its own. Classic and the others stay as they are.',
+    ]),
     ReleaseNoteSection('Themes', [
-      'Themes you make are checked for OpenDash 0.6.0-beta.28, where the mode reads SMART PARK during Smart park.',
+      'Browse, send and rate gallery themes in one place. Link with the scooter, and your rating is the same on both.',
     ]),
-  ],
-  '0.5.4-beta.11': [
-    ReleaseNoteSection('Firmware updates', [
-      'Uninstall OpenDash takes OpenDash\'s firmware block off first, so Ola\'s updates work again on the stock dashboard.',
-      'OTA Shield is retired: OpenDash keeps Ola\'s updates off by itself now.',
-      'After installing or updating OpenDash, the Companion checks that Ola\'s firmware updates are blocked, and the scooter screen shows it.',
-    ]),
-  ],
-  '0.5.4-beta.10': [
-    ReleaseNoteSection('Scooter memory', [
-      'When the scooter is low on memory, a card names the apps using most of it, with a button to close them.',
-      'Restart OpenDash checks memory first and offers to close the apps using it, so OpenDash does not open to a blank screen.',
-    ]),
-    ReleaseNoteSection('Updating OpenDash', [
-      'Only the newest OpenDash is sent to the scooter; an older build kept from before is let go once a newer one is out.',
-      'On the beta channel, a newer release that cannot be read stops the check instead of offering an older one in its place.',
-      'Update notices follow the scooter\'s own channel, beta or stable.',
-    ]),
-  ],
-  '0.5.4-beta.9': [
-    ReleaseNoteSection('Connecting', [
-      'Type the scooter\'s MAC address when your phone\'s hotspot lists it without an IP: the companion finds it on each of the phone\'s networks and remembers it.',
-    ]),
-    ReleaseNoteSection('Apps', [
-      'After an app from your phone is installed on the scooter, the permissions it asks for are listed, and allowed only when you tap Allow. Not now allows nothing; the app can still ask on the scooter.',
-    ]),
-  ],
-  '0.5.4-beta.8': [
-    ReleaseNoteSection('Photo themes', [
-      'Make a theme is first on the Themes tab.',
-      'Photo themes are checked the way OpenDash 0.6.0-beta.22 draws them: labels over the photo stay readable, and red warnings on the lock screen get a solid backing where needed.',
-    ]),
-    ReleaseNoteSection('Theme ratings', [
-      'The rating card says why a theme can\'t be rated, and what to do when linking with the scooter fails.',
-    ]),
-  ],
-  '0.5.4-beta.7': [
-    ReleaseNoteSection('Photo themes', [
-      'Make one theme from up to eight photos; on the scooter, pick a picture and its colours come with it.',
-      'Add photos from your gallery, a zip or folder you downloaded, or a link.',
-      'Find pictures lists places with free pictures; they open in your browser.',
-      'Day colours stay readable over bright and busy photos, without darkening them.',
-      'The lock screen shows the picture you picked.',
-    ]),
-    ReleaseNoteSection('Theme sources', [
-      'The same source written two ways is added only once.',
-    ]),
-  ],
-  '0.5.4-beta.6': [
-    ReleaseNoteSection('Wallpaper themes', [
-      'The editor finds a readable layout and palette for more photos.',
-      'Auto dimming uses only what is needed to keep dashboard readings clear.',
-    ]),
-  ],
-  '0.5.4-beta.5': [
-    ReleaseNoteSection('Wallpaper themes', [
-      'Photo First layouts keep the speed, mode, battery and Trunk controls clear.',
-    ]),
-  ],
-  '0.5.4-beta.4': [
-    ReleaseNoteSection('Wallpaper themes', [
-      'Create a separate theme from your photo; Classic and Apex stay untouched.',
-      'Choose Balanced or Photo First, set light and dark palettes, and put the photo on the dashboard, lock screen, or both.',
-      'Check the crop and contrast before sending. After a successful trial send, view a read-only scooter screen capture that refreshes about every two seconds.',
-      'Restore bundled Classic clears legacy wallpaper overrides and preserves saved pictures.',
-    ]),
-    ReleaseNoteSection('Theme ratings and browsing', [
-      'Rate once, then edit the same vote in Companion and OpenDash after pairing.',
-      'Preview and install gallery themes as separate themes.',
+    ReleaseNoteSection('Connecting and your scooter', [
+      'When your phone\'s hotspot lists the scooter without an IP, type its MAC address: the Companion finds it and remembers it.',
+      'Low on memory? A card names the apps using most of it, with a button to close them.',
+      'After you install an app from your phone, its permissions are listed, and allowed only when you tap Allow.',
     ]),
   ],
 };
