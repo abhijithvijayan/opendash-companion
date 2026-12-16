@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.14': [
+    ReleaseNoteSection('Firmware updates', [
+      'For OpenDash 0.6.0-beta.30, which fixes the block on Ola\'s firmware updates: it did not take on the scooters before.',
+      'After an install, the Companion says when it is waiting for OpenDash to block Ola\'s firmware updates, and tells you if the connection to the scooter drops.',
+    ]),
+  ],
   // What changed since 0.5.3. A beta's entry goes when its stable is made.
   '0.5.4': [
     ReleaseNoteSection('Ready for OpenDash 0.6.0', [

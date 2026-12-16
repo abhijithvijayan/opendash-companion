@@ -36,22 +36,30 @@ class ServicesConfig {
     }
   }
 
-  /// [text] with the two thresholds at [blockedAt] and every other byte as
-  /// it was: other services read the same file (watchdog timings, the
-  /// nightly restart, the support number). Null when [text] is not one
-  /// [parse] reads.
-  static String? blockedText(String text) {
-    if (parse(text) == null) return null;
-    return text
-        .replaceFirstMapped(_download, (m) => '${m[1]}$blockedAt')
-        .replaceFirstMapped(_install, (m) => '${m[1]}$blockedAt');
+  /// Whether [edited] is [original] with the two thresholds at [blockedAt]
+  /// and nothing else changed: other services read the same file (watchdog
+  /// timings, the nightly restart, the support number). What the head unit
+  /// wrote is held to this before it replaces Ola's copy.
+  static bool onlyBlocked(String original, String edited) {
+    if (parse(original) == null || !(parse(edited)?.blocked ?? false)) return false;
+    String levelled(String text) {
+      final doc = jsonDecode(text) as Map;
+      (doc['otam'] as Map)
+        ..['ota_download_threshold_soc'] = blockedAt
+        ..['ota_install_threshold_soc'] = blockedAt;
+      return jsonEncode(doc);
+    }
+
+    return levelled(original) == levelled(edited);
   }
 }
 
 /// The commands that put the block on and take it off, through the head
 /// unit's diagnostics service (`RecoveryService`), which runs each split at
-/// spaces with no shell. Only the profiles' own paths, and the file's
-/// content only as base64. Which to send, and when, is the notifier's
+/// spaces with no shell. Only the profiles' own paths, and only file tools:
+/// a shell writing the file (`sh -c ...>file`) failed on every scooter that
+/// tried, Gen 1 to 3, while `cp` beside it worked (Gen 3 log, 2026-12-16).
+/// Which to send, and when, is the notifier's
 /// (`lib/state/firmware_block_state.dart`).
 class FirmwareBlock {
   static const _known = {
@@ -86,26 +94,45 @@ class FirmwareBlock {
   /// (`ConfigUpdateController.writeConfigsToFile`), and the block holds.
   static String lockCommand(List<String> paths) => 'toybox chattr +i ${_data(paths)}';
 
-  /// The edit, sent unlocked ([unlockCommand] first) and stopped at the
-  /// first failure: keeps the original beside it once (or marks that there
-  /// was none, the Gen 3 default), writes [blocked] next to it and swaps it
-  /// in. [lockCommand] after.
-  static List<String> blockCommands(List<String> paths, {required bool dataExists, required bool saved, required String blocked}) {
+  static String edited(String data) => '$data.opendash-new';
+
+  /// One threshold to 101, whatever it was; a quoted number keeps its quotes.
+  static String _raise(String key) => 's/("$key"[^0-9]*)[0-9]+/\\1${ServicesConfig.blockedAt}/';
+
+  /// The edited copy, made beside the file and not yet in force: keeps the
+  /// original once (or marks that there was none, the Gen 3 default), copies
+  /// the file in force and raises the two thresholds in the copy. Stopped at
+  /// the first failure. [readEditedCommand] then, and [swapCommands] only
+  /// when it reads as [ServicesConfig.onlyBlocked].
+  static List<String> editCommands(List<String> paths, {required bool dataExists, required bool saved}) {
     final data = _data(paths);
     final dir = data.substring(0, data.lastIndexOf('/'));
-    final b64 = base64.encode(utf8.encode(blocked));
     return [
       if (!dataExists) 'mkdir -p $dir',
       // -n: never over a kept original, whatever [saved] says (a blocked
       // copy once overwrote it on the emulator when told it was not kept).
       if (dataExists && !saved) 'cp -np $data ${FirmwareBlock.saved(data)}',
       if (!dataExists && !saved) 'touch ${absent(data)}',
-      'sh -c echo\${IFS}$b64|base64\${IFS}-d>$data.opendash-new',
-      // HOTA itself leaves the file world-readable (chmod 777).
-      'chmod 777 $data.opendash-new',
-      'mv $data.opendash-new $data',
+      'cp ${dataExists ? data : paths[1]} ${edited(data)}',
+      'toybox sed -i -E -e ${_raise('ota_download_threshold_soc')} -e ${_raise('ota_install_threshold_soc')} ${edited(data)}',
     ];
   }
+
+  static String readEditedCommand(List<String> paths) => 'cat ${edited(_data(paths))}';
+
+  /// Puts the edited copy in force, unlocked ([unlockCommand] first);
+  /// [lockCommand] after.
+  static List<String> swapCommands(List<String> paths) {
+    final data = _data(paths);
+    return [
+      // HOTA itself leaves the file world-readable (chmod 777).
+      'chmod 777 ${edited(data)}',
+      'mv ${edited(data)} $data',
+    ];
+  }
+
+  /// An edited copy that is not used is not left behind.
+  static String dropEditedCommand(List<String> paths) => 'rm -f ${edited(_data(paths))}';
 
   /// After [unlockCommand]: puts the original back ([saved]), or removes the
   /// copy OpenDash made where there was none ([absent]): HOTA reads the

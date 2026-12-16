@@ -24,9 +24,14 @@ Future<List<OpStep>> _uninstall(FakeDiagnostics diag, {FakeAdb? adb}) => uninsta
 
 OpStep _step(List<OpStep> steps, String id) => steps.firstWhere((s) => s.id == id);
 
+/// [text] with both thresholds at 101, as OpenDash leaves the file.
+String _blockedText(String text) => text
+    .replaceFirstMapped(RegExp(r'("ota_download_threshold_soc"[^0-9]*)[0-9]+'), (m) => '${m[1]}101')
+    .replaceFirstMapped(RegExp(r'("ota_install_threshold_soc"[^0-9]*)[0-9]+'), (m) => '${m[1]}101');
+
 void main() {
   test('a Gen 3 block with no original is taken off: the copy and the marker go', () async {
-    final blocked = ServicesConfig.blockedText(_stock)!;
+    final blocked = _blockedText(_stock);
     final diag = FakeDiagnostics(
       files: {_gen3: blocked, _gen3Vendor: _stock, FirmwareBlock.absent(_gen3): ''},
       locked: {_gen3},
@@ -44,7 +49,7 @@ void main() {
 
   test('a Gen 1 block with a kept original puts the original back', () async {
     final diag = FakeDiagnostics(
-      files: {_gen1: ServicesConfig.blockedText(_stock)!, _gen1Vendor: _stock, FirmwareBlock.saved(_gen1): _stock},
+      files: {_gen1: _blockedText(_stock), _gen1Vendor: _stock, FirmwareBlock.saved(_gen1): _stock},
       locked: {_gen1},
     );
     final steps = await _uninstall(diag);
@@ -86,7 +91,7 @@ void main() {
 
   test('a release that fails stops at the failure, warns, and the uninstall goes on', () async {
     final diag = FakeDiagnostics(
-      files: {_gen3: ServicesConfig.blockedText(_stock)!, _gen3Vendor: _stock, FirmwareBlock.absent(_gen3): ''},
+      files: {_gen3: _blockedText(_stock), _gen3Vendor: _stock, FirmwareBlock.absent(_gen3): ''},
       locked: {_gen3},
       failOn: (c) => c.startsWith('toybox chattr -i'),
     );
