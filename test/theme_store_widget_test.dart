@@ -263,7 +263,7 @@ void main() {
       await open(t, OpenPackScreen(initial: minimal));
       await tapOn(t, find.byKey(const ValueKey('send-pack')));
       expect(find.text('Send anyway?'), findsNothing);
-      expect(find.textContaining('0.6.0-beta.10 or later'), findsOneWidget);
+      expect(find.textContaining('0.6.0 or later'), findsOneWidget);
       expect(adb.log.where((l) => l.contains('theme-pack')), isEmpty);
     },
   );

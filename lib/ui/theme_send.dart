@@ -35,7 +35,7 @@ Future<bool> _canSend(BuildContext context, WidgetRef ref) async {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Update OpenDash on the scooter to 0.6.0-beta.10 or later to send it themes.',
+          'Update OpenDash on the scooter to 0.6.0 or later to send it themes.',
         ),
       ),
     );
@@ -45,7 +45,7 @@ Future<bool> _canSend(BuildContext context, WidgetRef ref) async {
     context,
     title: 'Send anyway?',
     body:
-        'This phone cannot tell which OpenDash the scooter has. If it is older than 0.6.0-beta.10 it cannot take themes, '
+        'This phone cannot tell which OpenDash the scooter has. If it is older than 0.6.0 it cannot take themes, '
         'and nothing changes on the scooter until OpenDash is updated.',
     confirm: 'Send',
   );
