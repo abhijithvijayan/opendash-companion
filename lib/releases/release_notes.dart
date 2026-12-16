@@ -15,6 +15,7 @@ const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
     ReleaseNoteSection('Ready for OpenDash 0.6.0', [
       'Update OpenDash from this app and your theme comes along. The newest version is always the one sent.',
       'After an install or update, the Companion checks that Ola\'s firmware updates are blocked, where your scooter allows it, and shows it on the scooter screen.',
+      'After an install, the Companion says when it is waiting for OpenDash to block Ola\'s firmware updates, and tells you if the connection to the scooter drops.',
       'Uninstall OpenDash takes that block off first, so Ola\'s updates work again on the stock dashboard.',
     ]),
     ReleaseNoteSection('Make a theme from your photos', [
