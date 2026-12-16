@@ -67,6 +67,8 @@ class AboutScreen extends ConsumerWidget {
                 _NotifyToggle(),
                 const Divider(indent: 56),
                 const _SendToggle(),
+                const Divider(indent: 56),
+                const _LinkToggle(),
               ],
             ),
           ),
@@ -249,6 +251,37 @@ class _SendToggleState extends ConsumerState<_SendToggle> {
       onChanged: (v) {
         setState(() => _on = v);
         ref.read(prefsProvider).setSendInBackground(v);
+      },
+    );
+  }
+}
+
+/// Over-the-air updates: lets the scooter pull OpenDash updates over its own
+/// mobile data when it isn't on Wi-Fi. On by default, used only as a fallback
+/// to the usual Wi-Fi/hotspot path, and plainly shown here so the rider can
+/// turn it off.
+class _LinkToggle extends ConsumerStatefulWidget {
+  const _LinkToggle();
+
+  @override
+  ConsumerState<_LinkToggle> createState() => _LinkToggleState();
+}
+
+class _LinkToggleState extends ConsumerState<_LinkToggle> {
+  late bool _on = ref.read(prefsProvider).linkForUpdates;
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      key: const ValueKey('about-link-for-updates'),
+      secondary: const Icon(Icons.cloud_sync_outlined),
+      title: const Text('Over-the-air updates'),
+      subtitle: const Text(
+          "Let your scooter get OpenDash updates over its own mobile data when it's not on Wi-Fi"),
+      value: _on,
+      onChanged: (v) {
+        setState(() => _on = v);
+        ref.read(prefsProvider).setLinkForUpdates(v);
       },
     );
   }

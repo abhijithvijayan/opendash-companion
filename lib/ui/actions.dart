@@ -6,12 +6,15 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../adb/adb_api.g.dart';
 import '../flows.dart';
+import '../link/link_config.dart';
+import '../link/link_service.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart';
 import '../scooter/apk_signer.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/inbox_handoff.dart';
+import '../scooter/link_handoff.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/memory.dart';
 import '../scooter/operations.dart';
@@ -217,6 +220,42 @@ HandoffStep? _termsStep(WidgetRef ref, int? build, {bool replace = false}) {
   );
 }
 
+/// The over-the-air update link handed over with an install, so the scooter can
+/// keep OpenDash up to date on its own data later. [config] is resolved before
+/// the install starts (over the phone's own data); a disabled toggle hands over
+/// only that, telling OpenDash to keep the link down.
+HandoffStep? _linkStep(WidgetRef ref, LinkConfig? config, {bool replace = false}) {
+  final status = _statusFor(ref, replace);
+  if (status == null) return null;
+  final enabled = ref.read(prefsProvider).linkForUpdates;
+  return linkHandoffStep(
+    ref.read(adbProvider),
+    enabled: enabled,
+    config: enabled ? config : null,
+    inboxThere: status.accepts != null,
+  );
+}
+
+/// Fetches the current link config to provision onto the scooter. Null when the
+/// rider turned the link off or the build carries no control-plane URL/key;
+/// never throws (a control-plane problem just means no config this time).
+Future<LinkConfig?> _resolveLinkConfig(WidgetRef ref) async {
+  final prefs = ref.read(prefsProvider);
+  if (!prefs.linkForUpdates || kLinkBase.isEmpty || kLinkKey.isEmpty) return null;
+  final svc = LinkService(
+    prefs: prefs,
+    client: ref.read(httpProvider),
+    base: Uri.tryParse(kLinkBase),
+    key: kLinkKey,
+    deviceId: await prefs.linkDeviceId(),
+  );
+  try {
+    return await svc.configForHandoff();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Whether a progress screen is up. One started from it (the companion's
 /// update offered once OpenDash's is done) runs in it, not in a second one.
 bool _progressShown = false;
@@ -311,6 +350,8 @@ Future<void> installFromGitHub(
     );
   }
   if (!ok || !context.mounted) return;
+  final linkCfg = await _resolveLinkConfig(ref);
+  if (!context.mounted) return;
   Operation op({required bool replace}) {
     final themeSteps = _themeSteps(ref, r.build, replace: replace);
     return githubInstallOps(
@@ -325,6 +366,7 @@ Future<void> installFromGitHub(
       themeSent: _themeSent(ref, r.build, replace: replace),
       channel: _channelStep(ref, r.build, replace: replace),
       terms: _termsStep(ref, r.build, replace: replace),
+      link: _linkStep(ref, linkCfg, replace: replace),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       replace: replace,
       replaceRetry: replace
@@ -527,6 +569,8 @@ Future<bool> _installPicked(
     );
   }
   if (!ok || !context.mounted) return false;
+  final linkCfg = await _resolveLinkConfig(ref);
+  if (!context.mounted) return false;
   Operation op({required bool replace}) {
     final usage = companionUsageSteps(
       ref.read(adbProvider),
@@ -556,6 +600,7 @@ Future<bool> _installPicked(
       themePack: themeSteps.themePack,
       channel: _channelStep(ref, info?.versionCode, replace: replace),
       terms: _termsStep(ref, info?.versionCode, replace: replace),
+      link: _linkStep(ref, linkCfg, replace: replace),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
       replace: replace,

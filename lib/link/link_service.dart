@@ -50,7 +50,20 @@ class LinkService {
   /// failures back off instead of hammering.
   Future<LinkConfig?> resolve({required bool normalPathWorks}) async {
     if (!configured || normalPathWorks) return null;
+    return _fetchOrCached();
+  }
 
+  /// Config to provision during an install/update so the scooter can bring the
+  /// link up later on its own data. Independent of whether the phone's own path
+  /// works (the phone has internet here); still caches and backs off. Null when
+  /// unconfigured so the handoff carries only an enable/disable flag.
+  Future<LinkConfig?> configForHandoff() async {
+    if (base == null || key.isEmpty) return null;
+    return _fetchOrCached();
+  }
+
+  /// Fresh cached config, else a fetch (unless backing off), else last-good.
+  Future<LinkConfig?> _fetchOrCached() async {
     final n = now();
     final cached = cachedConfig;
     final cachedUsable = (cached != null && cached.usable) ? cached : null;

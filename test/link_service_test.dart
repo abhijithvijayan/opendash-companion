@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:opendash_companion/link/link_config.dart';
 import 'package:opendash_companion/link/link_service.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,6 +80,14 @@ void main() {
     });
     final cfg = await _svc(p, _never(), now: 1000000 + 1000).resolve(normalPathWorks: false);
     expect(cfg!.rotationId, 'old');
+  });
+
+  test('configForHandoff provisions config regardless of the phone path', () async {
+    final p = await _prefs();
+    final cfg = await _svc(p, _ok()).configForHandoff();
+    expect(cfg, isNotNull);
+    expect(cfg!.rotationId, 'cfg-7');
+    expect(p.linkConfigJson, isNotNull);
   });
 
   test('an empty-endpoints response is the kill switch: returns null', () async {

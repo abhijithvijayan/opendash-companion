@@ -673,6 +673,7 @@ Operation installOps(
   HandoffStep? themePack,
   HandoffStep? channel,
   HandoffStep? terms,
+  HandoffStep? link,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -693,6 +694,7 @@ Operation installOps(
       themePack: themePack,
       channel: channel,
       terms: terms,
+      link: link,
       comeBack: comeBack,
       build: build,
       settle: settle,
@@ -727,6 +729,7 @@ List<(OpStep, StepAction)> installSteps(
   HandoffStep? themePack,
   HandoffStep? channel,
   HandoffStep? terms,
+  HandoffStep? link,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -755,17 +758,19 @@ List<(OpStep, StepAction)> installSteps(
   // when it reads the theme.
   if (terms != null && terms.beforeLaunch) terms.step,
   if (channel != null && channel.beforeLaunch) channel.step,
+  if (link != null && link.beforeLaunch) link.step,
   if (theme != null && theme.beforeLaunch) theme.step,
   launchStep(
     adb,
     viaHome: makeHome,
     handoff: [
-      for (final h in [terms, channel, theme])
+      for (final h in [terms, channel, link, theme])
         if (h != null && !h.beforeLaunch) h.step.$1.id,
     ],
   ),
   if (terms != null && !terms.beforeLaunch) terms.step,
   if (channel != null && !channel.beforeLaunch) channel.step,
+  if (link != null && !link.beforeLaunch) link.step,
   if (theme != null && !theme.beforeLaunch) theme.step,
   if (themePack != null) themePack.step,
   // Last: OpenDash puts its block on Ola's updates a few seconds after it

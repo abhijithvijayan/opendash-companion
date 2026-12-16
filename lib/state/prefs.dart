@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -201,6 +202,17 @@ class Prefs {
   Future<void> recordLinkAttempt({required bool ok, required int atMs}) async {
     await _p.setInt('link_last_attempt', atMs);
     await _p.setInt('link_failures', ok ? 0 : linkFailures + 1);
+  }
+
+  /// A stable, random id used only to label this scooter's control-plane
+  /// requests. Generated once and kept; carries nothing about the rider.
+  Future<String> linkDeviceId() async {
+    final existing = _p.getString('link_device_id');
+    if (existing != null) return existing;
+    final r = Random.secure();
+    final id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    await _p.setString('link_device_id', id);
+    return id;
   }
 
   bool get makeHome => _p.getBool('make_home') ?? true;

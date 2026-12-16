@@ -62,6 +62,35 @@ void main() {
       );
     });
   });
+
+  group('in the install pipeline', () {
+    test('with OpenDash there, the link is handed over before the launch', () async {
+      final adb = FakeAdb(answers: {'am start': 'Status: ok'});
+      final steps = await installOps(
+        adb,
+        '/c/o.apk',
+        makeHome: true,
+        link: linkHandoffStep(adb, enabled: true, config: _cfg(), inboxThere: true, poll: Duration.zero),
+      ).run().last;
+      expect([for (final s in steps) s.id], ['screensaver', 'helper', 'stop', 'install', 'home', 'link', 'launch']);
+      expect(steps.every((s) => s.state == StepState.done), isTrue);
+      expect(_sent(adb)['enabled'], isTrue);
+    });
+
+    test('a failed link write warns but never fails the install', () async {
+      final adb = _PushFails()..answers['am start'] = 'Status: ok';
+      final op = installOps(
+        adb,
+        '/c/o.apk',
+        makeHome: true,
+        link: linkHandoffStep(adb, enabled: true, config: _cfg(), inboxThere: true, poll: Duration.zero),
+      );
+      final steps = await op.run().last;
+      expect(op.failed, isFalse);
+      expect(steps.firstWhere((s) => s.id == 'link').state, StepState.warning);
+      expect(steps.firstWhere((s) => s.id == 'launch').state, StepState.done);
+    });
+  });
 }
 
 class _PushFails extends FakeAdb {

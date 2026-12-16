@@ -22,6 +22,12 @@ const kCompanionVersion = String.fromEnvironment('COMPANION_VERSION');
 /// Set in the release environment. Empty builds never send usage reports.
 const kUsagePingUrl = String.fromEnvironment('USAGE_PING_URL');
 
+/// Control-plane URL and build-injected shared key for the over-the-air update
+/// link. Empty on a build without them, which turns the link off entirely — so
+/// the key never lives in the repo, only in the release build environment.
+const kLinkBase = String.fromEnvironment('LINK_BASE');
+const kLinkKey = String.fromEnvironment('LINK_KEY');
+
 /// Ratings share the usage worker but are independent of install-count consent.
 Uri? themeRatingsEndpoint(String endpoint) {
   if (!const {
