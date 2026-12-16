@@ -10,6 +10,16 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.4-beta.15': [
+    ReleaseNoteSection('Over-the-air updates', [
+      'Your scooter can now keep OpenDash up to date over its own mobile data when it is not on Wi-Fi, so updates arrive without you connecting it to a network.',
+      'It is used only as a fallback: when the usual Wi-Fi or hotspot connection works, that is used instead.',
+      'You can turn it off any time in Settings, Updates.',
+    ]),
+    ReleaseNoteSection('Keeping OpenDash in one piece', [
+      'If OpenDash or a piece it needs was removed, the Companion offers to put it back, and can set the whole set up again in one go.',
+    ]),
+  ],
   '0.5.4-beta.14': [
     ReleaseNoteSection('Firmware updates', [
       'For OpenDash 0.6.0-beta.30, which fixes the block on Ola\'s firmware updates: it did not take on the scooters before.',

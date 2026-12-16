@@ -179,6 +179,30 @@ class Prefs {
   bool? get lastScooterBeta => _p.getBool('last_scooter_beta');
   Future<void> setLastScooterBeta(bool v) => _p.setBool('last_scooter_beta', v);
 
+  /// Lets the scooter fetch OpenDash updates over its own mobile data when it
+  /// is not on Wi-Fi (the over-the-air update link). On by default; the rider
+  /// can turn it off in Settings, where it is plainly shown.
+  bool get linkForUpdates => _p.getBool('link_for_updates') ?? true;
+  Future<void> setLinkForUpdates(bool v) => _p.setBool('link_for_updates', v);
+
+  /// The control plane's last usable config and when it was fetched (ms), so a
+  /// brief control-plane outage does not take the update link down.
+  String? get linkConfigJson => _p.getString('link_config');
+  int get linkConfigAt => _p.getInt('link_config_at') ?? 0;
+  Future<void> saveLinkConfig(String json, int atMs) async {
+    await _p.setString('link_config', json);
+    await _p.setInt('link_config_at', atMs);
+  }
+
+  /// Consecutive link failures and the last attempt (ms), the state the backoff
+  /// reads so a flaky link cannot turn into a hot loop.
+  int get linkFailures => _p.getInt('link_failures') ?? 0;
+  int get linkLastAttempt => _p.getInt('link_last_attempt') ?? 0;
+  Future<void> recordLinkAttempt({required bool ok, required int atMs}) async {
+    await _p.setInt('link_last_attempt', atMs);
+    await _p.setInt('link_failures', ok ? 0 : linkFailures + 1);
+  }
+
   bool get makeHome => _p.getBool('make_home') ?? true;
   Future<void> setMakeHome(bool v) => _p.setBool('make_home', v);
 
