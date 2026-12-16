@@ -19,7 +19,7 @@ const _gen1 = '/data/ola/config/som_service_config.json';
 const _gen1Vendor = '/vendor/etc/config/som_service_config.json';
 
 const _stock = '{"config-name":"ola-service","otam":{"ota_download_threshold_soc":"30","ota_install_threshold_soc":"40"}}';
-final _blocked = ServicesConfig.blockedText(_stock)!;
+final _blocked = _blockedText(_stock);
 
 /// Every command any read here may send.
 final _reads = {for (final p in kServicesConfigPaths) ...FirmwareBlock.readCommands(p)};
@@ -30,6 +30,11 @@ class _Shown extends ConnectionNotifier {
   @override
   ConnectionState build() => shown;
 }
+
+/// [text] with both thresholds at 101, as OpenDash leaves the file.
+String _blockedText(String text) => text
+    .replaceFirstMapped(RegExp(r'("ota_download_threshold_soc"[^0-9]*)[0-9]+'), (m) => '${m[1]}101')
+    .replaceFirstMapped(RegExp(r'("ota_install_threshold_soc"[^0-9]*)[0-9]+'), (m) => '${m[1]}101');
 
 void main() {
   group('readFirmwareBlock', () {
