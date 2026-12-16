@@ -79,11 +79,18 @@ const kFirmwareCheckStep = "Check Ola's firmware updates are blocked";
 const kFirmwareBlocked = "Ola's firmware updates are blocked.";
 const kFirmwareBlockedUnlocked = "Blocked, but this scooter can't lock the setting; OpenDash re-checks it every hour.";
 const kFirmwareNotBlockedYet = 'Not blocked yet. On the scooter, check Settings → Help & updates.';
+const kFirmwareWaiting = 'Waiting for OpenDash to block them. This can take a minute.';
+const kFirmwareCheckLost =
+    'Lost the connection to the scooter before this could be checked. On the scooter, check Settings → Help & updates.';
 const kFirmwareUnreadable = "This scooter's diagnostics service can't be read from the phone.";
+
+const _lostReads = 3;
 
 /// The last step of an install or update: OpenDash puts the block on a few
 /// seconds after it starts, so the copy is read every [every] for up to
-/// [within]. A warning at worst, never a failure.
+/// [within]. A service that answered before and stops answering is a lost
+/// connection: [_lostReads] reads in a row (each can take 10 s) and it is
+/// said so. A warning at worst, never a failure.
 (OpStep, StepAction) firmwareCheckStep(
   String host,
   DiagnosticsShell Function(String host) connect, {
@@ -95,23 +102,38 @@ const kFirmwareUnreadable = "This scooter's diagnostics service can't be read fr
   (step, changed) async {
     var waited = Duration.zero;
     var polls = 0;
+    var lost = 0;
+    FirmwareBlockState? answered;
     var last = FirmwareBlockState.unknown;
     while (true) {
       polls++;
       last = await readFirmwareBlockAt(host, connect);
-      if (last != FirmwareBlockState.off && last != FirmwareBlockState.unknown) break;
+      if (step.cancelled) return;
+      if (last == FirmwareBlockState.unavailable) {
+        if (answered == null || ++lost >= _lostReads) break;
+      } else {
+        if (last != FirmwareBlockState.off && last != FirmwareBlockState.unknown) break;
+        lost = 0;
+        answered = last;
+      }
       if (waited + every > within) break;
+      if (step.detail == null) {
+        step.detail = kFirmwareWaiting;
+        changed();
+      }
       await pause(every);
       if (step.cancelled) return;
       waited += every;
     }
-    step.cause = 'firmware block: ${last.name} after $polls reads';
+    step.cause = 'firmware block: ${last.name} after $polls reads'
+        '${last == FirmwareBlockState.unavailable && answered != null ? ', ${answered.name} before' : ''}';
     switch (last) {
       case FirmwareBlockState.locked:
         step.detail = kFirmwareBlocked;
       case FirmwareBlockState.unlocked:
         step.detail = kFirmwareBlockedUnlocked;
       case FirmwareBlockState.unavailable:
+        if (answered != null) throw const StepWarning(kFirmwareCheckLost);
         step.detail = kFirmwareUnreadable;
       case FirmwareBlockState.off || FirmwareBlockState.unknown:
         throw const StepWarning(kFirmwareNotBlockedYet);

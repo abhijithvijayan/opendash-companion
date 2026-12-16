@@ -155,6 +155,42 @@ void main() {
       expect(slept, isEmpty);
     });
 
+    test('says what it waits for while it waits', () async {
+      final said = <String?>[];
+      var n = 0;
+      final (step, action) = firmwareCheckStep(
+        'h',
+        (_) => ++n < 3 ? FakeDiagnostics(files: {_gen1: _stock}) : FakeDiagnostics(files: {_gen1: _blocked}, locked: {_gen1}),
+        pause: (_) async {},
+      );
+      await for (final s in Operation('t', [(step, action)]).run()) {
+        if (s.single.state == StepState.running) said.add(s.single.detail);
+      }
+      expect(said, contains(kFirmwareWaiting));
+      expect(step.detail, kFirmwareBlocked);
+    });
+
+    test('the connection dropped after a good read: said so, never "can\'t be read"', () async {
+      final (step, _, n) = await check((n) => n <= 5
+          ? FakeDiagnostics(files: {_gen1: _stock})
+          : FakeDiagnostics(unavailable: 'DEADLINE_EXCEEDED'));
+      expect(step.state, StepState.warning);
+      expect(step.detail, kFirmwareCheckLost);
+      expect(n, 5 + 3);
+      expect(step.cause, 'firmware block: unavailable after 8 reads, off before');
+    });
+
+    test('the connection back within three reads: the check goes on', () async {
+      final (step, _, n) = await check((n) => switch (n) {
+        1 => FakeDiagnostics(files: {_gen1: _stock}),
+        2 || 3 => FakeDiagnostics(unavailable: 'UNAVAILABLE'),
+        _ => FakeDiagnostics(files: {_gen1: _blocked}, locked: {_gen1}),
+      });
+      expect(step.state, StepState.done);
+      expect(step.detail, kFirmwareBlocked);
+      expect(n, 4);
+    });
+
     test('is the last step of an install with a scooter address, and never fails it', () async {
       final adb = FakeAdb(answers: {'cmd package set-home-activity': 'Success', 'am start': 'Status: ok'});
       final d = FakeDiagnostics(files: {_gen1: _blocked}, locked: {_gen1});
