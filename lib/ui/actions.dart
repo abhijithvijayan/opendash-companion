@@ -14,6 +14,7 @@ import '../scooter/apk_signer.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/inbox_handoff.dart';
+import '../scooter/link_engine.dart';
 import '../scooter/link_handoff.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/memory.dart';
@@ -236,6 +237,28 @@ HandoffStep? _linkStep(WidgetRef ref, LinkConfig? config, {bool replace = false}
   );
 }
 
+/// OpenDash Link, the engine of the over-the-air update link, installed or
+/// updated with OpenDash and given its VPN consent (`linkEngineStep`). Only
+/// for a rider who has "Over-the-air updates" on: with it off nothing of it is
+/// downloaded or installed.
+(OpStep, StepAction)? _linkEngineStep(WidgetRef ref) {
+  final prefs = ref.read(prefsProvider);
+  if (!prefs.linkForUpdates) return null;
+  final client = ref.read(httpProvider);
+  return linkEngineStep(
+    ref.read(adbProvider),
+    latest: () => checkRelease(
+      prefs,
+      client,
+      repo: kLinkReleasesRepo,
+      jsonAsset: kLinkReleaseFile,
+      log: (line) => ref.read(appLogProvider).add('OpenDash Link $line'),
+    ),
+    fetch: (release, dir, onProgress) => download(client, release, dir, onProgress),
+    inspect: ref.read(inspectProvider),
+  );
+}
+
 /// Fetches the current link config to provision onto the scooter. Null when the
 /// rider turned the link off or the build carries no control-plane URL/key;
 /// never throws (a control-plane problem just means no config this time).
@@ -367,6 +390,7 @@ Future<void> installFromGitHub(
       channel: _channelStep(ref, r.build, replace: replace),
       terms: _termsStep(ref, r.build, replace: replace),
       link: _linkStep(ref, linkCfg, replace: replace),
+      linkEngine: _linkEngineStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       replace: replace,
       replaceRetry: replace
@@ -601,6 +625,7 @@ Future<bool> _installPicked(
       channel: _channelStep(ref, info?.versionCode, replace: replace),
       terms: _termsStep(ref, info?.versionCode, replace: replace),
       link: _linkStep(ref, linkCfg, replace: replace),
+      linkEngine: _linkEngineStep(ref),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
       replace: replace,

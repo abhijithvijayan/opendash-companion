@@ -308,6 +308,7 @@ void main() {
       'am start -n com.olaelectric.hmiclient/.MainActivity',
       'settings get secure enabled_accessibility_services',
       'pm path in.abhijithvijayan.opendash.helper',
+      'pm path in.abhijithvijayan.opendash.link',
       'pm uninstall in.abhijithvijayan.opendash',
     ]);
     expect(adb.log.any((l) => l.contains('density')), isFalse);

@@ -86,6 +86,7 @@ const kUnreadable = "This file can't be read. It may be damaged, or locked so th
 const kNoBase = "This bundle is missing the app's main part, so it can't be installed.";
 const kMismatched = "The parts of this bundle don't belong together: they're from different apps or signed by different people.";
 const kOwnOpenDash = 'This is OpenDash. Use Install from a file or the update buttons on this screen.';
+const kOwnLink = 'This is OpenDash Link. It comes with OpenDash: installing or updating OpenDash brings it along.';
 const kOwnHelper = 'This is OpenDash Helper. It comes with OpenDash: installing or updating OpenDash brings it along.';
 const kOwnCompanion = "This is OpenDash Companion, the app you're using. It updates itself on your phone.";
 
@@ -145,6 +146,7 @@ AppVerdict decideAppInstall({
   if (flag != null) return Refuse(Refusal.flagged, flaggedMessage(flag));
   if (pkg == kOpenDashPackage) return const Refuse(Refusal.openDash, kOwnOpenDash);
   if (pkg == kHelperPackage) return const Refuse(Refusal.openDash, kOwnHelper);
+  if (pkg == kLinkEnginePackage) return const Refuse(Refusal.openDash, kOwnLink);
   if (scooterSoftwareName(pkg) || scooter.system) return const Refuse(Refusal.scooterSoftware, kScooterSoftware);
   final theirs = scooter.signers;
   if (scooter.installed && theirs != null && baseCerts.isNotEmpty && !theirs.any(baseCerts.contains)) {

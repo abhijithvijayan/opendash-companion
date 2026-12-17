@@ -217,6 +217,8 @@ void main() {
         "settings put secure enabled_accessibility_services 'com.a/.A'",
         'pm path $kHelperPackage',
         'pm uninstall $kHelperPackage',
+        // OpenDash's other part, the link engine: not on this scooter.
+        'pm path $kLinkEnginePackage',
         'pm uninstall $kOpenDashPackage',
       ]);
       expect(steps.every((s) => s.state == StepState.done), isTrue);
