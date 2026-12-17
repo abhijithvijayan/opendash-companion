@@ -40,7 +40,8 @@ List<String> parseThirdPartyPackages(String out) => [
           when pkg.isNotEmpty &&
               !isStockPackage(pkg) &&
               pkg != kCompanionPackage &&
-              pkg != kHelperPackage)
+              pkg != kHelperPackage &&
+              pkg != kLinkEnginePackage)
         pkg,
 ];
 

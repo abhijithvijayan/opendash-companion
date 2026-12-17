@@ -1,0 +1,200 @@
+import 'dart:async';
+import 'dart:io';
+
+import '../adb/adb.dart';
+import '../adb/adb_api.g.dart';
+import '../releases/release.dart';
+import '../releases/verify.dart';
+import 'apk_signer.dart';
+import 'ids.dart';
+import 'operations.dart';
+import 'parse.dart';
+
+/// OpenDash Link is a part of OpenDash, like OpenDash Helper: the small app
+/// that carries the over-the-air update link (a VPN for OpenDash's updates,
+/// nothing else). Unlike the helper it does not ride inside OpenDash's APK: it
+/// has releases of its own ([kLinkReleasesRepo], signed APKs only), read the
+/// way OpenDash's are, by the asset [kLinkReleaseFile].
+///
+/// It is installed and kept current with every install or update of OpenDash
+/// from here, for a rider who has "Over-the-air updates" on, and its Android
+/// VPN consent is switched on over the cable so the scooter never has to ask.
+const kLinkReleaseFile = 'link-release.json';
+
+const kLinkEngineNoRelease = "Couldn't find OpenDash Link to download. OpenDash offers it on the scooter.";
+const kLinkEngineDownloadFailed = "Couldn't download OpenDash Link. OpenDash offers it on the scooter.";
+const kLinkEngineRejected = "The OpenDash Link that came down didn't pass its checks, so it wasn't installed.";
+const kLinkEngineInstallFailed = "Couldn't install OpenDash Link. OpenDash offers it on the scooter.";
+const kLinkEngineNoConsent = "Couldn't allow OpenDash Link's VPN. The scooter asks for it when over-the-air updates start.";
+const kLinkEngineNotRemoved = "Couldn't remove OpenDash Link. Uninstall it in Android's settings, Apps.";
+
+/// The command that gives OpenDash Link Android's VPN consent: what tapping
+/// OK on Android's own "connection request" dialog sets.
+const kLinkVpnConsent = 'appops set $kLinkEnginePackage ACTIVATE_VPN allow';
+
+/// Looks the newest OpenDash Link release up.
+typedef LinkLatest = Future<ReleaseCheck> Function();
+
+/// Downloads [release]'s APK into [dir], returning its path.
+typedef LinkFetch = Future<String> Function(Release release, Directory dir, void Function(int sent, int total) onProgress);
+
+/// The build of the OpenDash Link on the scooter, or null when there is none.
+Future<int?> installedLinkBuild(Adb adb) async {
+  final r = await adb.shell('dumpsys package $kLinkEnginePackage');
+  if (r.exitCode != 0 || !r.output.contains('versionCode=')) return null;
+  return parseDumpsysVersion(r.output).versionCode;
+}
+
+/// Installs or updates OpenDash Link and allows its VPN, with OpenDash.
+/// Never fails an install: every problem is a warning, and OpenDash offers the
+/// app itself on the scooter.
+///
+/// What it does, in order, each noted in [OpStep.detail] / [OpStep.cause] for
+/// the app's log:
+/// 1. reads the build on the scooter;
+/// 2. asks for the newest release ([latest]); with none found, an engine that
+///    is already there is kept as it is;
+/// 3. when the release is newer: downloads it ([fetch]), checks it (the
+///    release's sha256, the package, OpenDash's signing key: [inspect],
+///    [fileSha256]), and installs it over the cable, removing first a copy
+///    signed by another key (Android refuses a key change);
+/// 4. allows its VPN ([kLinkVpnConsent]), read back.
+(OpStep, StepAction) linkEngineStep(
+  Adb adb, {
+  required LinkLatest latest,
+  required LinkFetch fetch,
+  required Future<ApkInfo?> Function(String path) inspect,
+  Future<String> Function(String path) fileSha256 = sha256OfFile,
+  String cert = kOpenDashCertSha256,
+}) => (
+  OpStep('link-engine', 'Set up OpenDash Link'),
+  (step, changed) async {
+    final notes = <String>[];
+    void note(String line) {
+      notes.add(line);
+      step.cause = notes.join('; ');
+    }
+
+    int? installed;
+    try {
+      installed = await installedLinkBuild(adb);
+    } catch (e) {
+      note('read installed: ${e is AdbFailure ? e.cause : e}');
+    }
+    note('installed build ${installed ?? 'none'}');
+
+    Release? release;
+    try {
+      final check = await latest();
+      if (check is ReleaseFound) release = check.release;
+      note(release == null ? 'no release found (${check.runtimeType})' : 'latest build ${release.build}');
+    } catch (e) {
+      note('release check failed: ${e.runtimeType}');
+    }
+
+    StepWarning? warning;
+    if (release == null) {
+      if (installed == null) warning = const StepWarning(kLinkEngineNoRelease);
+    } else if (installed == null || release.build > installed) {
+      warning = await _install(adb, release, fetch, inspect, fileSha256, cert, step, changed, note);
+      if (warning == null) {
+        step.detail = installed == null ? 'Installed OpenDash Link ${release.version}' : 'Updated OpenDash Link to ${release.version}';
+        installed = release.build;
+        changed();
+      }
+    } else {
+      step.detail = 'OpenDash Link is up to date';
+      changed();
+    }
+
+    // The VPN is allowed for whatever engine is there, new or old.
+    if (installed != null) {
+      try {
+        final r = await adb.shell(kLinkVpnConsent);
+        final after = await adb.shell('appops get $kLinkEnginePackage ACTIVATE_VPN');
+        final allowed = r.exitCode == 0 && after.output.contains('allow');
+        note('vpn consent ${allowed ? 'allowed' : 'not allowed (exit ${r.exitCode})'}');
+        if (!allowed) warning ??= const StepWarning(kLinkEngineNoConsent);
+      } catch (e) {
+        note('vpn consent: ${e is AdbFailure ? e.cause : e}');
+        warning ??= const StepWarning(kLinkEngineNoConsent);
+      }
+    }
+    if (warning != null) throw warning;
+  },
+);
+
+Future<StepWarning?> _install(
+  Adb adb,
+  Release release,
+  LinkFetch fetch,
+  Future<ApkInfo?> Function(String path) inspect,
+  Future<String> Function(String path) fileSha256,
+  String cert,
+  OpStep step,
+  void Function() changed,
+  void Function(String) note,
+) async {
+  final dir = await Directory.systemTemp.createTemp('opendash-link-');
+  try {
+    final String path;
+    try {
+      path = await fetch(release, dir, (sent, total) {
+        step.progress = total == 0 ? null : sent / total;
+        changed();
+      });
+    } catch (e) {
+      note('download failed: ${e.runtimeType}');
+      return const StepWarning(kLinkEngineDownloadFailed);
+    } finally {
+      step.progress = null;
+    }
+    final verdict = verifyApk(
+      fileSha256: await fileSha256(path),
+      expectedSha256: release.sha256,
+      info: await inspect(path),
+      pinnedCert: cert,
+      expectedPackage: kLinkEnginePackage,
+    );
+    if (verdict is! Official) {
+      note('rejected: ${verdict is Rejected ? verdict.why : 'not signed with the release key'}');
+      return const StepWarning(kLinkEngineRejected);
+    }
+    try {
+      // A copy signed by someone else can't be updated over, and could never
+      // be bound by OpenDash: it goes first.
+      final want = fileSigners(path);
+      final have = await installedSigners(adb.shell, kLinkEnginePackage);
+      if (want != null && have != null && have.isNotEmpty && !have.any(want.contains)) {
+        await adb.shell('pm uninstall $kLinkEnginePackage');
+        note('replaced a copy signed by another key');
+      }
+      await adb.install(path, const ['-r']);
+      note('installed build ${release.build}');
+      return null;
+    } catch (e) {
+      note('install failed: ${e is AdbFailure ? e.cause : e}');
+      return const StepWarning(kLinkEngineInstallFailed);
+    }
+  } finally {
+    await dir.delete(recursive: true).catchError((_) => dir);
+  }
+}
+
+/// Uninstalls OpenDash Link with OpenDash: it is of no use without it.
+(OpStep, StepAction) linkEngineRemoveStep(Adb adb) => (
+  OpStep('link-engine', 'Remove OpenDash Link'),
+  (step, changed) async {
+    try {
+      if (!(await adb.shell('pm path $kLinkEnginePackage')).output.contains('package:')) {
+        step.detail = 'Not installed';
+        return;
+      }
+      final r = await adb.shell('pm uninstall $kLinkEnginePackage');
+      if (!r.output.contains('Success')) throw StateError(r.output.trim());
+    } catch (e) {
+      step.cause = e is AdbFailure ? e.cause : '$e';
+      throw const StepWarning(kLinkEngineNotRemoved);
+    }
+  },
+);

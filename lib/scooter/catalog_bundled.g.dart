@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 15,
+  "issued": 17,
   "apps": [
     {
       "id": "android-auto",

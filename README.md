@@ -134,6 +134,7 @@ Updating from 0.2.0, the app shows its first screen again once, because the noti
 The scooter screen lists the apps installed on top of the stock software, with a way to remove each.
 
 - **OpenDash Helper** comes with OpenDash and looks after the scooter while OpenDash updates. It is shown as needed by OpenDash and is removed with OpenDash, not on its own.
+- **OpenDash Link** also comes with OpenDash: the small app that carries **over-the-air updates**, so the scooter can fetch OpenDash's updates over its own mobile data. With **Over-the-air updates** on (About; on by default), every install or update of OpenDash from here also installs or updates OpenDash Link, and allows its VPN on the scooter so the scooter never has to ask (`appops set … ACTIVATE_VPN allow`, the same switch Android's own dialog sets). The VPN carries only update traffic. It is downloaded from its own releases, checked against the release's checksum and OpenDash's signing key before it is installed, and removed with OpenDash, not on its own. Its source is not public; its releases are signed APKs only. Turn **Over-the-air updates** off and none of this happens.
 - **Apps OpenDash offers** are checked against their developer's signing key; a copy signed by anyone else is flagged.
 - **Apps OpenDash warns about** come from the `flagged` list in OpenDash's signed app list, matched by signing key or package name, with the reason shown beside the app.
 - **OpenDash itself** is checked against its release key. One that doesn't carry it didn't come from OpenDash's releases and can't be updated from here, and the app says so. Its version is then not trusted for updates, and **Install official OpenDash** replaces it after you confirm: it is removed first, with its settings, and the official build installed. Installing over a copy signed by a different key, from GitHub or from a file, asks the same way.
@@ -142,7 +143,7 @@ The scooter screen lists the apps installed on top of the stock software, with a
 
 - an app on OpenDash's `flagged` list, by signing key or package name, using the newest signed app list the companion has;
 - the scooter's own software, and anything the scooter has as a system app;
-- OpenDash, OpenDash Helper and this app, which have their own install and update buttons;
+- OpenDash, OpenDash Helper, OpenDash Link and this app, which have their own install and update buttons;
 - a copy of an app the scooter already has from someone else (a different signing key);
 - a bundle without its main APK, or whose pieces name different apps or signers, and any file that isn't an app.
 
@@ -150,7 +151,7 @@ When the scooter already has the app, the sheet shows its version there, and say
 
 ## Privacy
 
-The app talks to your scooter and to GitHub (`api.github.com`, the release downloads, and OpenDash's list of apps on `abhijithvijayan.github.io`), or, when GitHub doesn't answer, to the project's mirror of the same files (`opendash-releases.abhijithvijayan.workers.dev`, which keeps no addresses or analytics), or a source the signed list of apps names. Those requests carry nothing about you or the scooter. While it holds a downloaded OpenDash on Wi-Fi it announces that build on the local network (`_opendash-update._tcp`: the build number, checksum and size) and serves only that file.
+The app talks to your scooter and to GitHub (`api.github.com`, the release downloads of OpenDash, this app and OpenDash Link, and OpenDash's list of apps on `abhijithvijayan.github.io`), or, when GitHub doesn't answer, to the project's mirror of the same files (`opendash-releases.abhijithvijayan.workers.dev`, which keeps no addresses or analytics), or a source the signed list of apps names. Those requests carry nothing about you or the scooter. With **Over-the-air updates** on, a build that has it configured also asks the project's link service (`opendash-link-control.abhijithvijayan.workers.dev`) for the link's settings before an install, signed with a random ID made once for this app installation; it sends nothing about you or the scooter either. While it holds a downloaded OpenDash on Wi-Fi it announces that build on the local network (`_opendash-update._tcp`: the build number, checksum and size) and serves only that file.
 
 When theme ratings are configured for a release, the Themes screen fetches public averages and counts. If you submit a rating, the app sends the theme ID, your 1–5 star score, and a random ID created for this app installation. The ratings service stores a theme-specific hash of that ID with your score so the same app can update its rating without adding another vote; it does not store the raw ID, VIN, serial, MAC address or scooter details. The service uses the request IP for an in-memory rate limit and does not write it to the database. Voting is available for the theme reported active by a connected, verified OpenDash. This is separate from **Count this install** and does not send an install report.
 

@@ -11,6 +11,7 @@ import 'firmware_block_cleanup.dart';
 import 'firmware_block_status.dart';
 import 'notices.dart';
 import 'helper.dart';
+import 'link_engine.dart';
 import 'ids.dart';
 import 'known_apps.dart';
 import 'parse.dart';
@@ -674,6 +675,7 @@ Operation installOps(
   HandoffStep? channel,
   HandoffStep? terms,
   HandoffStep? link,
+  (OpStep, StepAction)? linkEngine,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -695,6 +697,7 @@ Operation installOps(
       channel: channel,
       terms: terms,
       link: link,
+      linkEngine: linkEngine,
       comeBack: comeBack,
       build: build,
       settle: settle,
@@ -730,6 +733,7 @@ List<(OpStep, StepAction)> installSteps(
   HandoffStep? channel,
   HandoffStep? terms,
   HandoffStep? link,
+  (OpStep, StepAction)? linkEngine,
   ComeBack? comeBack,
   int? build,
   Duration settle = const Duration(seconds: 3),
@@ -744,6 +748,10 @@ List<(OpStep, StepAction)> installSteps(
   // density) only blew up every other app and Android's own screens.
   (OpStep('screensaver', 'Turn off the screensaver'), _screensaverOff(adb)),
   helperInstallStep(adb, apkPath),
+  // OpenDash's other part: the engine of the over-the-air update link, for
+  // a rider who has that on (`linkEngineStep`). Before OpenDash starts, so
+  // the link it is handed below finds its engine there, VPN allowed.
+  ?linkEngine,
   (OpStep('stop', 'Stop OpenDash'), _stopForUpdate(adb)),
   (
     OpStep('install', 'Install OpenDash'),
@@ -967,6 +975,7 @@ Operation uninstallOps(
         ),
       ),
       helperRemoveStep(adb),
+      linkEngineRemoveStep(adb),
       // Android tells an app nothing of its uninstall, so its block on
       // Ola's updates is taken off here, through the root service it used.
       if (host != null) firmwareBlockStep(host, diagnostics),
@@ -988,6 +997,9 @@ Operation uninstallOtherOps(Adb adb, String pkg) {
   }
   if (pkg == kHelperPackage) {
     throw ArgumentError.value(pkg, 'pkg', 'the helper goes with OpenDash');
+  }
+  if (pkg == kLinkEnginePackage) {
+    throw ArgumentError.value(pkg, 'pkg', 'OpenDash Link goes with OpenDash');
   }
   final name = appLabel(pkg);
   return Operation('Removing $name', [

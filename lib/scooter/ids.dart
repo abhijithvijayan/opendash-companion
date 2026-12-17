@@ -90,6 +90,17 @@ const kHelperPackage = 'in.abhijithvijayan.opendash.helper';
 const kHelperService = '$kHelperPackage/$kHelperPackage.HelperService';
 const kHelperReceiver = '$kHelperPackage/.UpdateReceiver';
 const kHelperUpdating = '$kHelperPackage.UPDATING';
+
+/// OpenDash Link, part of OpenDash: its own small app that carries the
+/// over-the-air update link (a VPN for OpenDash's updates). Closed source;
+/// its signed APKs are the releases of [kLinkReleasesRepo], and it is signed
+/// with OpenDash's key ([kOpenDashCertSha256]), as the two bind each other by
+/// signature. See `link_engine.dart`.
+const kLinkEnginePackage = 'in.abhijithvijayan.opendash.link';
+const kLinkReleasesRepo = String.fromEnvironment(
+  'LINK_RELEASES_REPO',
+  defaultValue: 'abhijithvijayan/opendash-link-releases',
+);
 const kCompanionPackage = 'in.abhijithvijayan.opendash.companion';
 const kAdbPort = 5555;
 
