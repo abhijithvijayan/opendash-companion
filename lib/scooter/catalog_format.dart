@@ -69,7 +69,12 @@ class CatalogDoc {
     this.themeSources = const [],
     this.flaggedThemeSources = const [],
     this.withdrawnPacks = const [],
+    this.parts = const [],
   });
+
+  /// The parts of OpenDash that are apps of their own ([CatalogPart]), that
+  /// read. Empty for a file without them; a build before them ignores them.
+  final List<CatalogPart> parts;
 
   final int schema;
 
@@ -352,6 +357,7 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       themeSources: readThemeSources(doc['themeSources']),
       flaggedThemeSources: readFlaggedThemeSources(doc['flaggedThemeSources']),
       withdrawnPacks: readWithdrawnPacks(doc['withdrawnPacks']),
+      parts: readParts(doc['parts']),
     );
   } on FormatException {
     return null;
@@ -393,6 +399,148 @@ Map<String, String> readLinks(Object? raw) => {
         for (final name in kFollowLinkNames)
           if (raw[name] case final String url when httpsAddress(url)) name: url,
     };
+
+/// A part of OpenDash that is an app of its own, beside OpenDash: installed
+/// and kept current by the dashboard itself (and by the companion), never an
+/// app in Apps. OpenDash Link, the engine of over-the-air updates, is one.
+///
+/// The catalogue names a part so that one a dashboard needs can reach a
+/// scooter whose companion has never heard of it, and so its lowest OpenDash,
+/// its releases or its withdrawal can change without a release of OpenDash.
+/// What the dashboard does with an entry is its own to decide
+/// (`lib/state/part_update.dart`): it installs only a part signed with
+/// OpenDash's own key, whatever [signer] says, so the list can add a part but
+/// cannot make a dashboard install someone else's app.
+class CatalogPart {
+  const CatalogPart({
+    required this.id,
+    required this.name,
+    required this.package,
+    required this.releasesRepo,
+    required this.releaseFile,
+    required this.signer,
+    this.minOpenDash = 0,
+    this.needs,
+    this.why = '',
+    this.withdrawn = false,
+  });
+
+  /// Stable, and what a dashboard knows a part by (`link`).
+  final String id;
+
+  /// As Android shows it ("OpenDash Link").
+  final String name;
+  final String package;
+
+  /// `owner/repo` whose releases carry the part's APK, read through the
+  /// update sources like OpenDash's own (GitHub, a mirror, a pinned source).
+  final String releasesRepo;
+
+  /// The release asset that describes a release (`link-release.json`): the
+  /// fields of OpenDash's own release file.
+  final String releaseFile;
+
+  /// The SHA-256 of the certificate the part is signed with, lowercase hex.
+  final String signer;
+
+  /// The lowest OpenDash build that handles this part; 0 for any.
+  final int minOpenDash;
+
+  /// The feature the part belongs to, when it is wanted only while the rider
+  /// has that feature on (`link`: over-the-air updates). Null: always wanted.
+  /// A dashboard that does not know the name leaves the part alone.
+  final String? needs;
+
+  /// One line for the rider on what it is for, shown when it is first offered.
+  final String why;
+
+  /// No longer offered or updated; a copy on a scooter stays as it is.
+  final bool withdrawn;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'package': package,
+    'releasesRepo': releasesRepo,
+    'releaseFile': releaseFile,
+    'signer': signer,
+    if (minOpenDash > 0) 'minOpenDash': minOpenDash,
+    if (needs != null) 'needs': needs,
+    if (why.isNotEmpty) 'why': why,
+    if (withdrawn) 'withdrawn': true,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CatalogPart &&
+      other.id == id &&
+      other.name == name &&
+      other.package == package &&
+      other.releasesRepo == releasesRepo &&
+      other.releaseFile == releaseFile &&
+      other.signer == signer &&
+      other.minOpenDash == minOpenDash &&
+      other.needs == needs &&
+      other.why == why &&
+      other.withdrawn == withdrawn;
+
+  @override
+  int get hashCode => Object.hash(id, name, package, releasesRepo, releaseFile, signer, minOpenDash, needs, why, withdrawn);
+}
+
+/// The longest [CatalogPart.why] and [CatalogPart.name]: they go on a card.
+const kPartWhyMax = 90;
+const kPartNameMax = 32;
+
+final _partId = RegExp(r'^[a-z][a-z0-9-]{1,23}$');
+final _partPackage = RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,9}$');
+final _partRepo = RegExp(r'^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$');
+final _partFile = RegExp(r'^[a-z0-9][a-z0-9-]{0,39}\.json$');
+final _partSigner = RegExp(r'^[0-9a-f]{64}$');
+
+/// One `parts` entry, or null when it does not read: every field checked, so
+/// what reaches a dashboard can go into a request and onto a card as it is.
+CatalogPart? readPart(Object? e) {
+  if (e is! Map) return null;
+  final id = e['id'], name = e['name'], package = e['package'], repo = e['releasesRepo'];
+  final file = e['releaseFile'], signer = e['signer'];
+  final min = e['minOpenDash'], needs = e['needs'], why = e['why'], withdrawn = e['withdrawn'];
+  if (id is! String || !_partId.hasMatch(id)) return null;
+  if (name is! String || name.trim().isEmpty || name.length > kPartNameMax || name.contains('\n')) return null;
+  if (package is! String || package.length > 120 || !_partPackage.hasMatch(package)) return null;
+  if (repo is! String || !_partRepo.hasMatch(repo) || repo.contains('..')) return null;
+  if (file is! String || !_partFile.hasMatch(file)) return null;
+  if (signer is! String || !_partSigner.hasMatch(signer)) return null;
+  if (min != null && (min is! int || min < 0)) return null;
+  if (needs != null && (needs is! String || !_partId.hasMatch(needs))) return null;
+  if (why != null && (why is! String || why.length > kPartWhyMax || why.contains('\n'))) return null;
+  if (withdrawn != null && withdrawn is! bool) return null;
+  return CatalogPart(
+    id: id,
+    name: name,
+    package: package,
+    releasesRepo: repo,
+    releaseFile: file,
+    signer: signer,
+    minOpenDash: (min as int?) ?? 0,
+    needs: needs as String?,
+    why: (why as String?) ?? '',
+    withdrawn: withdrawn == true,
+  );
+}
+
+/// The catalogue's `parts`, one at a time: an entry that does not read is
+/// dropped, not the list, and a second entry with an id already seen is
+/// dropped too. Anything that is not a list is no parts.
+List<CatalogPart> readParts(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <CatalogPart>[];
+  for (final e in raw) {
+    final part = readPart(e);
+    if (part != null && !out.any((p) => p.id == part.id || p.package == part.package)) out.add(part);
+  }
+  return List.unmodifiable(out);
+}
 
 /// A GitHub-API-compatible base URL, https only. With [certSha256] the
 /// server is trusted by that certificate alone (the SHA-256 of its DER,

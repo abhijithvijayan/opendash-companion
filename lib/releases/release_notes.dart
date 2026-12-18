@@ -10,22 +10,13 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
-  '0.5.4-beta.15': [
-    ReleaseNoteSection('Over-the-air updates', [
-      'For OpenDash 0.6.0-beta.31. Your scooter can now get OpenDash updates over its own mobile data, so they arrive without you connecting it to Wi-Fi.',
-      'With it on (About, Over-the-air updates; on by default), installing or updating OpenDash from here also installs OpenDash Link on the scooter, the small part that carries those updates, and allows its VPN. The VPN carries only update traffic.',
-      'You can turn it off here in About, or on the scooter in Settings, Updates.',
-      'This is new and has not been proven on every network yet: if updates still do not arrive, share the logs from About.',
-    ]),
-  ],
-  '0.5.4-beta.14': [
-    ReleaseNoteSection('Firmware updates', [
-      'For OpenDash 0.6.0-beta.30, which fixes the block on Ola\'s firmware updates: it did not take on the scooters before.',
-      'After an install, the Companion says when it is waiting for OpenDash to block Ola\'s firmware updates, and tells you if the connection to the scooter drops.',
-    ]),
-  ],
   // What changed since 0.5.3. A beta's entry goes when its stable is made.
   '0.5.4': [
+    ReleaseNoteSection('Over-the-air updates', [
+      'Your scooter can get OpenDash updates over its own mobile data, so they arrive without you connecting it to Wi-Fi. It needs OpenDash 0.6.0-beta.31 or later; with an older OpenDash nothing changes.',
+      'With it on (About, Over-the-air updates; on by default), installing or updating such an OpenDash from here also installs OpenDash Link on the scooter, the small part that carries those updates, and allows its VPN. The VPN carries only update traffic.',
+      'You can turn it off here in About, or on the scooter in Settings, Updates.',
+    ]),
     ReleaseNoteSection('Ready for OpenDash 0.6.0', [
       'Update OpenDash from this app and your theme comes along. The newest version is always the one sent.',
       'After an install or update, the Companion checks that Ola\'s firmware updates are blocked, where your scooter allows it, and shows it on the scooter screen.',
