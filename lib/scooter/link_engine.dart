@@ -6,6 +6,7 @@ import '../adb/adb_api.g.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart';
 import 'apk_signer.dart';
+import 'catalog_format.dart';
 import 'ids.dart';
 import 'operations.dart';
 import 'parse.dart';
@@ -20,6 +21,55 @@ import 'parse.dart';
 /// from here, for a rider who has "Over-the-air updates" on, and its Android
 /// VPN consent is switched on over the cable so the scooter never has to ask.
 const kLinkReleaseFile = 'link-release.json';
+
+/// The first OpenDash build that can use OpenDash Link (0.6.0-beta.31). An
+/// OpenDash older than this has no use for it: beside one, nothing of it is
+/// installed and no link settings are handed over, so this companion behaves
+/// with an older OpenDash (the stable 0.5) exactly as the one before it did.
+const kLinkFirstOpenDashBuild = 59981;
+
+/// OpenDash Link as the companion installs it: this build's own values, with
+/// what the signed list of apps says of it in their place when it names it
+/// (`parts`, [CatalogPart]): where its releases are, the lowest OpenDash that
+/// can use it, and whether it has been withdrawn. An entry that would move it
+/// to another package, or to another signing key than OpenDash's, is ignored.
+CatalogPart linkPart(List<CatalogPart> listed, {String openDashCert = kOpenDashCertSha256}) {
+  const builtIn = CatalogPart(
+    id: 'link',
+    name: 'OpenDash Link',
+    package: kLinkEnginePackage,
+    releasesRepo: kLinkReleasesRepo,
+    releaseFile: kLinkReleaseFile,
+    signer: '',
+    minOpenDash: kLinkFirstOpenDashBuild,
+    needs: 'link',
+  );
+  final cert = openDashCert.toLowerCase().replaceAll(':', '');
+  for (final p in listed) {
+    if (p.id == 'link' && p.package == kLinkEnginePackage && p.signer == cert) {
+      return CatalogPart(
+        id: p.id,
+        name: p.name,
+        package: p.package,
+        releasesRepo: p.releasesRepo,
+        releaseFile: p.releaseFile,
+        signer: p.signer,
+        // Never below what this build knows to be the first that can use it.
+        minOpenDash: p.minOpenDash > kLinkFirstOpenDashBuild ? p.minOpenDash : kLinkFirstOpenDashBuild,
+        needs: 'link',
+        withdrawn: p.withdrawn,
+      );
+    }
+  }
+  return builtIn;
+}
+
+/// Whether OpenDash Link goes with an OpenDash of [openDashBuild]: the rider
+/// has over-the-air updates on, that OpenDash can use it, and it has not been
+/// withdrawn. With an unknown build (a file whose version could not be read)
+/// it does not: nothing is installed on a guess.
+bool linkGoesWith({required bool linkOn, required int? openDashBuild, required CatalogPart part}) =>
+    linkOn && !part.withdrawn && openDashBuild != null && openDashBuild >= part.minOpenDash;
 
 const kLinkEngineNoRelease = "Couldn't find OpenDash Link to download. OpenDash offers it on the scooter.";
 const kLinkEngineDownloadFailed = "Couldn't download OpenDash Link. OpenDash offers it on the scooter.";

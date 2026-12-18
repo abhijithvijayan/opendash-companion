@@ -11,6 +11,7 @@ import '../link/link_service.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart';
 import '../scooter/apk_signer.dart';
+import '../scooter/catalog.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/ids.dart';
 import '../scooter/inbox_handoff.dart';
@@ -225,9 +226,11 @@ HandoffStep? _termsStep(WidgetRef ref, int? build, {bool replace = false}) {
 /// keep OpenDash up to date on its own data later. [config] is resolved before
 /// the install starts (over the phone's own data); a disabled toggle hands over
 /// only that, telling OpenDash to keep the link down.
-HandoffStep? _linkStep(WidgetRef ref, LinkConfig? config, {bool replace = false}) {
+HandoffStep? _linkStep(WidgetRef ref, LinkConfig? config, int? build, {bool replace = false}) {
   final status = _statusFor(ref, replace);
   if (status == null) return null;
+  // An OpenDash from before the link reads no such file: none is left there.
+  if (build == null || build < kLinkFirstOpenDashBuild) return null;
   final enabled = ref.read(prefsProvider).linkForUpdates;
   return linkHandoffStep(
     ref.read(adbProvider),
@@ -241,17 +244,18 @@ HandoffStep? _linkStep(WidgetRef ref, LinkConfig? config, {bool replace = false}
 /// updated with OpenDash and given its VPN consent (`linkEngineStep`). Only
 /// for a rider who has "Over-the-air updates" on: with it off nothing of it is
 /// downloaded or installed.
-(OpStep, StepAction)? _linkEngineStep(WidgetRef ref) {
+(OpStep, StepAction)? _linkEngineStep(WidgetRef ref, int? build) {
   final prefs = ref.read(prefsProvider);
-  if (!prefs.linkForUpdates) return null;
+  final part = linkPart(CompanionCatalog.current.parts);
+  if (!linkGoesWith(linkOn: prefs.linkForUpdates, openDashBuild: build, part: part)) return null;
   final client = ref.read(httpProvider);
   return linkEngineStep(
     ref.read(adbProvider),
     latest: () => checkRelease(
       prefs,
       client,
-      repo: kLinkReleasesRepo,
-      jsonAsset: kLinkReleaseFile,
+      repo: part.releasesRepo,
+      jsonAsset: part.releaseFile,
       log: (line) => ref.read(appLogProvider).add('OpenDash Link $line'),
     ),
     fetch: (release, dir, onProgress) => download(client, release, dir, onProgress),
@@ -389,8 +393,8 @@ Future<void> installFromGitHub(
       themeSent: _themeSent(ref, r.build, replace: replace),
       channel: _channelStep(ref, r.build, replace: replace),
       terms: _termsStep(ref, r.build, replace: replace),
-      link: _linkStep(ref, linkCfg, replace: replace),
-      linkEngine: _linkEngineStep(ref),
+      link: _linkStep(ref, linkCfg, r.build, replace: replace),
+      linkEngine: _linkEngineStep(ref, r.build),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       replace: replace,
       replaceRetry: replace
@@ -624,8 +628,8 @@ Future<bool> _installPicked(
       themePack: themeSteps.themePack,
       channel: _channelStep(ref, info?.versionCode, replace: replace),
       terms: _termsStep(ref, info?.versionCode, replace: replace),
-      link: _linkStep(ref, linkCfg, replace: replace),
-      linkEngine: _linkEngineStep(ref),
+      link: _linkStep(ref, linkCfg, info?.versionCode, replace: replace),
+      linkEngine: _linkEngineStep(ref, info?.versionCode),
       comeBack: ref.read(connectionProvider.notifier).comeBack,
       build: info?.versionCode,
       replace: replace,
