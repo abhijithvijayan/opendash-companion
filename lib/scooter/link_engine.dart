@@ -67,7 +67,7 @@ Future<int?> installedLinkBuild(Adb adb) async {
   Future<String> Function(String path) fileSha256 = sha256OfFile,
   String cert = kOpenDashCertSha256,
 }) => (
-  OpStep('link-engine', 'Set up OpenDash Link'),
+  OpStep('link-engine', 'Install OpenDash Link'),
   (step, changed) async {
     final notes = <String>[];
     void note(String line) {
@@ -109,6 +109,12 @@ Future<int?> installedLinkBuild(Adb adb) async {
 
     // The VPN is allowed for whatever engine is there, new or old.
     if (installed != null) {
+      // Android 13+ hides the VPN's ongoing notification ("OpenDash is keeping
+      // itself up to date") unless notifications are allowed; older Android
+      // has no such permission and says so, which is fine.
+      try {
+        await adb.shell('pm grant $kLinkEnginePackage android.permission.POST_NOTIFICATIONS');
+      } catch (_) {}
       try {
         final r = await adb.shell(kLinkVpnConsent);
         final after = await adb.shell('appops get $kLinkEnginePackage ACTIVATE_VPN');
