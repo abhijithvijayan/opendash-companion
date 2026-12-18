@@ -158,6 +158,12 @@ jobs:
           # Bare-IP mirror address(es) and cert pins, kept out of the source so
           # they are not trivially found and blocked; only in the built APK.
           UPDATE_IP_SOURCE: ${{ secrets.UPDATE_IP_SOURCE }}
+          # Over-the-air updates: the link's control plane and the key this
+          # build signs its requests to it with (the current entry of that
+          # Worker's LINK_KEYS). Unset, the build hands the scooter no link
+          # settings and the feature stays off.
+          LINK_BASE: ${{ vars.LINK_BASE }}
+          LINK_KEY: ${{ secrets.LINK_KEY }}
           # Raise to make companions older than this build update before
           # anything else (they show only the update). Unset: none are.
           COMPANION_MIN_BUILD: ${{ vars.COMPANION_MIN_BUILD }}
