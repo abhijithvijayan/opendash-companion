@@ -277,7 +277,7 @@ class _LinkToggleState extends ConsumerState<_LinkToggle> {
       secondary: const Icon(Icons.cloud_sync_outlined),
       title: const Text('Over-the-air updates'),
       subtitle: const Text(
-          "Let your scooter get OpenDash updates over its own mobile data when it's not on Wi-Fi"),
+          "Let your scooter get OpenDash updates over its own mobile data when it's not on Wi-Fi. Installs OpenDash Link on the scooter and allows its VPN, which carries only updates"),
       value: _on,
       onChanged: (v) {
         setState(() => _on = v);
