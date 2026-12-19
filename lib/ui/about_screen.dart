@@ -115,7 +115,9 @@ class AboutScreen extends ConsumerWidget {
                   if (i > 0) const Divider(indent: 56),
                   // The community first and marked out; the feeds as plain rows.
                   Container(
-                    color: name == kCommunityLink ? Theme.of(context).colorScheme.primaryContainer : null,
+                    // A pale wash of the app's green: the row's own text and
+                    // icon keep their colours, and stay readable on it.
+                    color: name == kCommunityLink ? cs.primary.withValues(alpha: 0.12) : null,
                     child: link(
                       followIcon(name),
                       followTitle(name),
