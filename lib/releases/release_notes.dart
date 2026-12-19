@@ -10,6 +10,14 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.5-beta.2': [
+    ReleaseNoteSection('Community', [
+      'About has a Community section: where to find the project, with its Telegram community first once it is announced.',
+    ]),
+    ReleaseNoteSection('Over-the-air updates', [
+      'Said as it is: a second route to OpenDash updates where the usual one is blocked. On the scooters tested so far the SIM alone does not carry updates; they still need Wi-Fi, a hotspot or this app.',
+    ]),
+  ],
   '0.5.5-beta.1': [
     ReleaseNoteSection('Make a theme from your photos', [
       'A theme made from your photos now shows the trip, the odometer and what is playing, with a mode picker, its rows evenly spaced.',
