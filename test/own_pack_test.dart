@@ -233,18 +233,45 @@ void main() {
         lock: true,
       ),
     ).pack!;
-    final rects = [for (final e in (pack.dash as PackElements).elements) e.rect];
-    // The speed's figures and the readings under it start where the mode does.
-    expect({for (final r in rects) if (r.left < 200) r.left}, {144});
-    for (var i = 0; i < rects.length; i++) {
+    final elements = (pack.dash as PackElements).elements;
+    bool waits(PackElement e, String kind) => e.whens.any((w) => w.kind == kind);
+    // What is always there: not the media row (only while something plays)
+    // and not the mode picker (only while the rider has it open).
+    final standing = [
+      for (final e in elements)
+        if (!waits(e, 'mediaHasTrack') && !(e is PackControl && e.name == 'modePicker')) e,
+    ];
+    // The speed's figures and the readings around it start where the mode does.
+    expect({for (final e in elements) if (e.rect.left < 200) e.rect.left}, {144});
+    for (var i = 0; i < elements.length; i++) {
+      final a = elements[i];
+      if (a is PackControl && a.name == 'modePicker') continue;
       // Their plates are fitted with 10 px to spare: 24 keeps them off the key.
-      expect(rects[i].overlaps(PackCore.trunkKeyRect.inflate(24)), isFalse, reason: '${rects[i]}');
-      for (var j = i + 1; j < rects.length; j++) {
-        expect(rects[i].overlaps(rects[j]), isFalse, reason: '${rects[i]} ${rects[j]}');
+      expect(a.rect.overlaps(PackCore.trunkKeyRect.inflate(24)), isFalse, reason: '${a.rect}');
+      for (var j = i + 1; j < elements.length; j++) {
+        final b = elements[j];
+        if (b is PackControl && b.name == 'modePicker') continue;
+        // The power while riding and the odometer while parked share a row.
+        if (waits(a, 'riding') && waits(b, 'parked')) continue;
+        expect(a.rect.overlaps(b.rect), isFalse, reason: '${a.rect} ${b.rect}');
       }
     }
     // Above the nav bar, below the banner's reach.
-    expect(rects.every((r) => r.top >= 216 && r.bottom <= 632), isTrue);
+    expect(standing.every((e) => e.rect.top >= 216 && e.rect.bottom <= 632), isTrue);
+    // The media row is not drawn under the nav bar.
+    for (final e in elements) {
+      if (waits(e, 'mediaHasTrack')) expect(waits(e, 'navIdle'), isTrue);
+    }
+    // What a rider looks for besides the speed.
+    final binds = {
+      for (final e in elements)
+        if (e is PackReadout) ...[e.bind, for (final s in e.suffix) ?s.bind],
+      for (final e in elements)
+        if (e is PackControl)
+          for (final f in e.figure)
+            if (f is PackReadout) ...[f.bind, for (final s in f.suffix) ?s.bind],
+    };
+    expect(binds, containsAll(['trip.value', 'ride.odo', 'power.kw', 'range.value', 'media.title']));
   });
 
   test('the day palette keeps its floors through the strongest glass over a black picture', () {

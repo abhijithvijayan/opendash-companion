@@ -69,7 +69,9 @@
             "weight": 600,
             "color": "mode",
             "align": "left",
-            "lineHeight": 1.0
+            "tabular": false,
+            "lineHeight": 1.0,
+            "valign": "center"
           }
         ]
       },
@@ -78,7 +80,7 @@
         "bind": "hero.text",
         "rect": [
           144,
-          304,
+          296,
           560,
           132
         ],
@@ -95,50 +97,86 @@
         "bind": "hero.unit",
         "rect": [
           144,
-          469,
-          104,
-          48
+          463,
+          520,
+          30
         ],
-        "size": 26,
+        "size": 22,
         "family": "Chakra Petch",
         "weight": 600,
         "color": "ash",
         "align": "left",
         "tabular": true,
-        "lineHeight": 1.0
+        "lineHeight": 1.0,
+        "valign": "center",
+        "suffix": [
+          {
+            "bind": "power.kw",
+            "size": 28,
+            "color": "bone",
+            "weight": 600,
+            "gap": 24
+          },
+          {
+            "size": 20,
+            "color": "ash",
+            "weight": 600,
+            "text": "kW",
+            "space": true
+          }
+        ],
+        "when": "riding"
       },
       {
         "kind": "readout",
-        "bind": "power.kw",
+        "bind": "hero.unit",
         "rect": [
-          256,
-          469,
-          208,
-          48
+          144,
+          463,
+          520,
+          30
         ],
-        "size": 26,
+        "size": 22,
         "family": "Chakra Petch",
         "weight": 600,
-        "color": "bone",
+        "color": "ash",
         "align": "left",
         "tabular": true,
         "lineHeight": 1.0,
-        "suffix": {
-          "text": "kW",
-          "size": 20,
-          "color": "ash",
-          "weight": 600,
-          "space": true
-        }
+        "valign": "center",
+        "suffix": [
+          {
+            "bind": "ride.odo",
+            "size": 28,
+            "color": "bone",
+            "weight": 600,
+            "gap": 24
+          },
+          {
+            "size": 20,
+            "color": "ash",
+            "weight": 600,
+            "bind": "ride.unit",
+            "space": true
+          },
+          {
+            "size": 20,
+            "color": "ash",
+            "weight": 600,
+            "text": "ODO",
+            "gap": 14
+          }
+        ],
+        "when": "parked"
       },
       {
         "kind": "readout",
         "bind": "battery.value",
         "rect": [
           144,
-          531,
+          522,
           448,
-          68
+          36
         ],
         "size": 36,
         "family": "Chakra Petch",
@@ -147,6 +185,7 @@
         "align": "left",
         "tabular": true,
         "lineHeight": 1.0,
+        "valign": "center",
         "suffix": [
           {
             "text": "%",
@@ -160,7 +199,7 @@
             "size": 36,
             "color": "bone",
             "weight": 600,
-            "gap": 32
+            "gap": 28
           },
           {
             "bind": "range.unit",
@@ -171,6 +210,152 @@
             "keep": true
           }
         ]
+      },
+      {
+        "kind": "control",
+        "name": "trip",
+        "rect": [
+          144,
+          567,
+          560,
+          64
+        ],
+        "style": {
+          "flow": "left"
+        },
+        "figure": [
+          {
+            "kind": "readout",
+            "bind": "trip.value",
+            "rect": [
+              0,
+              0,
+              520,
+              64
+            ],
+            "size": 28,
+            "family": "Chakra Petch",
+            "weight": 600,
+            "color": "bone",
+            "align": "left",
+            "tabular": true,
+            "lineHeight": 1.0,
+            "valign": "center",
+            "suffix": [
+              {
+                "size": 20,
+                "color": "ash",
+                "weight": 600,
+                "bind": "trip.unit",
+                "space": true
+              },
+              {
+                "size": 20,
+                "color": "ash",
+                "weight": 600,
+                "bind": "trip.word",
+                "gap": 14
+              }
+            ]
+          }
+        ],
+        "reset": [
+          {
+            "kind": "glyph",
+            "name": "reset",
+            "rect": [
+              0,
+              0,
+              28,
+              28
+            ],
+            "color": "bone"
+          }
+        ]
+      },
+      {
+        "kind": "readout",
+        "bind": "media.title",
+        "rect": [
+          144,
+          648,
+          400,
+          30
+        ],
+        "size": 22,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "bone",
+        "align": "left",
+        "tabular": false,
+        "lineHeight": 1.0,
+        "when": [
+          "navIdle",
+          "mediaHasTrack"
+        ]
+      },
+      {
+        "kind": "readout",
+        "bind": "media.subtitle",
+        "rect": [
+          144,
+          696,
+          400,
+          28
+        ],
+        "size": 20,
+        "family": "Chakra Petch",
+        "weight": 600,
+        "color": "ash",
+        "align": "left",
+        "tabular": false,
+        "lineHeight": 1.0,
+        "when": [
+          "navIdle",
+          "mediaHasTrack"
+        ]
+      },
+      {
+        "kind": "control",
+        "name": "mediaTransport",
+        "rect": [
+          560,
+          636,
+          256,
+          80
+        ],
+        "style": {
+          "fill": "ink",
+          "border": "slate",
+          "foreground": "bone",
+          "radius": 40,
+          "primary": {
+            "fill": "bone",
+            "foreground": "ink",
+            "radius": 40
+          }
+        },
+        "when": [
+          "navIdle",
+          "mediaHasTrack"
+        ]
+      },
+      {
+        "kind": "control",
+        "name": "modePicker",
+        "rect": [
+          144,
+          200,
+          320,
+          432
+        ],
+        "style": {
+          "radius": 24,
+          "fontFamily": "Chakra Petch",
+          "fill": "ink",
+          "foreground": "bone",
+          "rowShape": "rounded"
+        }
       }
     ]
   },
