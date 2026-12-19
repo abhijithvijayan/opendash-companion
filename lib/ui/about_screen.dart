@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../releases/update_schedule.dart';
+import '../scooter/catalog.dart';
+import '../scooter/catalog_format.dart';
 import '../state/providers.dart';
 import 'ack_screen.dart';
 import 'update_alerts.dart';
@@ -100,6 +102,29 @@ class AboutScreen extends ConsumerWidget {
                   subtitle: const Text("This app's log, and OpenDash's when connected"),
                   onTap: () => shareLogs(context, ref),
                 ),
+              ],
+            ),
+          ),
+          const SectionLabel('Community'),
+          Card(
+            key: const ValueKey('about-community'),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (i, MapEntry(key: name, value: url)) in followLinks(CompanionCatalog.current.links).entries.indexed) ...[
+                  if (i > 0) const Divider(indent: 56),
+                  // The community first and marked out; the feeds as plain rows.
+                  Container(
+                    color: name == kCommunityLink ? Theme.of(context).colorScheme.primaryContainer : null,
+                    child: link(
+                      followIcon(name),
+                      followTitle(name),
+                      followSubtitle(name),
+                      url,
+                      key: ValueKey('about-follow-$name'),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -345,3 +370,29 @@ class _NotifyToggleState extends ConsumerState<_NotifyToggle> {
     );
   }
 }
+
+/// Where the project is found, for About: the list's places, or the build's
+/// own two when the list names none. The community (Telegram) only ever
+/// comes from the list, and comes first.
+Map<String, String> followLinks(Map<String, String> listed) => listed.isEmpty ? kDefaultFollowLinks : listed;
+
+IconData followIcon(String name) => switch (name) {
+      'telegram' => Icons.forum_outlined,
+      'youtube' => Icons.smart_display_outlined,
+      'instagram' => Icons.photo_camera_outlined,
+      _ => Icons.link_rounded,
+    };
+
+String followTitle(String name) => switch (name) {
+      'telegram' => 'Join the community',
+      'youtube' => 'YouTube',
+      'instagram' => 'Instagram',
+      _ => name,
+    };
+
+String followSubtitle(String name) => switch (name) {
+      'telegram' => 'Telegram: help, themes, beta builds and news',
+      'youtube' => 'Ride videos and walkthroughs',
+      'instagram' => 'Short clips and what is next',
+      _ => '',
+    };
