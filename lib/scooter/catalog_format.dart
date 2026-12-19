@@ -104,7 +104,7 @@ class CatalogDoc {
   /// Empty for a file without them; a build before them ignores them.
   final List<Object?> notices;
 
-  /// Where the project posts its news, by name (`instagram`, `youtube`):
+  /// Where the project is found, by name (`telegram`, `youtube`, `instagram`):
   /// only https addresses ([readLinks]). Empty for a file without them.
   final Map<String, String> links;
 
@@ -385,13 +385,18 @@ bool notOlder(CatalogDoc fresh, int floor) => fresh.issued >= floor;
 /// The project's own pages a build points riders to when the catalogue
 /// names none: where new features, fixes and ride videos are posted.
 const kDefaultFollowLinks = {
-  'instagram': 'https://www.instagram.com/practical.overkill',
   'youtube': 'https://www.youtube.com/@PracticalOverkill',
+  'instagram': 'https://www.instagram.com/practical.overkill',
 };
 
 /// The link names a build shows, in the order it shows them. Any other
-/// name in the file is ignored.
-const kFollowLinkNames = ['instagram', 'youtube'];
+/// name in the file is ignored. `telegram` is the project's community: it
+/// comes first where it is named, and only the catalogue names it (a build
+/// carries no address for it, so none shows until the list has one).
+const kFollowLinkNames = ['telegram', 'youtube', 'instagram'];
+
+/// The link that is the community, not a feed to follow.
+const kCommunityLink = 'telegram';
 
 /// [raw]'s known names whose value is an address [httpsAddress] accepts.
 Map<String, String> readLinks(Object? raw) => {
