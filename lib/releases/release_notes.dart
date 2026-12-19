@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.5-beta.1': [
+    ReleaseNoteSection('Make a theme from your photos', [
+      'A theme made from your photos now shows the trip, the odometer and what is playing, with a mode picker, its rows evenly spaced.',
+      'Over a picture every reading keeps its backing, so it stays clear. That part needs OpenDash 0.6.0-beta.36 or later on the scooter.',
+    ]),
+  ],
   // What changed since 0.5.3. A beta's entry goes when its stable is made.
   '0.5.4': [
     ReleaseNoteSection('Over-the-air updates', [
