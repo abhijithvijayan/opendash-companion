@@ -19,7 +19,7 @@ const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
   // What changed since 0.5.3. A beta's entry goes when its stable is made.
   '0.5.4': [
     ReleaseNoteSection('Over-the-air updates', [
-      'Your scooter can get OpenDash updates over its own mobile data, so they arrive without you connecting it to Wi-Fi. It needs OpenDash 0.6.0-beta.31 or later; with an older OpenDash nothing changes.',
+      'A second route for your scooter to reach OpenDash updates, for networks where the usual one is blocked. It needs OpenDash 0.6.0-beta.31 or later; with an older OpenDash nothing changes. On the scooters tested so far the SIM alone does not carry updates: they still need Wi-Fi, a hotspot or this app.',
       'With it on (About, Over-the-air updates; on by default), installing or updating such an OpenDash from here also installs OpenDash Link on the scooter, the small part that carries those updates, and allows its VPN. The VPN carries only update traffic.',
       'You can turn it off here in About, or on the scooter in Settings, Updates.',
     ]),
