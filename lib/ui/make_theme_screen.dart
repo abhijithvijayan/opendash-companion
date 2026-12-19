@@ -1960,10 +1960,10 @@ class _Result extends StatelessWidget {
 /// template's elements, for the strength the check found.
 const _photoFirstRegions = <CoreRegion>[
   CoreRegion('elements[0].child[0]', Rect.fromLTWH(140, 240, 116, 36), 'text'),
-  CoreRegion('elements[1]', Rect.fromLTWH(140, 308, 168, 140), 'text'),
-  CoreRegion('elements[2]', Rect.fromLTWH(140, 477, 76, 36), 'text'),
-  CoreRegion('elements[3]', Rect.fromLTWH(252, 477, 80, 36), 'text'),
-  CoreRegion('elements[4]', Rect.fromLTWH(140, 547, 184, 40), 'text'),
+  CoreRegion('elements[1]', Rect.fromLTWH(140, 300, 168, 140), 'text'),
+  CoreRegion('elements[2]', Rect.fromLTWH(140, 466, 170, 32), 'text'),
+  CoreRegion('elements[4]', Rect.fromLTWH(140, 522, 184, 40), 'text'),
+  CoreRegion('elements[5].figure[0]', Rect.fromLTWH(140, 585, 173, 32), 'text'),
   CoreRegion('host.trunkKey', PackCore.trunkKeyRect, 'text'),
 ];
 
@@ -2145,21 +2145,23 @@ class _CropDashboardPainter extends CustomPainter {
     _spans(canvas, const Rect.fromLTWH(144, 216, 240, 80), scale, [
       ('NORMAL', 26, colors.normal),
     ]);
-    _spans(canvas, const Rect.fromLTWH(144, 304, 560, 132), scale, [
+    _spans(canvas, const Rect.fromLTWH(144, 296, 560, 132), scale, [
       ('48', 132, fg),
     ]);
-    _spans(canvas, const Rect.fromLTWH(144, 469, 104, 48), scale, [
-      ('KM/H', 26, muted),
-    ]);
-    _spans(canvas, const Rect.fromLTWH(256, 469, 208, 48), scale, [
-      ('8.5', 26, fg),
+    _spans(canvas, const Rect.fromLTWH(144, 463, 420, 30), scale, [
+      ('KM/H', 22, muted),
+      ('   8.5', 28, fg),
       (' kW', 20, muted),
     ]);
-    _spans(canvas, const Rect.fromLTWH(144, 531, 400, 68), scale, [
+    _spans(canvas, const Rect.fromLTWH(144, 522, 448, 36), scale, [
       ('82', 36, fg),
       ('%', 22, muted),
       ('   82', 36, fg),
       (' KM', 22, muted),
+    ]);
+    _spans(canvas, const Rect.fromLTWH(144, 567, 400, 64), scale, [
+      ('12.4', 28, fg),
+      (' KM  TRIP', 20, muted),
     ]);
     _spans(canvas, PackCore.trunkKeyRect, scale, [('TRUNK', 20, fg)]);
   }
