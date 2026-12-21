@@ -118,6 +118,17 @@ class Prefs {
   bool get notifyUpdates => _p.getBool('notify_updates') ?? true;
   Future<void> setNotifyUpdates(bool v) => _p.setBool('notify_updates', v);
 
+  /// The community (Telegram) was opened from the card after an install or
+  /// from About: the card has done its work and is not shown again.
+  bool get communityOpened => _p.getBool('community_opened') ?? false;
+  Future<void> setCommunityOpened() => _p.setBool('community_opened', true);
+
+  /// How many installs the community card has been shown after.
+  static const communityNudgeLimit = 3;
+  int get communityNudges => _p.getInt('community_nudges') ?? 0;
+  bool get communityNudgeDue => !communityOpened && communityNudges < communityNudgeLimit;
+  Future<void> countCommunityNudge() => _p.setInt('community_nudges', communityNudges + 1);
+
   /// Android's notification prompt was shown once, after the first install.
   bool get notifyAsked => _p.getBool('notify_asked') ?? false;
   Future<void> setNotifyAsked() => _p.setBool('notify_asked', true);

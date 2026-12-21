@@ -37,7 +37,11 @@ class AboutScreen extends ConsumerWidget {
       title: Text(title),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-      onTap: () => openUrl(context, ref, url),
+      onTap: () {
+        // Found here: the card after an install has no more to say.
+        if (key == const ValueKey('about-follow-$kCommunityLink')) ref.read(prefsProvider).setCommunityOpened();
+        openUrl(context, ref, url);
+      },
     );
 
     return Scaffold(
@@ -114,10 +118,11 @@ class AboutScreen extends ConsumerWidget {
                 for (final (i, MapEntry(key: name, value: url)) in followLinks(CompanionCatalog.current.links).entries.indexed) ...[
                   if (i > 0) const Divider(indent: 56),
                   // The community first and marked out; the feeds as plain rows.
-                  Container(
+                  // A Material, so the row's ripple shows over the wash.
+                  Material(
                     // A pale wash of the app's green: the row's own text and
                     // icon keep their colours, and stay readable on it.
-                    color: name == kCommunityLink ? cs.primary.withValues(alpha: 0.12) : null,
+                    color: name == kCommunityLink ? cs.primary.withValues(alpha: 0.12) : Colors.transparent,
                     child: link(
                       followIcon(name),
                       followTitle(name),

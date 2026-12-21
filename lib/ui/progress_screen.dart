@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../scooter/operations.dart';
 import '../state/providers.dart';
+import 'community_nudge.dart';
 import 'actions.dart' show replaceAfterFailure;
 import 'report_actions.dart' show openUrl;
 import 'scooter_preview_screen.dart';
@@ -97,6 +98,15 @@ class ProgressScreen extends ConsumerWidget {
                         ),
                       ),
                     ],
+                    // What comes next stands above the steps once they are
+                    // all done: under eight ticked rows it was below the
+                    // fold, and Done was pressed without it being seen.
+                    if (_installed(op)) ...[
+                      const UpdateAlertsCard(),
+                      // Next, and in this screen: no second card on the way back.
+                      const CompanionUpdateNotice(),
+                      const CommunityNudge(),
+                    ],
                     const SizedBox(height: 20),
                     Card(
                       child: Column(
@@ -177,11 +187,6 @@ class ProgressScreen extends ConsumerWidget {
                         ),
                         textAlign: TextAlign.center,
                       ),
-                    ],
-                    if (_installed(op)) ...[
-                      const UpdateAlertsCard(),
-                      // Next, and in this screen: no second card on the way back.
-                      const CompanionUpdateNotice(),
                     ],
                     // Android refused it for the key of the OpenDash there:
                     // removing that one is the way on, not a download by hand.
