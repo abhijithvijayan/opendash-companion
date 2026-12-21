@@ -67,6 +67,36 @@ void main() {
         {'v': 1, 'voter': voter, 'merged': ['c' * 64]});
   });
 
+  test('an answer that comes after the quick looks is still taken, and the wait is said', () async {
+    final voter = pairVoterId('s', key);
+    final adb = FakeAdb();
+    var waiting = 0;
+    final result = await pairThemeRatingIdentity(adb, voter, request: 'r1', poll: Duration.zero, slow: Duration.zero, tries: 2,
+        onWaiting: () {
+      waiting++;
+      // The rider unlocks: OpenDash answers.
+      adb.files['$kOpenDashInbox/theme-rating-pair-result.json'] = jsonEncode({'v': 1, 'request': 'r1', 'paired': true});
+    });
+    expect(result?.paired, isTrue);
+    expect(waiting, 1);
+    expect(adb.log.where((l) => l.startsWith('pull ')), hasLength(3));
+  });
+
+  test('the wait ends when the scooter is gone', () async {
+    final adb = FakeAdb();
+    var looks = 0;
+    final result = await pairThemeRatingIdentity(adb, pairVoterId('s', key),
+        poll: Duration.zero, slow: Duration.zero, goOn: () => ++looks < 3);
+    expect(result, isNull);
+    expect(adb.log.where((l) => l.startsWith('pull ')), hasLength(2));
+  });
+
+  test('an answer to another request is not this one\'s', () async {
+    final adb = FakeAdb();
+    adb.files['$kOpenDashInbox/theme-rating-pair-result.json'] = jsonEncode({'v': 1, 'request': 'old', 'paired': true});
+    expect(await pairThemeRatingIdentity(adb, pairVoterId('s', key), request: 'new', poll: Duration.zero, slow: Duration.zero, slowTries: 1), isNull);
+  });
+
   test('linking is remembered per scooter: a second visit does not link again', () async {
     final c = await make();
     await c.read(connectionProvider.notifier).connect('10.1.1.5');

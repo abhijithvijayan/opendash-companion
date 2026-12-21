@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:opendash_companion/releases/notify.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/releases/update_worker.dart';
 import 'package:opendash_companion/scooter/catalog.dart';
@@ -75,6 +76,7 @@ void main() {
     final sent = <String>[];
     expect(await runUpdateCheck(prefs: prefs, client: _client(), notify: (t, b) async => sent.add(t)), isTrue);
     expect(sent, ['OpenDash 0.2.1 is available']);
+    expect(updateNoteOf(sent.single), UpdateNote.openDash, reason: 'taken away by its kind once installed');
     expect(prefs.lastNotifiedOpenDash, 2041);
     await runUpdateCheck(prefs: prefs, client: _client(), notify: (t, b) async => sent.add(t));
     expect(sent.length, 1);
@@ -116,6 +118,7 @@ void main() {
 
       await runUpdateCheck(prefs: prefs, client: _client(), notify: note);
       expect(sent, ['OpenDash 0.2.1 is ready for your scooter']);
+      expect(updateNoteOf(sent.single), UpdateNote.openDash);
       expect(bodies.single, 'Open the companion to finish setting it up.');
       await runUpdateCheck(prefs: prefs, client: _client(), notify: note);
       expect(sent, hasLength(1), reason: 'not again for the same release');

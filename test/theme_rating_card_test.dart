@@ -117,7 +117,7 @@ void main() {
   });
 
   for (final (failure, says) in [
-    (PairFailure.noAnswer, 'Unlock the scooter so OpenDash is on its screen, then tap Try again.'),
+    (PairFailure.noAnswer, 'It answers while the scooter is unlocked and stopped: unlock it, then tap Try again.'),
     (PairFailure.notReady, 'Wait until it is connected and nothing is running, then tap Try again.'),
     (PairFailure.error, 'Reconnect to the scooter, then tap Try again.'),
     (PairFailure.tooOld, 'Update OpenDash on the scooter to rate themes from this phone.'),
@@ -129,6 +129,13 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
   }
+
+  testWidgets('OpenDash has not answered yet: says to unlock, and that it opens by itself', (t) async {
+    await _card(t, pair: RatingPair.waiting);
+    expect(find.textContaining('Unlock the scooter and keep it stopped: rating opens by itself.'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.star_outline_rounded).first).onPressed, isNull);
+  });
 
   group('the companion log', () {
     late Directory tmp;
@@ -181,6 +188,34 @@ void main() {
       expect(c.read(ratingPairProvider.notifier).why(c.read(ratingPairProvider).keys.single), PairFailure.noAnswer);
       expect(log.read(), contains('ratings: pairing started (v2)'));
       expect(log.read(), contains('ratings: pairing failed: OpenDash did not answer'));
+      noIds();
+    });
+
+    test('a locked scooter answers late: the wait is said, and the next try takes the answer to the same request', () async {
+      final adb = FakeAdb();
+      final requests = <String>[];
+      var answers = false;
+      adb.beforeShell = (cmd) async {
+        if (cmd.startsWith('mv ') && cmd.contains('theme-rating-pair-pending.json')) {
+          final pending = jsonDecode(utf8.decode(adb.pushedBytes['$kOpenDashInbox/theme-rating-pair-pending.json.part']!)) as Map;
+          requests.add(pending['request'] as String);
+          // A locked OpenDash answers the first request only after the phone gave up.
+          if (answers) {
+            adb.files['$kOpenDashInbox/theme-rating-pair-result.json'] =
+                jsonEncode({'v': 1, 'request': requests.first, 'paired': true});
+          }
+        }
+      };
+      final c = await make(status: _status(), adb: adb);
+      final ratings = c.read(themeRatingsProvider.notifier);
+      var waited = 0;
+      expect(await ratings.pairWithOpenDash(adb, onWaiting: () => waited++, poll: Duration.zero, slow: Duration.zero), PairFailure.noAnswer);
+      expect(waited, 1);
+      expect(log.read(), contains('ratings: pairing: no answer yet (the scooter may be locked or moving), still waiting'));
+      answers = true;
+      expect(await ratings.pairWithOpenDash(adb, poll: Duration.zero, slow: Duration.zero), isNull);
+      expect(requests.toSet(), hasLength(1), reason: 'asked again as it was');
+      expect(adb.log.where((l) => l.startsWith('rm ') && l.contains('pair-result')), isEmpty, reason: 'a late answer is never thrown away');
       noIds();
     });
 

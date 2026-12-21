@@ -389,6 +389,10 @@ List<_Case> _cases() {
       await t.tap(find.byKey(const ValueKey('tab-themes')));
       await t.pump(const Duration(milliseconds: 400));
     }),
+    _Case('themes: connected, rating waiting for an unlock', home, conn: _on(current), ratings: ratings, pair: RatingPair.waiting, then: (t) async {
+      await t.tap(find.byKey(const ValueKey('tab-themes')));
+      await t.pump(const Duration(milliseconds: 400));
+    }),
     _Case('themes: old OpenDash', home, conn: _on(_status(build: 30000, version: '0.3.9', noAccepts: true)), then: (t) async {
       await t.tap(find.byKey(const ValueKey('tab-themes')));
       await t.pump(const Duration(milliseconds: 400));

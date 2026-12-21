@@ -11,6 +11,7 @@ import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/discovery/device.dart';
 import 'package:opendash_companion/releases/background.dart';
 import 'package:opendash_companion/releases/lan_offer.dart';
+import 'package:opendash_companion/releases/notify.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/parse.dart';
@@ -144,6 +145,7 @@ void main() {
       expect(adb.log.last, contains('am broadcast'));
       expect(jsonDecode(utf8.decode(adb.pushedBytes['$inbox/opendash-release.json.part']!))['manual'], isFalse);
       expect(notes, ['OpenDash 0.2.2 is on your scooter', "Install it from the dashboard's home screen when you're parked."]);
+      expect(updateNoteOf(notes.first), UpdateNote.openDash, reason: 'it replaces the notice that the build is available');
       expect(adb.log.where((l) => l.contains('install') || l.contains('reboot') || l.contains('force-stop') || l.contains('uninstall')), isEmpty);
     });
 

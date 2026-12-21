@@ -10,6 +10,8 @@ import '../discovery/identity.dart';
 import '../discovery/scan.dart' show findByMac;
 import '../flows.dart';
 import '../releases/background.dart' show dropSuperseded, heldBuild;
+import '../releases/notifications.dart' show clearUpdateNotifications;
+import '../releases/notify.dart';
 import '../releases/release.dart';
 import '../scooter/channel_handoff.dart';
 import '../scooter/diagnostics.dart';
@@ -48,6 +50,11 @@ final appLogProvider = Provider<AppLog>(
 );
 
 /// The pause between two tries at a scooter that isn't answering yet.
+/// Takes an update's notifications out of the shade.
+final clearUpdateNoteProvider = Provider<Future<void> Function(UpdateNote)>(
+  (_) => clearUpdateNotifications,
+);
+
 final pauseProvider = Provider<Future<void> Function(Duration)>(
   (ref) =>
       (d) => Future<void>.delayed(d),
@@ -400,6 +407,15 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       await ref
           .read(recentsProvider.notifier)
           .remember(host, mac: _mac, build: status.trustedBuild ?? 0);
+      final spent = spentUpdateNotes(
+        openDashBuild: status.trustedBuild,
+        lastNotifiedOpenDash: ref.read(prefsProvider).lastNotifiedOpenDash,
+        companionBuild: 0,
+        lastNotifiedCompanion: 0,
+      );
+      for (final note in spent) {
+        unawaited(ref.read(clearUpdateNoteProvider)(note));
+      }
       await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
     } on ScooterNotReady {
       _log("status: the scooter's package manager isn't answering yet");
@@ -723,6 +739,10 @@ class OperationNotifier extends Notifier<OperationState?> {
       cancelNote: op.cancelNote,
     );
     _current = null;
+    // Sent or installed: the notification that asked for it has been answered.
+    if (op.remindsOfUpdates && !state!.failed && !state!.cancelled) {
+      unawaited(ref.read(clearUpdateNoteProvider)(UpdateNote.openDash));
+    }
     final log = ref.read(appLogProvider);
     log.add(describeOperation(op.title, state!.steps, background: background));
     if (state!.steps.any((s) => s.id == kReplaceStepId)) {

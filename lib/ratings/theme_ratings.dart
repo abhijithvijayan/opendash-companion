@@ -9,6 +9,7 @@ import '../releases/release.dart' show kUserAgent;
 import '../adb/adb.dart';
 import '../scooter/catalog.dart';
 import '../scooter/ids.dart';
+import '../scooter/inbox_handoff.dart' show newThemeRequestId;
 import '../scooter/known_apps.dart' show SignerCheck;
 import '../scooter/rating_handoff.dart';
 import '../state/prefs.dart';
@@ -289,13 +290,25 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
     return _ratingId(prefs);
   }
 
+  /// The pairing requests OpenDash has not answered yet, by the id asked for.
+  final _pairRequests = <String, String>{};
+
   /// Links this phone's vote with the connected genuine OpenDash: one id
   /// for the pair, which OpenDash votes as too. The ids either voted as
   /// before are merged into it on the server from here (this phone is the
   /// one online); OpenDash keeps its own until told they are. An older
   /// OpenDash (ratings 1) is given this phone's own id, as it always was.
   /// Null once linked, else why not.
-  Future<PairFailure?> pairWithOpenDash(Adb adb) async {
+  ///
+  /// [onWaiting]: OpenDash has not answered at once, as when the scooter is
+  /// locked; the wait goes on while the scooter stays connected. A request
+  /// left unanswered is asked again as it was by the next try.
+  Future<PairFailure?> pairWithOpenDash(
+    Adb adb, {
+    void Function()? onWaiting,
+    Duration poll = const Duration(milliseconds: 400),
+    Duration slow = const Duration(seconds: 2),
+  }) async {
     final connection = ref.read(connectionProvider);
     final accepts = connection.status?.accepts;
     final PairFailure? not = !connection.connected || connection.busy
@@ -309,28 +322,46 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
       _log('pairing not started: ${not.name}');
       return not;
     }
+    Future<RatingPairResult?> ask(String voter, int v) async {
+      final request = _pairRequests[voter] ??= newThemeRequestId();
+      final clock = Stopwatch()..start();
+      final result = await pairThemeRatingIdentity(
+        adb,
+        voter,
+        v: v,
+        request: request,
+        poll: poll,
+        slow: slow,
+        onWaiting: () {
+          _log('pairing: no answer yet (the scooter may be locked or moving), still waiting');
+          onWaiting?.call();
+        },
+        goOn: () => ref.mounted && ref.read(connectionProvider).connected,
+      );
+      if (result == null) {
+        _log('pairing failed: OpenDash did not answer in ${clock.elapsed.inSeconds} s');
+      } else {
+        _pairRequests.remove(voter);
+      }
+      return result;
+    }
+
     try {
       final prefs = ref.read(prefsProvider);
       final key = accepts!.ratingKey;
       if (accepts.themeRatings! < 2 || key == null) {
         _log('pairing started (v1)');
         final voter = await _ratingId(prefs);
-        final result = await pairThemeRatingIdentity(adb, voter, v: 1);
-        if (result == null) {
-          _log('pairing failed: OpenDash did not answer');
-          return PairFailure.noAnswer;
-        }
+        final result = await ask(voter, 1);
+        if (result == null) return PairFailure.noAnswer;
         _log('pairing ok (v1)');
         if (ref.mounted) await _refreshMyRatings(voter: voter);
         return null;
       }
       _log('pairing started (v2)');
       final voter = pairVoterId(await _secret(prefs), key);
-      final result = await pairThemeRatingIdentity(adb, voter);
-      if (result == null) {
-        _log('pairing failed: OpenDash did not answer');
-        return PairFailure.noAnswer;
-      }
+      final result = await ask(voter, 2);
+      if (result == null) return PairFailure.noAnswer;
       await prefs.setLastRatingKey(key);
       final waiting = [...result.merge];
       final own = prefs.themeRaterId;
@@ -452,7 +483,9 @@ class ThemeRatingsNotifier extends Notifier<ThemeRatingsState> {
   }
 }
 
-enum RatingPair { pairing, paired, failed }
+/// [waiting]: asked, and OpenDash answers once the scooter is unlocked and
+/// stopped.
+enum RatingPair { pairing, waiting, paired, failed }
 
 /// Whether this phone's rating is linked with each scooter's OpenDash, by
 /// scooter: kept while the app runs, so a tab switch does not link again.
@@ -470,12 +503,16 @@ class RatingPairNotifier extends Notifier<Map<String, RatingPair>> {
     final key = ref.read(scooterKeyProvider);
     if (key == null) return;
     final now = state[key];
-    if (now == RatingPair.pairing || now == RatingPair.paired) return;
-    if (now == RatingPair.failed && !retry) return;
+    if (now == RatingPair.failed ? !retry : now != null) return;
     state = {...state, key: RatingPair.pairing};
     final failure = await ref
         .read(themeRatingsProvider.notifier)
-        .pairWithOpenDash(ref.read(adbProvider));
+        .pairWithOpenDash(
+          ref.read(adbProvider),
+          onWaiting: () {
+            if (ref.mounted) state = {...state, key: RatingPair.waiting};
+          },
+        );
     if (!ref.mounted) return;
     if (failure == null) {
       _why.remove(key);
