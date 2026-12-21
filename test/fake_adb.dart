@@ -72,6 +72,8 @@ class FakeAdb implements Adb {
     for (final e in answers.entries) {
       if (cmd.startsWith(e.key)) return ShellReply(output: e.value, exitCode: 0);
     }
+    // An Android 10 head unit unless a test says otherwise.
+    if (cmd == 'getprop ro.build.version.sdk') return ShellReply(output: '29\n', exitCode: 0);
     return ShellReply(output: '', exitCode: 0);
   }
 
