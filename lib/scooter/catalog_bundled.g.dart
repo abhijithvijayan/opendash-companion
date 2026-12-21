@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 20,
+  "issued": 22,
   "apps": [
     {
       "id": "android-auto",
@@ -297,8 +297,26 @@ const kBundledCatalogJson = r'''{
       ]
     }
   ],
-  "notices": [],
+  "notices": [
+    {
+      "id": "community-telegram",
+      "kind": "info",
+      "title": "Join the OpenDash community",
+      "body": "Riders, beta testers and the people who build OpenDash are on Telegram. Ask for help, share your theme, hear about updates first.",
+      "show": "both",
+      "qr": {
+        "url": "https://t.me/opendash_official",
+        "caption": "Scan with your phone"
+      },
+      "action": {
+        "type": "link",
+        "label": "Open Telegram",
+        "url": "https://t.me/opendash_official"
+      }
+    }
+  ],
   "links": {
+    "telegram": "https://t.me/opendash_official",
     "youtube": "https://www.youtube.com/@PracticalOverkill",
     "instagram": "https://www.instagram.com/practical.overkill"
   },
@@ -312,7 +330,7 @@ const kBundledCatalogJson = r'''{
       "signer": "25f012a33b86ab2365b480b594998a131fa8e0edc3768c9e258440f98d4ba7ee",
       "minOpenDash": 59981,
       "needs": "link",
-      "why": "A second route to OpenDash's updates, for where the usual one is blocked.",
+      "why": "It fetches OpenDash's own updates where the usual route is blocked, and nothing else.",
       "note": "The parts of OpenDash that are apps of their own: installed and kept current by the dashboard itself (lib/state/part_update.dart) and by the companion, never shown in Apps. OpenDash Link is the engine of over-the-air updates; its source is not public, and its releases repo holds signed APKs only. A dashboard installs a part only when it is signed with OpenDash's own key, whatever this says. minOpenDash is the first OpenDash that can use the part (0.6.0-beta.31 drives OpenDash Link): the companion installs a part only beside such an OpenDash, and a dashboard older than the part asks leaves it alone. To stop offering one, withdrawn: true."
     }
   ]

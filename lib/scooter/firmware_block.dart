@@ -1,11 +1,32 @@
 import 'dart:convert';
 
 /// One reading of `som_service_config.json`: the two charge thresholds Ola's
-/// updater (HOTA) holds every download and install it starts by itself to.
+/// updater (HOTA) holds every download and install it starts by itself to,
+/// and the connectivity service's drive-mode switch-off (`drive_lte.dart`),
+/// which lives in the same file and is written in the same edit.
 class ServicesConfig {
-  const ServicesConfig({required this.download, required this.install});
+  const ServicesConfig({required this.download, required this.install, this.lteFlag, this.lteEditable = false});
   final int download;
   final int install;
+
+  /// `connectivity_service.Drive_Mode_LTE_Disable` as the file has it, or
+  /// null where it has none.
+  final String? lteFlag;
+
+  /// The key is there once, as a string: the edit can set it, and changes
+  /// the one the service reads.
+  final bool lteEditable;
+
+  /// What the edit sets it to: a low-voltage dip then never latches the
+  /// switch-off (`VehicleParserManager` keeps "FEATURE_OFF" as it is).
+  static const lteOff = 'FEATURE_OFF';
+
+  /// Ola's own value, put back when the rider turns that off: the next dip
+  /// latches the switch-off again, as stock.
+  static const lteStock = 'FALSE';
+
+  /// Nothing left to write for mobile data: set, or not there to set.
+  bool get lteHeld => !lteEditable || lteFlag == lteOff;
 
   /// No charge reaches 101: HOTA never downloads or installs by itself,
   /// and the phone app's start commands are held to the same check.
@@ -15,6 +36,7 @@ class ServicesConfig {
 
   static final _download = RegExp(r'("ota_download_threshold_soc"\s*:\s*)"?(\d+)"?');
   static final _install = RegExp(r'("ota_install_threshold_soc"\s*:\s*)"?(\d+)"?');
+  static final _lte = RegExp(r'"Drive_Mode_LTE_Disable"\s*:\s*"[^"]*"');
 
   /// The file as HOTA reads it (`SomConfigData`: `config-name` must be
   /// "ola-service", the thresholds in `otam`), or null for anything else:
@@ -30,7 +52,14 @@ class ServicesConfig {
       if (d == null || i == null) return null;
       // Each key once: the edit below changes the one HOTA reads.
       if (_download.allMatches(text).length != 1 || _install.allMatches(text).length != 1) return null;
-      return ServicesConfig(download: d, install: i);
+      final c = doc['connectivity_service'];
+      final flag = c is Map ? c['Drive_Mode_LTE_Disable'] : null;
+      return ServicesConfig(
+        download: d,
+        install: i,
+        lteFlag: flag is String ? flag : null,
+        lteEditable: flag is String && _lte.allMatches(text).length == 1,
+      );
     } catch (_) {
       return null;
     }
@@ -39,14 +68,20 @@ class ServicesConfig {
   /// Whether [edited] is [original] with the two thresholds at [blockedAt]
   /// and nothing else changed: other services read the same file (watchdog
   /// timings, the nightly restart, the support number). What the head unit
-  /// wrote is held to this before it replaces Ola's copy.
-  static bool onlyBlocked(String original, String edited) {
-    if (parse(original) == null || !(parse(edited)?.blocked ?? false)) return false;
+  /// wrote is held to this before it replaces Ola's copy. With [lteTo] the
+  /// drive-mode switch-off must read that too ([lteOff], or [lteStock] to
+  /// put it back), and is the one other thing that may differ.
+  static bool onlyBlocked(String original, String edited, {String? lteTo}) {
+    final after = parse(edited);
+    if (parse(original) == null || !(after?.blocked ?? false)) return false;
+    final lte = lteTo != null;
+    if (lte && (after!.lteFlag != lteTo || (lteTo != lteOff && lteTo != lteStock))) return false;
     String levelled(String text) {
       final doc = jsonDecode(text) as Map;
       (doc['otam'] as Map)
         ..['ota_download_threshold_soc'] = blockedAt
         ..['ota_install_threshold_soc'] = blockedAt;
+      if (lte) (doc['connectivity_service'] as Map)['Drive_Mode_LTE_Disable'] = lteTo;
       return jsonEncode(doc);
     }
 
@@ -99,12 +134,20 @@ class FirmwareBlock {
   /// One threshold to 101, whatever it was; a quoted number keeps its quotes.
   static String _raise(String key) => 's/("$key"[^0-9]*)[0-9]+/\\1${ServicesConfig.blockedAt}/';
 
+  /// The drive-mode switch-off to [to], whatever it was. No space in it:
+  /// the diagnostics service splits a command at spaces.
+  static String _lteSet(String to) {
+    if (to != ServicesConfig.lteOff && to != ServicesConfig.lteStock) throw ArgumentError.value(to, 'to');
+    return 's/("Drive_Mode_LTE_Disable"[^"]*")[^"]*/\\1$to/';
+  }
+
   /// The edited copy, made beside the file and not yet in force: keeps the
   /// original once (or marks that there was none, the Gen 3 default), copies
-  /// the file in force and raises the two thresholds in the copy. Stopped at
-  /// the first failure. [readEditedCommand] then, and [swapCommands] only
-  /// when it reads as [ServicesConfig.onlyBlocked].
-  static List<String> editCommands(List<String> paths, {required bool dataExists, required bool saved}) {
+  /// the file in force and raises the two thresholds in the copy, and with
+  /// [lteTo] sets the drive-mode switch-off in it too. Stopped at the first
+  /// failure. [readEditedCommand] then, and [swapCommands] only when it
+  /// reads as [ServicesConfig.onlyBlocked].
+  static List<String> editCommands(List<String> paths, {required bool dataExists, required bool saved, String? lteTo}) {
     final data = _data(paths);
     final dir = data.substring(0, data.lastIndexOf('/'));
     return [
@@ -114,7 +157,7 @@ class FirmwareBlock {
       if (dataExists && !saved) 'cp -np $data ${FirmwareBlock.saved(data)}',
       if (!dataExists && !saved) 'touch ${absent(data)}',
       'cp ${dataExists ? data : paths[1]} ${edited(data)}',
-      'toybox sed -i -E -e ${_raise('ota_download_threshold_soc')} -e ${_raise('ota_install_threshold_soc')} ${edited(data)}',
+      'toybox sed -i -E -e ${_raise('ota_download_threshold_soc')} -e ${_raise('ota_install_threshold_soc')}${lteTo == null ? '' : ' -e ${_lteSet(lteTo)}'} ${edited(data)}',
     ];
   }
 
