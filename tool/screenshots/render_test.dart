@@ -214,6 +214,11 @@ void main() {
     await settle();
     if (find.text('About').evaluate().isNotEmpty) {
       await shot('about-share-logs');
+      await t.dragUntilVisible(find.byKey(const ValueKey('about-community')), find.byType(Scrollable).first, const Offset(0, -120));
+      await settle();
+      await Scrollable.ensureVisible(t.element(find.byKey(const ValueKey('about-community'))), alignment: 0.25);
+      await settle();
+      await shot('about-community');
       await t.pageBack();
       await settle();
     }
@@ -258,7 +263,7 @@ void main() {
             if (s.id == 'install') adb.installed = true;
           },
         ),
-    ]);
+    ], remindsOfUpdates: real.remindsOfUpdates);
     container.read(operationProvider.notifier).start(op);
     nav.push(MaterialPageRoute<void>(builder: (_) => const ProgressScreen()));
     // Frame by frame: a route's animation starts on the first frame it sees.
@@ -292,7 +297,8 @@ void main() {
     await settle();
     expect(find.text('Which logs?'), findsOneWidget);
     await shot('share-logs');
-    await t.pageBack();
+    // A sheet, not a page: it has no back button.
+    nav.pop();
     await settle();
 
     await t.tap(find.text('Clear logs from scooter'));
@@ -463,6 +469,20 @@ void main() {
     ]);
     await shot('phone-notice');
 
+    // The community's own notice, as the catalogue words it.
+    await show(const ConnectScreen(), conn: const ConnectionState(), notices: const [
+      CatalogNotice(
+        id: 'community-telegram',
+        kind: 'info',
+        title: 'Join the OpenDash community',
+        body: 'Riders, beta testers and the people who build OpenDash are on Telegram. Ask for help, share your theme, hear about updates first.',
+        order: 0,
+        show: 'both',
+        action: NoticeAction(type: 'link', label: 'Open Telegram', url: 'https://t.me/opendash_official'),
+      ),
+    ]);
+    await shot('community-notice');
+
     // Install an app: the one sheet before an install, and a refusal.
     Future<void> sheet(Widget child) async {
       await show(const ScooterScreen(), status: scooter(official: true));
@@ -485,5 +505,8 @@ void main() {
     await shot('install-app');
     await sheet(AppRefusedSheet(title: refusalTitle(Refusal.flagged), message: flaggedMessage(flagged)));
     await shot('install-app-refused');
+    // Whatever a screen left counting is let run out before the tree goes.
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(minutes: 2));
   });
 }
