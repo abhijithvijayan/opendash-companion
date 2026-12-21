@@ -10,6 +10,14 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.5-beta.3': [
+    ReleaseNoteSection('Community', [
+      'After an install, the community is one tap away: Telegram, YouTube and Instagram under "All done". It goes away once you have opened it.',
+    ]),
+    ReleaseNoteSection('Themes', [
+      'A theme may have a picture that stays the same day and night, like a night sky. On the scooter it needs OpenDash 0.6.0-beta.39.',
+    ]),
+  ],
   '0.5.5-beta.2': [
     ReleaseNoteSection('Community', [
       'About has a Community section: where to find the project, with its Telegram community first once it is announced.',
