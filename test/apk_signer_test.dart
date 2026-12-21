@@ -19,13 +19,22 @@ Uint8List _u64(int v) => Uint8List(8)..buffer.asByteData().setUint64(0, v, Endia
 Uint8List _cat(List<List<int>> parts) => Uint8List.fromList([for (final p in parts) ...p]);
 Uint8List _lp(List<int> b) => _cat([_u32(b.length), b]);
 
-/// The tail of an APK: some entries, a signing block whose v2 (or [schemeId])
-/// signer carries [cert], the central directory and its end record.
-Uint8List fakeApk(List<int> cert, {int schemeId = 0x7109871a, bool block = true}) {
+const _v2 = 0x7109871a, _v3 = 0xf05368c0, _v31 = 0x1b93ad61;
+
+/// One scheme's pair in a signing block: a v2 signer, or a v3 / v3.1 one
+/// with the Android versions it is for.
+Uint8List _scheme(int id, List<int> cert, {int minSdk = 24, int maxSdk = 0x7fffffff}) {
   final signedData = _cat([_lp(_lp([1, 2, 3])), _lp(_lp(cert))]);
-  final signer = _lp(_cat([_lp(signedData), _lp([]), _lp([])]));
+  final signer = _lp(_cat([_lp(signedData), if (id != _v2) ...[_u32(minSdk), _u32(maxSdk)], _lp([]), _lp([])]));
   final scheme = _lp(signer);
-  final pair = _cat([_u64(4 + scheme.length), _u32(schemeId), scheme]);
+  return _cat([_u64(4 + scheme.length), _u32(id), scheme]);
+}
+
+/// The tail of an APK: some entries, a signing block whose v2 (or [schemeId])
+/// signer carries [cert] (or the [schemes] given), the central directory
+/// and its end record.
+Uint8List fakeApk(List<int> cert, {int schemeId = _v2, bool block = true, List<Uint8List>? schemes}) {
+  final pair = _cat(schemes ?? [_scheme(schemeId, cert)]);
   final size = pair.length + 8 + 16;
   final sigBlock = _cat([_u64(size), pair, _u64(size), ascii.encode('APK Sig Block 42')]);
   final entries = Uint8List.fromList(List.filled(300, 7));
@@ -65,10 +74,51 @@ void main() {
   final cert = utf8.encode('a certificate');
   final certSha = sha256.convert(cert).toString();
 
-  Future<List<String>?> signers(Uint8List apk, {String pmPath = 'package:/data/app/x==/base.apk\n'}) {
-    final adb = FakeAdb(answers: {'pm path': pmPath}, onShell: (c) => toybox(c, apk));
+  Future<List<String>?> signers(Uint8List apk, {String pmPath = 'package:/data/app/x==/base.apk\n', String sdk = '29'}) {
+    final adb = FakeAdb(answers: {'pm path': pmPath, 'getprop ro.build.version.sdk': '$sdk\n'}, onShell: (c) => toybox(c, apk));
     return installedSigners(adb.shell, 'x');
   }
+
+  // The owner's Google Maps, 2026-12-21: genuine, and shown as signed by
+  // someone else on an Android 10 head unit.
+  group('an app whose developer moved to a new key', () {
+    final first = utf8.encode('the first key'), next = utf8.encode('the new key');
+    final firstSha = sha256.convert(first).toString(), nextSha = sha256.convert(next).toString();
+    final rotated = fakeApk(first, schemes: [
+      _scheme(_v2, first),
+      _scheme(_v3, first, maxSdk: 32),
+      _scheme(_v31, next, minSdk: 33),
+    ]);
+
+    test('Android 10 reads the first key: it never looks at the v3.1 block', () async {
+      expect(await signers(rotated), [firstSha]);
+    });
+
+    test('Android 13 reads the new key', () async {
+      expect(await signers(rotated, sdk: '33'), [nextSha]);
+    });
+
+    test('a v3.1 block alone names nobody on Android 10: a copy could put any name there', () async {
+      final copy = fakeApk(first, schemes: [_scheme(_v2, next), _scheme(_v31, first, minSdk: 33)]);
+      expect(await signers(copy), [nextSha]);
+    });
+
+    test('a v3 signer for other Android versions is passed over', () async {
+      final apk = fakeApk(first, schemes: [_scheme(_v2, first), _scheme(_v3, next, minSdk: 33)]);
+      expect(await signers(apk), [firstSha]);
+    });
+
+    test('a scooter that does not say its Android version is unchecked', () async {
+      expect(await signers(rotated, sdk: ''), isNull);
+    });
+
+    test('a file on the phone gives every block\'s signer, to compare with any scooter', () {
+      final dir = Directory.systemTemp.createTempSync('apk');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final f = File('${dir.path}/a.apk')..writeAsBytesSync(rotated);
+      expect(fileSigners(f.path)!.toSet(), {firstSha, nextSha});
+    });
+  });
 
   test('reads the signer from a v2 block', () async {
     expect(await signers(fakeApk(cert)), [certSha]);

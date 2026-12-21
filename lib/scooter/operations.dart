@@ -1015,11 +1015,12 @@ final _signerCache = <String, List<String>>{};
 Future<List<String>?> _signersOf(
   Future<ShellReply> Function(String) sh,
   String pkg,
+  int? sdk,
 ) async {
   final path = (await sh('pm path $pkg')).output.trim();
   final cached = _signerCache[path];
   if (path.isNotEmpty && cached != null) return cached;
-  final certs = await installedSigners(sh, pkg);
+  final certs = await installedSigners(sh, pkg, sdk: sdk);
   if (path.isNotEmpty && certs != null) _signerCache[path] = certs;
   return certs;
 }
@@ -1234,8 +1235,9 @@ Future<ScooterStatus> readStatus(
   final listed = (await sh('pm list packages -3')).output;
   final pkgs = parseThirdPartyPackages(listed);
   final others = <OtherApp>[];
+  final sdk = await androidSdk(sh);
   Future<SignerCheck?> openDashKey(String pkg) async {
-    final certs = await installedSigners(sh, pkg);
+    final certs = await installedSigners(sh, pkg, sdk: sdk);
     if (certs == null) return null;
     return certs.contains(openDashCertDigest)
         ? SignerCheck.genuine
@@ -1261,7 +1263,7 @@ Future<ScooterStatus> readStatus(
       // for any app, needs it read ([_signersOf] keeps it).
       var flag = flaggedFor(flagged, pkg, null);
       if (flag == null && flagged.any((f) => f['signers'] is List)) {
-        flag = flaggedFor(flagged, pkg, await _signersOf(sh, pkg));
+        flag = flaggedFor(flagged, pkg, await _signersOf(sh, pkg, sdk));
       }
       others.add(
         OtherApp(
@@ -1270,7 +1272,7 @@ Future<ScooterStatus> readStatus(
           isOpenDash: false,
           flag: flag,
           signer: known != null && known.signer.isNotEmpty
-              ? checkSigner(known, await _signersOf(sh, pkg))
+              ? checkSigner(known, await _signersOf(sh, pkg, sdk))
               : byOpenDashDeveloper(pkg)
               ? await openDashKey(pkg)
               : null,
