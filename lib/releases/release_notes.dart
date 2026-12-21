@@ -10,6 +10,17 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.5-beta.4': [
+    ReleaseNoteSection('Updates', [
+      'An update\'s notification goes away once the build has been sent to the scooter, or the scooter already runs it.',
+    ]),
+    ReleaseNoteSection('Apps on the scooter', [
+      'An app is checked by the signing key the scooter\'s Android actually reads. Google Maps was shown as signed by someone else on Android 10 scooters; it is not.',
+    ]),
+    ReleaseNoteSection('Theme ratings', [
+      'Linking for ratings waits for a locked or moving scooter instead of giving up, and takes an answer that comes late. With OpenDash 0.6.0-beta.40 a locked scooter answers at once.',
+    ]),
+  ],
   '0.5.5-beta.3': [
     ReleaseNoteSection('Community', [
       'After an install, the community is one tap away: Telegram, YouTube and Instagram under "All done". It goes away once you have opened it.',
