@@ -57,7 +57,7 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
 
   static String _pairFailed(PairFailure? why) => switch (why) {
     PairFailure.noAnswer =>
-      "OpenDash on the scooter didn't answer. Unlock the scooter so OpenDash is on its screen, then tap Try again.",
+      "OpenDash on the scooter didn't answer. It answers while the scooter is unlocked and stopped: unlock it, then tap Try again.",
     PairFailure.notReady =>
       'The scooter is busy or not connected. Wait until it is connected and nothing is running, then tap Try again.',
     PairFailure.error =>
@@ -86,7 +86,9 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
     final key = ref.watch(scooterKeyProvider);
     final pair = key == null ? null : ref.watch(ratingPairProvider)[key];
     final capable = _capable;
-    final pairing = pair == RatingPair.pairing || (capable && pair == null);
+    final waiting = pair == RatingPair.waiting;
+    final pairing =
+        waiting || pair == RatingPair.pairing || (capable && pair == null);
     if (capable && pair == null) {
       // Once the theme is known to be rateable: on the first frame, or once
       // the ratings have loaded.
@@ -159,7 +161,9 @@ class _ThemeRatingCardState extends ConsumerState<ThemeRatingCard> {
             if (pairing || !paired) ...[
               const SizedBox(height: 4),
               Text(
-                pairing
+                waiting
+                    ? 'Waiting for OpenDash on the scooter. Unlock the scooter and keep it stopped: rating opens by itself.'
+                    : pairing
                     ? 'Getting ready to rate… (this can take a few seconds)'
                     : capable
                     ? _pairFailed(ref.read(ratingPairProvider.notifier).why(key!))

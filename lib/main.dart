@@ -16,6 +16,7 @@ import 'discovery/mdns.dart';
 import 'releases/background.dart';
 import 'releases/lan_offer.dart';
 import 'releases/notifications.dart';
+import 'releases/notify.dart';
 import 'releases/release.dart';
 import 'releases/update_schedule.dart';
 import 'releases/update_worker.dart';
@@ -114,6 +115,15 @@ Future<void> _startUpdateNotifications(Prefs prefs) async {
   try {
     await initNotifications();
     if (!notificationsReady.isCompleted) notificationsReady.complete();
+    final spent = spentUpdateNotes(
+      openDashBuild: CompanionCatalog.openDashBuild(prefs),
+      lastNotifiedOpenDash: prefs.lastNotifiedOpenDash,
+      companionBuild: kCompanionBuild,
+      lastNotifiedCompanion: prefs.lastNotifiedCompanion,
+    );
+    for (final note in spent) {
+      await clearUpdateNotifications(note);
+    }
     await Workmanager().initialize(callbackDispatcher);
     if (await notificationsAllowed() && prefs.notifyUpdates) await scheduleUpdateCheck();
   } catch (_) {

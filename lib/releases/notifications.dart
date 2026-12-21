@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'notify.dart';
+
 const _channelId = 'updates';
 const _channelName = 'Updates';
 
@@ -95,15 +97,33 @@ Future<bool> requestNotificationPermission() async {
       ?.requestNotificationsPermission() ?? false;
 }
 
-Future<void> showUpdateNotification(String title, String body) {
+int _updateNoteId(UpdateNote kind) => kind.index + 1;
+
+/// An OpenDash or Companion update has one notification, which the next one
+/// about it replaces; anything else (news, a theme's update) keeps its own.
+Future<void> showUpdateNotification(String title, String body) async {
+  final kind = updateNoteOf(title);
+  if (kind != null) await clearUpdateNotifications(kind);
   return _plugin.show(
-    id: title.hashCode & 0x7fffffff,
+    id: kind == null ? title.hashCode & 0x7fffffff : _updateNoteId(kind),
     title: title,
     body: body,
     notificationDetails: const NotificationDetails(
       android: AndroidNotificationDetails(_channelId, _channelName, importance: Importance.defaultImportance),
     ),
   );
+}
+
+/// Takes the notifications about [kind] out of the shade, whichever version
+/// of this app posted them. Never throws.
+Future<void> clearUpdateNotifications(UpdateNote kind) async {
+  try {
+    await _plugin.cancel(id: _updateNoteId(kind));
+    for (final n in await _plugin.getActiveNotifications()) {
+      final id = n.id;
+      if (id != null && updateNoteOf(n.title) == kind) await _plugin.cancel(id: id);
+    }
+  } catch (_) {}
 }
 
 const _settings = MethodChannel('opendash/settings');
