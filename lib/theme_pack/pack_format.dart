@@ -1995,8 +1995,10 @@ class _Reader {
     }
   }
 
-  /// A background's `palette`: one id where the pack has one side, else
-  /// `{"dark": id, "light": id}`, each a palette of that side.
+  /// A background's `palette`: `{"dark": id, "light": id}`, each a palette
+  /// of that side, or one id. One id is all a one-sided pack can say; in a
+  /// pack with both sides it is a picture that is the same day and night (a
+  /// night sky stays dark by day).
   ({String? dark, String? light})? _backgroundPalettes(
     Object? v,
     String at,
@@ -2023,13 +2025,6 @@ class _Reader {
     }
 
     if (v is String) {
-      if (appearance == 'both') {
-        bad(
-          pat,
-          'This theme has light and dark palettes: name one of each, {"dark": id, "light": id}.',
-        );
-        return null;
-      }
       final p = named(v, pat);
       if (p == null) return null;
       return p.light ? (dark: null, light: p.id) : (dark: p.id, light: null);
