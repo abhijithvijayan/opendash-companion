@@ -111,6 +111,37 @@ void main() {
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.text('OpenDash 0.5.0-beta.1 is out'), -200, scrollable: find.byType(Scrollable).first);
     expect(find.text('OpenDash 0.5.0-beta.1 is out'), findsOneWidget);
+
+    // A skip by mistake has a way back; Later puts the banner away for now.
+    final banner = find.byKey(const ValueKey('opendash-update'), skipOffstage: false);
+    Future<void> press(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await press(find.text('Skip this version', skipOffstage: false));
+    expect(banner, findsNothing);
+    expect(find.text('You skipped OpenDash 0.5.0-beta.1.', skipOffstage: false), findsOneWidget);
+    await press(find.text('Show it again', skipOffstage: false));
+    expect(banner, findsOneWidget);
+    expect(p.skippedOpenDash, 0);
+    await press(find.byKey(const ValueKey('opendash-later'), skipOffstage: false));
+    expect(banner, findsNothing);
+    expect(find.byKey(const ValueKey('opendash-skipped'), skipOffstage: false), findsNothing);
+    expect(p.skippedOpenDash, 0, reason: 'Later is not a skip: the phone may still send it');
+  });
+
+  test('Later puts one build off for three days, and no other', () {
+    final at = DateTime(2026, 12, 22, 10);
+    final later = '2050:${at.millisecondsSinceEpoch}';
+    expect(updatePutOff(later, 2050, at.add(const Duration(days: 2))), isTrue);
+    expect(updatePutOff(later, 2050, at.add(const Duration(days: 3, minutes: 1))), isFalse);
+    expect(updatePutOff(later, 2051, at), isFalse, reason: 'a newer build is offered afresh');
+    expect(updatePutOff(later, 2050, at.subtract(const Duration(hours: 1))), isFalse, reason: 'a clock set back');
+    expect(updatePutOff('', 2050, at), isFalse);
+    expect(updatePutOff('junk', 2050, at), isFalse);
   });
 
   testWidgets('a scooter already on the beta channel shows it, with nothing to hand over', (t) async {

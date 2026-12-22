@@ -346,6 +346,7 @@ List<_Case> _cases() {
     _Case('scooter: not home', home, conn: _on(_status(home: false))),
     _Case('scooter: old OpenDash', home, conn: _on(old)),
     _Case('scooter: old OpenDash, sends itself', home, conn: _on(_status(build: 40000, version: '0.4.0', accepts: _accepts(installed: 40000, auto: true)))),
+    _Case('scooter: update skipped', home, conn: _on(old), prefs: const {'skipped_opendash': _latestBuild}),
     _Case('scooter: update staged', home, conn: _on(_status(build: 40000, version: '0.4.0', staged: _latestBuild))),
     _Case('scooter: unofficial', home, conn: _on(_status(signer: SignerCheck.mismatch))),
     _Case('scooter: flagged apps', home, conn: _on(_status(apps: flaggedApps))),

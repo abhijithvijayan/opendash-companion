@@ -229,7 +229,7 @@ Future<(int, ReleaseCheck)> _fromSource(http.Client client, UpdateSource source,
     return (0, const CheckFailed('No internet connection.'));
   }
   if (res.statusCode == 404) return (404, const ReleaseMissing());
-  if (res.statusCode != 200) return (res.statusCode, CheckFailed('GitHub answered ${res.statusCode}.'));
+  if (res.statusCode != 200) return (res.statusCode, CheckFailed('The release server answered ${res.statusCode}.'));
   return (
     200,
     await _checked(() async {
