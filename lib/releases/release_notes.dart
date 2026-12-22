@@ -10,6 +10,15 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  // What changed since 0.5.7.
+  '0.5.8': [
+    ReleaseNoteSection('Installing OpenDash', [
+      'A copy of OpenDash made by someone else is shown by its own name, and its leftover helper no longer stops OpenDash from installing.',
+    ]),
+    ReleaseNoteSection('Themes', [
+      'Photo themes are checked about three times faster.',
+    ]),
+  ],
   // What changed since 0.5.6.
   '0.5.7': [
     ReleaseNoteSection('Installing apps', [
