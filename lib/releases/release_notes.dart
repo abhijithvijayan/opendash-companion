@@ -10,6 +10,13 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  // What changed since 0.5.5.
+  '0.5.6': [
+    ReleaseNoteSection('Getting the apps', [
+      'About has Get the apps: one page with this app, OpenDash and OpenDash Link, at apps.opendash.abhijithvijayan.in.',
+      'Report a problem keeps your versions filled in wherever reports are taken.',
+    ]),
+  ],
   // What changed since 0.5.4. A beta's entry goes when its stable is made.
   '0.5.5': [
     ReleaseNoteSection('Updates', [
