@@ -56,6 +56,17 @@ void main() {
       expect(u.queryParameters['body'], 'OpenDash Companion: v0.1.0 · build 42\nOpenDash: 0.3.1 (build 30100)\n\nWhat happened:\n');
     });
 
+    test('to the page the catalogue names, with the same details and which app it is about', () {
+      const page = 'https://apps.example.org/report';
+      final own = Uri.parse(issueUrl('abhijithvijayan/opendash-companion', companion: 'v0.5.5', openDash: '0.6.0', page: page));
+      expect('${own.origin}${own.path}', page);
+      expect(own.queryParameters['app'], 'companion');
+      expect(own.queryParameters['body'], 'OpenDash Companion: v0.5.5\nOpenDash: 0.6.0\n\nWhat happened:\n');
+      expect(Uri.parse(issueUrl('abhijithvijayan/opendash', companion: 'v0.5.5', page: page)).queryParameters['app'], 'opendash');
+      expect(issuesHome('abhijithvijayan/opendash', null), 'https://github.com/abhijithvijayan/opendash/issues');
+      expect(issuesHome('abhijithvijayan/opendash-companion', page), '$page?app=companion');
+    });
+
     test('without OpenDash on the scooter', () {
       final body = Uri.parse(issueUrl('a/b', companion: 'Development build')).queryParameters['body']!;
       expect(body, 'OpenDash Companion: Development build\n\nWhat happened:\n');

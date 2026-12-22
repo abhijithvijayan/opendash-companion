@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../adb/adb.dart';
 import '../report/report.dart';
+import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import 'about_screen.dart' show versionLabel;
 import 'actions.dart' show hostApiProvider;
@@ -57,7 +58,13 @@ Future<void> reportProblem(BuildContext context, WidgetRef ref) async {
   await openUrl(
     context,
     ref,
-    issueUrl(repo, companion: versionLabel(), openDash: status?.openDashVersion, openDashBuild: status?.openDashBuild),
+    issueUrl(
+      repo,
+      companion: versionLabel(),
+      openDash: status?.openDashVersion,
+      openDashBuild: status?.openDashBuild,
+      page: CompanionCatalog.current.issuesPage,
+    ),
   );
 }
 

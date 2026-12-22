@@ -9,13 +9,25 @@ import 'app_log.dart';
 
 /// A new issue on [repo] with the versions filled in. Nothing that identifies
 /// the rider, the phone or the scooter; the rider writes the rest.
-String issueUrl(String repo, {required String companion, String? openDash, int? openDashBuild}) {
+///
+/// [page]: where reports go when the catalogue names a place
+/// (`links.issues`): the same details as its `?body=`, and which app they
+/// are about. Null is GitHub's own new-issue form.
+String issueUrl(String repo, {required String companion, String? openDash, int? openDashBuild, String? page}) {
   final lines = [
     'OpenDash Companion: $companion',
     if (openDash != null) 'OpenDash: $openDash${openDashBuild == null ? '' : ' (build $openDashBuild)'}',
   ];
-  return 'https://github.com/$repo/issues/new?body=${Uri.encodeComponent('${lines.join('\n')}\n\nWhat happened:\n')}';
+  final body = Uri.encodeComponent('${lines.join('\n')}\n\nWhat happened:\n');
+  if (page != null) return '${issuesHome(repo, page)}&body=$body';
+  return 'https://github.com/$repo/issues/new?body=$body';
 }
+
+/// Where problems with the app of [repo] are reported: [page] when the
+/// catalogue names one, else the repository's issues.
+String issuesHome(String repo, String? page) => page == null
+    ? 'https://github.com/$repo/issues'
+    : '$page${page.contains('?') ? '&' : '?'}app=${repo == kCompanionRepo ? 'companion' : 'opendash'}';
 
 enum LogKind {
   /// This app's own log: connections and every step it ran.

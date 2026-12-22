@@ -66,6 +66,8 @@ class CatalogDoc {
     this.notices = const [],
     this.links = const {},
     this.companionPage,
+    this.projectPage,
+    this.issuesPage,
     this.updateSources,
     this.themeSources = const [],
     this.flaggedThemeSources = const [],
@@ -113,6 +115,11 @@ class CatalogDoc {
   /// file says; null keeps the build's own address. It is how a build is
   /// told of a new one after the first has gone (read 2026-12-22).
   final String? companionPage;
+
+  /// The project's own page (`links.project`) and where a report goes
+  /// (`links.issues`, given the report as `?body=`), when the file says;
+  /// null keeps the build's own, on GitHub.
+  final String? projectPage, issuesPage;
 
   /// Where release checks look, in order, in place of the built-in list
   /// ([readUpdateSources]); null keeps the built-in one.
@@ -359,7 +366,9 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       // Checked one at a time where they are read: a bad one never costs the file.
       notices: notices is List ? List.unmodifiable(notices) : const [],
       links: readLinks(links),
-      companionPage: links is Map && links['companion'] is String && httpsAddress(links['companion'] as String) ? links['companion'] as String : null,
+      companionPage: _page(links, 'companion'),
+      projectPage: _page(links, 'project'),
+      issuesPage: _page(links, 'issues'),
       updateSources: readUpdateSources(doc['updateSources']),
       themeSources: readThemeSources(doc['themeSources']),
       flaggedThemeSources: readFlaggedThemeSources(doc['flaggedThemeSources']),
@@ -406,6 +415,15 @@ const kFollowLinkNames = ['telegram', 'youtube', 'instagram'];
 const kCommunityLink = 'telegram';
 
 /// [raw]'s known names whose value is an address [httpsAddress] accepts.
+/// The names in `links` that are not places to follow but pages of the
+/// project's own that the file may move: where the companion app is had, the
+/// project's page, and where a report goes.
+const kPageLinkNames = ['companion', 'project', 'issues'];
+
+/// `links[name]` when it is an https address, else null.
+String? _page(Object? links, String name) =>
+    links is Map && links[name] is String && httpsAddress(links[name] as String) ? links[name] as String : null;
+
 Map<String, String> readLinks(Object? raw) => {
       if (raw is Map)
         for (final name in kFollowLinkNames)

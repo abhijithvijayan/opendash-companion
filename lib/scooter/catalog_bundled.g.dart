@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 22,
+  "issued": 23,
   "apps": [
     {
       "id": "android-auto",
@@ -318,7 +318,10 @@ const kBundledCatalogJson = r'''{
   "links": {
     "telegram": "https://t.me/opendash_official",
     "youtube": "https://www.youtube.com/@PracticalOverkill",
-    "instagram": "https://www.instagram.com/practical.overkill"
+    "instagram": "https://www.instagram.com/practical.overkill",
+    "companion": "https://apps.opendash.abhijithvijayan.in/companion",
+    "project": "https://apps.opendash.abhijithvijayan.in",
+    "issues": "https://apps.opendash.abhijithvijayan.in/report"
   },
   "parts": [
     {
