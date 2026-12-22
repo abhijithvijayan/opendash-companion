@@ -115,6 +115,12 @@ class Prefs {
   int get skippedCompanion => _p.getInt('skipped_companion') ?? 0;
   Future<void> setSkippedCompanion(int b) => _p.setInt('skipped_companion', b);
 
+  /// "Later" on an update's banner: the build and when, as "build:ms".
+  String get laterOpenDash => _p.getString('later_opendash') ?? '';
+  Future<void> setLaterOpenDash(String v) => _p.setString('later_opendash', v);
+  String get laterCompanion => _p.getString('later_companion') ?? '';
+  Future<void> setLaterCompanion(String v) => _p.setString('later_companion', v);
+
   bool get notifyUpdates => _p.getBool('notify_updates') ?? true;
   Future<void> setNotifyUpdates(bool v) => _p.setBool('notify_updates', v);
 

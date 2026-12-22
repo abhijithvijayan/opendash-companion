@@ -318,6 +318,7 @@ class _Body extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(openDashReleaseProvider);
+        ref.invalidate(companionReleaseProvider);
         await ref.read(connectionProvider.notifier).refresh();
       },
       child: ListView(

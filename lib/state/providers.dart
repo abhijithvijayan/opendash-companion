@@ -618,6 +618,38 @@ class SkipNotifier extends Notifier<int> {
   }
 }
 
+/// "Later" keeps an update's banner away this long. Until 2026-12-22 the
+/// only way to put a banner away was the permanent Skip, which riders
+/// pressed meaning "not now".
+const updateLaterQuiet = Duration(days: 3);
+
+/// Whether [later] ("build:ms") puts [build] off at [now].
+bool updatePutOff(String later, int build, DateTime now) {
+  final p = later.split(':');
+  if (p.length != 2 || int.tryParse(p[0]) != build) return false;
+  final at = int.tryParse(p[1]);
+  if (at == null) return false;
+  final gone = now.millisecondsSinceEpoch - at;
+  return gone >= 0 && gone < updateLaterQuiet.inMilliseconds;
+}
+
+class LaterNotifier extends Notifier<String> {
+  LaterNotifier(this.companion);
+  final bool companion;
+
+  @override
+  String build() => companion ? ref.read(prefsProvider).laterCompanion : ref.read(prefsProvider).laterOpenDash;
+
+  Future<void> later(int b) async {
+    state = '$b:${DateTime.now().millisecondsSinceEpoch}';
+    final p = ref.read(prefsProvider);
+    await (companion ? p.setLaterCompanion(state) : p.setLaterOpenDash(state));
+  }
+}
+
+final laterOpenDashProvider = NotifierProvider<LaterNotifier, String>(() => LaterNotifier(false));
+final laterCompanionProvider = NotifierProvider<LaterNotifier, String>(() => LaterNotifier(true));
+
 final skippedOpenDashProvider = NotifierProvider<SkipNotifier, int>(
   () => SkipNotifier(false),
 );

@@ -10,50 +10,32 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
-  '0.5.5-beta.5': [
+  // What changed since 0.5.4. A beta's entry goes when its stable is made.
+  '0.5.5': [
+    ReleaseNoteSection('Updates', [
+      'An update\'s banner is tidier: Install now and Send to scooter, then What\'s new, Later and Skip.',
+      'Later puts an update away for three days. Skip hides that version, and Show it again brings it back.',
+      'An update\'s notification goes away once the build has been sent to the scooter, or the scooter already runs it.',
+      'Pulling down to refresh on the scooter screen also looks for this app\'s own update.',
+    ]),
     ReleaseNoteSection('Connecting', [
       'A scooter that cannot be set up from the phone still offers Share logs.',
       'Setting up access again is no longer called a restart of the scooter.',
-      'When the scooter stops answering during a status read, the log says which step it was.',
-    ]),
-    ReleaseNoteSection('Themes', [
-      'A theme\'s numbers are checked at their widest, as OpenDash 0.6.0-beta.41 draws them: a figure keeps one width for each count of digits.',
-    ]),
-  ],
-  '0.5.5-beta.4': [
-    ReleaseNoteSection('Updates', [
-      'An update\'s notification goes away once the build has been sent to the scooter, or the scooter already runs it.',
+      'Linking for theme ratings waits for a locked or moving scooter instead of giving up.',
     ]),
     ReleaseNoteSection('Apps on the scooter', [
       'An app is checked by the signing key the scooter\'s Android actually reads. Google Maps was shown as signed by someone else on Android 10 scooters; it is not.',
     ]),
-    ReleaseNoteSection('Theme ratings', [
-      'Linking for ratings waits for a locked or moving scooter instead of giving up, and takes an answer that comes late. With OpenDash 0.6.0-beta.40 a locked scooter answers at once.',
-    ]),
-  ],
-  '0.5.5-beta.3': [
-    ReleaseNoteSection('Community', [
-      'After an install, the community is one tap away: Telegram, YouTube and Instagram under "All done". It goes away once you have opened it.',
-    ]),
     ReleaseNoteSection('Themes', [
-      'A theme may have a picture that stays the same day and night, like a night sky. On the scooter it needs OpenDash 0.6.0-beta.39.',
+      'A theme made from your photos shows the trip, the odometer and what is playing, with a mode picker.',
+      'A theme may have a picture that stays the same day and night, like a night sky.',
+      'Over a picture every reading keeps its backing, and a theme\'s numbers are checked at their widest. These need OpenDash 0.6.0 on the scooter.',
     ]),
-  ],
-  '0.5.5-beta.2': [
     ReleaseNoteSection('Community', [
-      'About has a Community section: where to find the project, with its Telegram community first once it is announced.',
-    ]),
-    ReleaseNoteSection('Over-the-air updates', [
-      'Said as it is: a second route to OpenDash updates where the usual one is blocked. On the scooters tested so far the SIM alone does not carry updates; they still need Wi-Fi, a hotspot or this app.',
+      'About has a Community section, and after an install the community is one tap away.',
     ]),
   ],
-  '0.5.5-beta.1': [
-    ReleaseNoteSection('Make a theme from your photos', [
-      'A theme made from your photos now shows the trip, the odometer and what is playing, with a mode picker, its rows evenly spaced.',
-      'Over a picture every reading keeps its backing, so it stays clear. That part needs OpenDash 0.6.0-beta.36 or later on the scooter.',
-    ]),
-  ],
-  // What changed since 0.5.3. A beta's entry goes when its stable is made.
+  // What changed since 0.5.3.
   '0.5.4': [
     ReleaseNoteSection('Over-the-air updates', [
       'A second route for your scooter to reach OpenDash updates, for networks where the usual one is blocked. It needs OpenDash 0.6.0-beta.31 or later; with an older OpenDash nothing changes. On the scooters tested so far the SIM alone does not carry updates: they still need Wi-Fi, a hotspot or this app.',
