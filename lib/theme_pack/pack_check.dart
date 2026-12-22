@@ -56,6 +56,41 @@ Size painterMeasure(
   return s;
 }
 
+final _digit = RegExp('[0-9]');
+
+/// [text] with every digit the widest the face has: the room core keeps for
+/// a figure, so a reading is one width for each count of digits and what
+/// stands round it does not move as the digits change (owner, 2026-12-22).
+/// `PackFace` draws a figure in it, and the check fits it to its rect.
+String widestDigits(
+  String text,
+  MeasureText measure, {
+  required String family,
+  required double size,
+  required int weight,
+  required bool tabular,
+  double spacing = 0,
+}) {
+  if (!text.contains(_digit)) return text;
+  var widest = '0';
+  var most = 0.0;
+  for (var d = 0; d < 10; d++) {
+    final w = measure(
+      '$d',
+      family: family,
+      size: size,
+      weight: weight,
+      tabular: tabular,
+      spacing: spacing,
+    ).width;
+    if (w > most) {
+      most = w;
+      widest = '$d';
+    }
+  }
+  return text.replaceAll(_digit, widest);
+}
+
 /// Empty when the pack may be ridden with. Pure: no I/O, no provider.
 /// [pictures] are the pack's assets as OpenDash decoded them.
 List<PackRefusal> checkPack(
@@ -1067,8 +1102,20 @@ class _Check {
       );
       return;
     }
+    // A figure keeps the room of its widest digits, whatever it reads.
+    String room(String text, double size, int weight, double spacing) =>
+        widestDigits(
+          text,
+          measure,
+          family: family,
+          size: size,
+          weight: weight,
+          tabular: tabular,
+          spacing: spacing,
+        );
+    final bound = e is PackReadout && !free;
     var s = measure(
-      text,
+      bound ? room(text, size, weight, spacing) : text,
       family: family,
       size: size,
       weight: weight,
@@ -1079,7 +1126,9 @@ class _Check {
     if (lines > 1) s = Size(s.width, s.height * lines);
     for (final suffix in suffix) {
       final u = measure(
-        suffix.widest,
+        suffix.bind != null && packBindings[suffix.bind]!.widest != null
+            ? room(suffix.widest, suffix.size, suffix.weight, suffix.spacing)
+            : suffix.widest,
         family: family,
         size: suffix.size,
         weight: suffix.weight,
