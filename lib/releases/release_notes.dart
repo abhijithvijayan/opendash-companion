@@ -10,6 +10,16 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  '0.5.5-beta.5': [
+    ReleaseNoteSection('Connecting', [
+      'A scooter that cannot be set up from the phone still offers Share logs.',
+      'Setting up access again is no longer called a restart of the scooter.',
+      'When the scooter stops answering during a status read, the log says which step it was.',
+    ]),
+    ReleaseNoteSection('Themes', [
+      'A theme\'s numbers are checked at their widest, as OpenDash 0.6.0-beta.41 draws them: a figure keeps one width for each count of digits.',
+    ]),
+  ],
   '0.5.5-beta.4': [
     ReleaseNoteSection('Updates', [
       'An update\'s notification goes away once the build has been sent to the scooter, or the scooter already runs it.',
