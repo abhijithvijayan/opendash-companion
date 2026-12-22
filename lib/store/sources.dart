@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import '../releases/release.dart' show kUserAgent;
+import '../releases/release.dart' show kMirrorBase, kUserAgent;
 import '../scooter/catalog_format.dart' show verifyCatalog;
 import '../theme_pack/core_data.dart';
 import '../theme_pack/gallery_index.dart' show galleryKinds;
@@ -200,8 +200,27 @@ SourceIndex? parseIndex(String json, Uri base) {
   return SourceIndex(_text(j['name'], 24) ?? '', j['issued'] as int, byId.values.toList());
 }
 
-/// At most [max] bytes of [url]; null for anything else, a failure or more.
+/// The same file on the project's mirror (`server/mirror` in OpenDash), for
+/// a file of the official gallery; null for any other address. The gallery
+/// had one host, GitHub Pages: gone with the repository (read 2026-12-22).
+/// What comes from there is checked as ever, by the index's signature and
+/// each file's SHA-256.
+String? galleryMirror(String url) {
+  if (kGalleryUrl.isEmpty || !kMirrorBase.endsWith('/gh')) return null;
+  final dir = kGalleryUrl.substring(0, kGalleryUrl.lastIndexOf('/') + 1);
+  if (!url.startsWith(dir)) return null;
+  return '${kMirrorBase.substring(0, kMirrorBase.length - 3)}/themes/v1/${url.substring(dir.length)}';
+}
+
+/// At most [max] bytes of [url], or of its place on the mirror when it has
+/// one and [url] gives nothing; null for anything else, a failure or more.
 Future<Uint8List?> getCapped(http.Client client, String url, int max, {Duration timeout = const Duration(seconds: 30)}) async {
+  final got = await _getOnce(client, url, max, timeout);
+  final mirror = got == null ? galleryMirror(url) : null;
+  return mirror == null ? got : _getOnce(client, mirror, max, timeout);
+}
+
+Future<Uint8List?> _getOnce(http.Client client, String url, int max, Duration timeout) async {
   try {
     final res = await client.send(http.Request('GET', Uri.parse(url))..headers['User-Agent'] = kUserAgent).timeout(timeout);
     if (res.statusCode != 200 || (res.contentLength ?? 0) > max) return null;

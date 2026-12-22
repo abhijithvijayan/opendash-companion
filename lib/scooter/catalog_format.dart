@@ -65,6 +65,7 @@ class CatalogDoc {
     this.flagged = const [],
     this.notices = const [],
     this.links = const {},
+    this.companionPage,
     this.updateSources,
     this.themeSources = const [],
     this.flaggedThemeSources = const [],
@@ -107,6 +108,11 @@ class CatalogDoc {
   /// Where the project is found, by name (`telegram`, `youtube`, `instagram`):
   /// only https addresses ([readLinks]). Empty for a file without them.
   final Map<String, String> links;
+
+  /// Where the companion phone app is had (`links.companion`), when the
+  /// file says; null keeps the build's own address. It is how a build is
+  /// told of a new one after the first has gone (read 2026-12-22).
+  final String? companionPage;
 
   /// Where release checks look, in order, in place of the built-in list
   /// ([readUpdateSources]); null keeps the built-in one.
@@ -353,6 +359,7 @@ CatalogDoc? parseCatalog(String json, {int maxSchema = kCatalogMaxSchema}) {
       // Checked one at a time where they are read: a bad one never costs the file.
       notices: notices is List ? List.unmodifiable(notices) : const [],
       links: readLinks(links),
+      companionPage: links is Map && links['companion'] is String && httpsAddress(links['companion'] as String) ? links['companion'] as String : null,
       updateSources: readUpdateSources(doc['updateSources']),
       themeSources: readThemeSources(doc['themeSources']),
       flaggedThemeSources: readFlaggedThemeSources(doc['flaggedThemeSources']),

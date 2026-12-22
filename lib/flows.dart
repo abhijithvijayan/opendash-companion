@@ -33,7 +33,7 @@ typedef Inspect = Future<ApkInfo?> Function(String path);
 
 ManualRoute _companionByHand(Release r) => (
   url: releasePage(kCompanionRepo, release: r),
-  hint: 'You can also download the Companion APK from GitHub and install it yourself on this phone.',
+  hint: 'You can also download the Companion APK and install it yourself on this phone.',
   canPickApk: false,
 );
 

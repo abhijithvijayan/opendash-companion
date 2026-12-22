@@ -304,6 +304,17 @@ void main() {
       expect(p.lastUpdateSource([kMirrorBase, _gh]), isNull, reason: 'reordered is changed');
     });
   });
+
+  // The page of a release found on a mirror is GitHub's, which may be gone.
+  test('by hand: a release from a mirror leads to its file there, one from GitHub to its page', () {
+    Release r(String apk) => Release(version: '0.6.0', build: 60000, apkUrl: apk, apkName: 'opendash-0.6.0.apk', sha256: 'a' * 64, url: 'https://github.com/abhijithvijayan/opendash/releases/tag/v0.6.0');
+    final gh = r('https://github.com/abhijithvijayan/opendash/releases/download/v0.6.0/opendash-0.6.0.apk');
+    final mirror = r('https://opendash-releases.abhijithvijayan.workers.dev/gh/asset/abhijithvijayan/opendash/v0.6.0/opendash-0.6.0.apk');
+    expect(releasePage('abhijithvijayan/opendash', release: gh), gh.url);
+    expect(byHandLabel(releasePage('abhijithvijayan/opendash', release: gh)), 'Download from GitHub');
+    expect(releasePage('abhijithvijayan/opendash', release: mirror), mirror.apkUrl);
+    expect(byHandLabel(releasePage('abhijithvijayan/opendash', release: mirror)), 'Download it yourself');
+  });
 }
 
 /// The real network, for this machine's own server only: nothing reaches

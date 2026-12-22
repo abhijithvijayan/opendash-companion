@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
 
+import '../releases/release.dart' show byHandLabel;
 import '../scooter/operations.dart';
 import '../state/providers.dart';
 import 'community_nudge.dart';
@@ -228,7 +229,7 @@ class ProgressScreen extends ConsumerWidget {
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.open_in_new_rounded),
-                        label: const Text('Download from GitHub'),
+                        label: Text(byHandLabel(op.manual!.url)),
                         onPressed: () => openUrl(context, ref, op.manual!.url),
                       ),
                       if (op.manual!.canPickApk) ...[
