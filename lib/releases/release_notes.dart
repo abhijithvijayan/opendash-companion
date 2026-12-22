@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  // What changed since 0.5.6.
+  '0.5.7': [
+    ReleaseNoteSection('Installing apps', [
+      'Install an app takes OpenDash Link from a file, for a scooter that cannot fetch it itself.',
+    ]),
+  ],
   // What changed since 0.5.5.
   '0.5.6': [
     ReleaseNoteSection('Getting the apps', [
