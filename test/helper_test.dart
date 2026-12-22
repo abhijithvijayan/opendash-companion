@@ -9,6 +9,7 @@ import 'package:opendash_companion/scooter/apk_signer.dart';
 import 'package:opendash_companion/scooter/helper.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/pm_errors.dart';
 import 'package:opendash_companion/scooter/theme_handoff.dart';
 
 import 'fake_adb.dart';
@@ -144,6 +145,34 @@ void main() {
         final log = adb.log;
         expect(log.indexOf('pm uninstall $kHelperPackage'), greaterThanOrEqualTo(0));
         expect(log.indexOf('pm uninstall $kHelperPackage'), lessThan(log.indexOf('install helper.apk -r')));
+      });
+
+      const dupe = InstallFailure(
+        'Failure [INSTALL_FAILED_DUPLICATE_PERMISSION: Package in.abhijithvijayan.opendash attempting to redeclare '
+        'permission in.abhijithvijayan.opendash.permission.HELPER already owned by in.abhijithvijayan.opendash.helper]',
+      );
+
+      // An OpenDash that carries no helper leaves a clone's helper in place,
+      // and Android then refuses OpenDash beside it (emulator, 2026-12-22).
+      test('that blocks OpenDash is removed, and OpenDash installed again', () async {
+        final settings = _settings('');
+        final adb = FakeAdb(installError: dupe, installFailures: 1, onShell: (cmd) => _installedApk(cmd, theirs) ?? settings(cmd));
+        final steps = await installOps(adb, 'test/fixtures/apps/base.apk', makeHome: false).run().last;
+        final install = steps.firstWhere((s) => s.id == 'install');
+        expect(install.state, StepState.done);
+        expect(install.detail, kForeignHelperRemoved);
+        expect(adb.log.where((c) => c == 'pm uninstall $kHelperPackage'), hasLength(1));
+        expect(adb.log.where((c) => c.startsWith('install test/fixtures/apps/base.apk')), hasLength(2));
+      });
+
+      test("OpenDash's own helper is never removed for it, and the failure says why", () async {
+        final settings = _settings('');
+        final adb = FakeAdb(installError: dupe, onShell: (cmd) => _installedApk(cmd, ours) ?? settings(cmd));
+        final steps = await installOps(adb, 'test/fixtures/apps/base.apk', makeHome: false).run().last;
+        final install = steps.firstWhere((s) => s.id == 'install');
+        expect(install.state, StepState.failed);
+        expect(install.detail, kForeignHelperBlocks);
+        expect(adb.log, isNot(contains('pm uninstall $kHelperPackage')));
       });
 
       test('one signed by the same key is updated in place', () async {

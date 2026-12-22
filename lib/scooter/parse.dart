@@ -24,6 +24,16 @@ String? parseHomeActivity(String out) {
   return lines.isEmpty ? null : lines.last;
 }
 
+/// The app's name as its manifest gives it, from `cmd package
+/// query-activities … -p` for the package: the first ApplicationInfo's
+/// `nonLocalizedLabel`. Null when the name is a resource (Android prints
+/// `null` then) or the answer has none.
+String? parseAppLabel(String out) {
+  final m = RegExp(r'nonLocalizedLabel=(.*?) icon=').firstMatch(out);
+  final label = m?.group(1)?.trim();
+  return label == null || label.isEmpty || label == 'null' ? null : label;
+}
+
 ({int? physical, int? override}) parseDensity(String out) {
   int? read(String label) {
     final m = RegExp('$label density: (\\d+)').firstMatch(out);

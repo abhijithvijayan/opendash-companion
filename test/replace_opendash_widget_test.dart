@@ -12,6 +12,7 @@ import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
+import 'package:opendash_companion/scooter/parse.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/ui/actions.dart';
 import 'package:opendash_companion/ui/update_notices.dart';
@@ -45,8 +46,11 @@ MockClient _github() => MockClient((req) async {
 /// [installed] (null: its key can't be read). [refuse]: Android won't
 /// install over it until it is removed.
 class _Scooter extends FakeAdb {
-  _Scooter({this.installed, this.refuse = false});
+  _Scooter({this.installed, this.refuse = false, this.label});
   final List<int>? installed;
+
+  /// What the OpenDash there calls itself in its manifest.
+  final String? label;
   final bool refuse;
   bool removed = false;
 
@@ -65,6 +69,8 @@ class _Scooter extends FakeAdb {
       'pm path $kOpenDashPackage' => there && installed != null ? 'package:$_odPath' : '',
       'pm list packages -3' => there ? 'package:$kOpenDashPackage\n' : '',
       'dumpsys package $kOpenDashPackage' => there ? 'versionCode=2041\nversionName=0.2.1\n' : '',
+      _ when cmd.startsWith('cmd package query-activities') && cmd.endsWith('-p $kOpenDashPackage') =>
+        there ? '      ApplicationInfo:\n        labelRes=0x0 nonLocalizedLabel=${label ?? 'null'} icon=0x7f0c0000 banner=0x0\n' : '',
       _ when cmd.startsWith('am start') => 'Status: ok',
       _ => null,
     };
@@ -280,6 +286,29 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(adb.log, isNot(contains(_remove)));
+  });
+
+  testWidgets('a clone under OpenDash\'s package is named for what it is', (t) async {
+    final adb = _Scooter(installed: theirs, label: 'RITDASH HMI');
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb, client: _github(), dir: dir, inspect: (_) async => _info(kOpenDashCertSha256));
+    await _connect(t);
+
+    expect(find.text('"RITDASH HMI" is in OpenDash\'s place'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('install-official')));
+    await t.pumpAndSettle();
+    expect(find.textContaining(replaceBody(ReplaceKind.official, name: 'RITDASH HMI')), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+  });
+
+  test('the app name is read only when Android has it as text', () {
+    expect(parseAppLabel('labelRes=0x0 nonLocalizedLabel=RITDASH HMI icon=0x7f0c0000 banner=0x0'), 'RITDASH HMI');
+    expect(parseAppLabel('labelRes=0x7f11005e nonLocalizedLabel=null icon=0x7f07008b banner=0x0'), isNull);
+    expect(parseAppLabel(''), isNull);
+    const od = OtherApp(kOpenDashPackage, '1', isOpenDash: true, signer: SignerCheck.mismatch, label: 'OpenDash');
+    expect(const ScooterStatus(isOlaHeadUnit: true, otherApps: [od]).foreignOpenDashName, isNull, reason: 'a rebuild that kept the name');
+    const genuine = OtherApp(kOpenDashPackage, '1', isOpenDash: true, signer: SignerCheck.genuine, label: 'RITDASH HMI');
+    expect(const ScooterStatus(isOlaHeadUnit: true, otherApps: [genuine]).foreignOpenDashName, isNull);
   });
 
   test('the red card is shown for a copy signed by another key only', () {
