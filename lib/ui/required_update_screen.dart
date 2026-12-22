@@ -43,7 +43,7 @@ class RequiredUpdateScreen extends ConsumerWidget {
             OutlinedButton.icon(
               onPressed: () => openUrl(context, ref, releasePage(kCompanionRepo, release: release)),
               icon: const Icon(Icons.open_in_new_rounded),
-              label: const Text('Download from GitHub'),
+              label: Text(byHandLabel(releasePage(kCompanionRepo, release: release))),
             ),
             if (release.notes.isNotEmpty)
               TextButton(

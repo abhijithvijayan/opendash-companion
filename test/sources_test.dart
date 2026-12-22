@@ -164,4 +164,38 @@ void main() {
       expect(await fetchPreview(MockClient((_) async => http.Response.bytes([...png, ...Uint8List(kPreviewMaxBytes)], 200)), p), isNull);
     });
   });
+
+  // The gallery had one host. Read for a takedown, 2026-12-22.
+  group('the gallery on the mirror', () {
+    const pages = 'https://abhijithvijayan.github.io/opendash-themes/themes/v1/';
+    const mirror = 'https://opendash-releases.abhijithvijayan.workers.dev/themes/v1/';
+
+    test('a file of the official gallery has a place on the mirror, and no other address has', () {
+      expect(galleryMirror('${pages}index.json'), '${mirror}index.json');
+      expect(galleryMirror('${pages}index.json.sig'), '${mirror}index.json.sig');
+      expect(galleryMirror('${pages}packs/paper-3.odtheme'), '${mirror}packs/paper-3.odtheme');
+      expect(galleryMirror('https://example.org/themes/v1/index.json'), isNull);
+      expect(galleryMirror('${mirror}index.json'), isNull);
+    });
+
+    test('GitHub Pages gone: the file comes from the mirror; answering, the mirror is not asked', () async {
+      final asked = <String>[];
+      var gone = true;
+      final client = MockClient((r) async {
+        asked.add('${r.url}');
+        if ('${r.url}'.startsWith(pages)) return gone ? http.Response('Not Found', 404) : http.Response('pages', 200);
+        return http.Response('mirror', 200);
+      });
+      expect(utf8.decode((await getCapped(client, '${pages}index.json', 100))!), 'mirror');
+      expect(asked, ['${pages}index.json', '${mirror}index.json']);
+      asked.clear();
+      gone = false;
+      expect(utf8.decode((await getCapped(client, '${pages}index.json', 100))!), 'pages');
+      expect(asked, ['${pages}index.json']);
+      asked.clear();
+      gone = true;
+      expect(await getCapped(client, 'https://example.org/x.json', 100), isNotNull, reason: 'another source is asked once, as before');
+      expect(asked, ['https://example.org/x.json']);
+    });
+  });
 }

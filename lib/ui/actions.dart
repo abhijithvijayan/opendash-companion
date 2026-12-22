@@ -474,7 +474,7 @@ Future<void> installFromFile(
         TextButton.icon(
           onPressed: () => openUrl(c, ref, url),
           icon: const Icon(Icons.open_in_new_rounded),
-          label: const Text('Download from GitHub'),
+          label: Text(byHandLabel(url)),
         ),
         FilledButton.icon(
           onPressed: () => Navigator.pop(c, true),

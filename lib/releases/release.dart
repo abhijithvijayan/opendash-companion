@@ -58,9 +58,21 @@ class Release {
 
 /// Prefer the release being installed. Without a known release, the list also
 /// includes pre-releases for riders on the beta channel.
+///
+/// A release found on a mirror gives the file's own address there: its page
+/// is GitHub's, which may be exactly what no longer answers.
 String releasePage(String repo, {Release? release, bool beta = false}) {
+  if (release != null && release.apkUrl.isNotEmpty && !onGitHub(release.apkUrl)) return release.apkUrl;
   if (release != null && release.url.isNotEmpty) return release.url;
   return 'https://github.com/$repo/releases${(release?.prerelease ?? beta) ? '' : '/latest'}';
+}
+
+/// The words on a button that opens [url] for a download by hand.
+String byHandLabel(String url) => onGitHub(url) ? 'Download from GitHub' : 'Download it yourself';
+
+bool onGitHub(String url) {
+  final host = Uri.tryParse(url)?.host ?? '';
+  return host == 'github.com' || host.endsWith('.github.com') || host.endsWith('.githubusercontent.com');
 }
 
 sealed class ReleaseCheck {
