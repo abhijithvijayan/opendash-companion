@@ -121,7 +121,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await press(find.text('Skip this version', skipOffstage: false));
+    await press(find.text('Skip', skipOffstage: false));
     expect(banner, findsNothing);
     expect(find.text('You skipped OpenDash 0.5.0-beta.1.', skipOffstage: false), findsOneWidget);
     await press(find.text('Show it again', skipOffstage: false));

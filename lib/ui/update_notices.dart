@@ -126,38 +126,47 @@ class _OpenDashUpdateNoticeState extends ConsumerState<OpenDashUpdateNotice> {
                   ),
               ])
             : null,
+        // One column: the two things to do, full width, then the quiet
+        // choices in a row of their own. A single wrapping row left each
+        // button wherever it fell (owner, 2026-12-22).
         actions: [
-          if (connected)
-            FilledButton(
-              key: const ValueKey('install-now'),
-              style: small,
-              onPressed: () => widget.onUpdate!(r),
-              child: Text(sending ? 'Install now instead' : 'Install now'),
-            ),
-          if (connected && !widget.staged && widget.onSend != null && !sending)
-            OutlinedButton(
-              key: const ValueKey('send-now'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
-              onPressed: () => widget.onSend!(r),
-              child: Text(counting ? 'Send now' : 'Send to scooter'),
-            ),
-          if (counting)
-            TextButton(
-              key: const ValueKey('dont-send'),
-              onPressed: () => ref.read(autoSendProvider.notifier).hold(),
-              child: const Text("Don't send"),
-            ),
-          if (sending)
-            TextButton(onPressed: () => ref.read(operationProvider.notifier).cancel(), child: const Text('Stop sending')),
-          TextButton(onPressed: () => showReleaseNotes(context, r), child: const Text("What's new")),
-          if (!widget.staged && !sending && !counting)
-            TextButton(
-              key: const ValueKey('opendash-later'),
-              onPressed: () => ref.read(laterOpenDashProvider.notifier).later(r.build),
-              child: const Text('Later'),
-            ),
-          if (!widget.staged && !sending)
-            TextButton(onPressed: () => ref.read(skippedOpenDashProvider.notifier).skip(r.build), child: const Text('Skip this version')),
+          UpdateActions(
+            buttons: [
+              if (connected)
+                FilledButton(
+                  key: const ValueKey('install-now'),
+                  style: small,
+                  onPressed: () => widget.onUpdate!(r),
+                  child: Text(sending ? 'Install now instead' : 'Install now'),
+                ),
+              if (connected && !widget.staged && widget.onSend != null && !sending)
+                OutlinedButton(
+                  key: const ValueKey('send-now'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                  onPressed: () => widget.onSend!(r),
+                  child: Text(counting ? 'Send now' : 'Send to scooter'),
+                ),
+            ],
+            links: [
+              TextButton(onPressed: () => showReleaseNotes(context, r), child: const Text("What's new")),
+              if (counting)
+                TextButton(
+                  key: const ValueKey('dont-send'),
+                  onPressed: () => ref.read(autoSendProvider.notifier).hold(),
+                  child: const Text("Don't send"),
+                ),
+              if (sending)
+                TextButton(onPressed: () => ref.read(operationProvider.notifier).cancel(), child: const Text('Stop sending')),
+              if (!widget.staged && !sending && !counting)
+                TextButton(
+                  key: const ValueKey('opendash-later'),
+                  onPressed: () => ref.read(laterOpenDashProvider.notifier).later(r.build),
+                  child: const Text('Later'),
+                ),
+              if (!widget.staged && !sending)
+                TextButton(onPressed: () => ref.read(skippedOpenDashProvider.notifier).skip(r.build), child: const Text('Skip')),
+            ],
+          ),
         ],
       ),
     );
@@ -190,15 +199,24 @@ class CompanionUpdateNotice extends ConsumerWidget {
         icon: Icons.phone_android_rounded,
         title: 'This app has an update: ${r.version}',
         actions: [
-          TextButton(
-            key: const ValueKey('companion-later'),
-            onPressed: () => ref.read(laterCompanionProvider.notifier).later(r.build),
-            child: const Text('Later'),
+          UpdateActions(
+            buttons: [
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                onPressed: () => updateCompanion(context, ref, r),
+                child: const Text('Update'),
+              ),
+            ],
+            links: [
+              TextButton(onPressed: () => showReleaseNotes(context, r, name: 'OpenDash Companion'), child: const Text("What's new")),
+              TextButton(
+                key: const ValueKey('companion-later'),
+                onPressed: () => ref.read(laterCompanionProvider.notifier).later(r.build),
+                child: const Text('Later'),
+              ),
+              TextButton(onPressed: () => ref.read(skippedCompanionProvider.notifier).skip(r.build), child: const Text('Skip')),
+            ],
           ),
-          TextButton(onPressed: () => ref.read(skippedCompanionProvider.notifier).skip(r.build), child: const Text('Skip this version')),
-          TextButton(onPressed: () => showReleaseNotes(context, r, name: 'OpenDash Companion'), child: const Text("What's new")),
-          FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => updateCompanion(context, ref, r), child: const Text('Update')),
         ],
       ),
     );
@@ -223,4 +241,21 @@ class SkippedLine extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// An update banner's actions: [buttons] one under another at full width,
+/// then [links] spread along one row (wrapping only at large text).
+class UpdateActions extends StatelessWidget {
+  const UpdateActions({super.key, required this.buttons, required this.links});
+  final List<Widget> buttons;
+  final List<Widget> links;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final b in buttons) Padding(padding: const EdgeInsets.only(bottom: 8), child: b),
+          Wrap(alignment: WrapAlignment.spaceBetween, children: links),
+        ]),
+      );
 }
