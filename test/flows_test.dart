@@ -785,9 +785,10 @@ void main() {
   });
 
   test('a failed update or install says where to get the release by hand, and what to do with it', () {
+    Release from(String apk) => Release(version: '0.2.2', build: 2050, sha256: _sha, apkUrl: apk, apkName: 'o.apk');
     final co = companionUpdateOps(
       _client,
-      _rel(_sha),
+      from('https://github.com/$kCompanionRepo/releases/download/v0.2.2/o.apk'),
       dir,
       inspect: (_) async => null,
       pinnedCert: 'aa',
@@ -797,12 +798,17 @@ void main() {
       co.manual?.url,
       'https://github.com/$kCompanionRepo/releases/latest',
     );
+    // Found on a mirror: GitHub's page may be exactly what is gone.
+    expect(
+      companionUpdateOps(_client, _rel(_sha), dir, inspect: (_) async => null, pinnedCert: 'aa', handOff: (_) async {}).manual?.url,
+      'https://dl/o.apk',
+    );
     expect(co.manual?.hint, contains('install it yourself'));
     for (final op in [
       githubInstallOps(
         FakeAdb(),
         _client,
-        _rel(_sha),
+        from('https://github.com/$kOpenDashRepo/releases/download/v0.2.2/o.apk'),
         dir,
         inspect: (_) async => null,
         makeHome: true,
@@ -810,7 +816,7 @@ void main() {
       sendToScooterOps(
         FakeAdb(),
         _client,
-        _rel(_sha),
+        from('https://github.com/$kOpenDashRepo/releases/download/v0.2.2/o.apk'),
         dir,
         inspect: (_) async => null,
         manual: true,
