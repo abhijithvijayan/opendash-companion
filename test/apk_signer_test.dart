@@ -256,4 +256,12 @@ void main() {
       expect(s.otherApps.single.flag?['reason'], 'Not from OpenDash.');
     });
   });
+
+  test('a status line that got no answer is named by its kind, never by a package or a path', () {
+    expect(statusLineKind('pm path com.example.app'), 'pm path');
+    expect(statusLineKind('dumpsys package in.abhijithvijayan.opendash'), 'dumpsys package');
+    expect(statusLineKind("tail -c 65557 '/data/app/x==/base.apk' | base64"), 'tail');
+    expect(statusLineKind('cmd package resolve-activity --brief -a android.intent.action.MAIN'), 'cmd package resolve-activity');
+    expect(statusLineKind('wm density'), 'wm density');
+  });
 }
