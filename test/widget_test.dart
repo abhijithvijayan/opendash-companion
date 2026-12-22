@@ -396,6 +396,16 @@ void main() {
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
 
+  // Issue #4: asked for logs, a rider on this screen had no way to send them.
+  testWidgets('a scooter that cannot be set up from here still offers Share logs', (t) async {
+    await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: _Sealed(), hostApi: _KeyApi());
+    await t.enterText(find.byType(TextField), '10.1.1.5');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text('TRY ANOTHER ADB KEY'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sealed-share-logs')), findsOneWidget);
+  });
+
   testWidgets('a refused key leaves the fallback open so the rider can restore the phone key', (t) async {
     final adb = _Sealed();
     final api = _KeyApi();

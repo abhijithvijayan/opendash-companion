@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../adb/adb.dart';
 import 'actions.dart' show hostApiProvider;
 import 'manual_key_screen.dart' show publicKeyProvider;
+import 'report_actions.dart' show shareLogs;
 import '../state/providers.dart';
 import 'widgets.dart';
 
@@ -85,7 +86,18 @@ class _SealedScreenState extends ConsumerState<SealedScreen> {
             'If you don’t have an authorized ADB key for this scooter, see "Before You Install" in the OpenDash README for manual installation.',
             style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
-          const SizedBox(height: 24),
+          // A rider stopped here was asked for logs and had no way to send
+          // them from this screen (issue #4): what the scooter answered is
+          // in this app's log.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('sealed-share-logs'),
+              onPressed: () => shareLogs(context, ref),
+              child: const Text('Share logs'),
+            ),
+          ),
+          const SizedBox(height: 16),
           const SectionLabel('Try another ADB key'),
           Text('If you already have an authorized key for this scooter, paste its unencrypted RSA PKCS#8 PEM here. The key stays in this app’s private storage and is used only for ADB authentication.',
               style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
