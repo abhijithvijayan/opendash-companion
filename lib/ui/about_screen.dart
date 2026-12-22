@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../releases/update_schedule.dart';
+import '../report/report.dart' show issuesHome;
 import '../scooter/catalog.dart';
 import '../scooter/catalog_format.dart';
 import '../state/providers.dart';
@@ -83,6 +84,16 @@ class AboutScreen extends ConsumerWidget {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                if (CompanionCatalog.current.projectPage case final page?) ...[
+                  link(
+                    Icons.public_rounded,
+                    'Get the apps',
+                    page.replaceFirst('https://', ''),
+                    page,
+                    key: const ValueKey('about-project-page'),
+                  ),
+                  const Divider(indent: 56),
+                ],
                 link(
                   Icons.code_rounded,
                   'Source and releases',
@@ -95,7 +106,7 @@ class AboutScreen extends ConsumerWidget {
                   Icons.bug_report_outlined,
                   'Report a problem with this app',
                   'Installing, connecting, updating',
-                  'https://github.com/$kCompanionRepo/issues',
+                  issuesHome(kCompanionRepo, CompanionCatalog.current.issuesPage),
                   key: const ValueKey('about-issues-companion'),
                 ),
                 const Divider(indent: 56),
@@ -152,7 +163,7 @@ class AboutScreen extends ConsumerWidget {
                   Icons.bug_report_outlined,
                   'Report a problem with OpenDash',
                   'Something wrong on the dashboard itself',
-                  'https://github.com/$kOpenDashRepo/issues',
+                  issuesHome(kOpenDashRepo, CompanionCatalog.current.issuesPage),
                   key: const ValueKey('about-issues-opendash'),
                 ),
               ],
