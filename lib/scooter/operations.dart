@@ -1194,6 +1194,16 @@ class ScooterNotReady implements Exception {
   const ScooterNotReady();
 }
 
+/// Which kind of status command it was, for the log: its first words, never
+/// a package or a path. Two riders' logs showed a status read dying on
+/// "a status line got no answer" over and over (2026-12-10, -13) with no
+/// way to tell which line the scooter did not answer.
+String statusLineKind(String cmd) => cmd
+    .split(RegExp(r'\s+'))
+    .takeWhile((w) => !w.contains('.') && !w.contains('/') && !w.startsWith('-') && !w.startsWith("'"))
+    .take(3)
+    .join(' ');
+
 /// [timeout] is for each line. A status line answers in a second or two, and
 /// the link's own timeout is minutes long (an install needs that): a line
 /// that takes longer is on a dead link, which is dropped at once. [prefs]
@@ -1209,9 +1219,9 @@ Future<ScooterStatus> readStatus(
         timeout,
         onTimeout: () async {
           await adb.disconnect();
-          throw const AdbFailure(
+          throw AdbFailure(
             'Lost the connection to the scooter.',
-            cause: 'a status line got no answer',
+            cause: 'a status line got no answer (${statusLineKind(cmd)})',
           );
         },
       );

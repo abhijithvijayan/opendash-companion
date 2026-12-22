@@ -182,8 +182,10 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   static const _comeBackFor = Duration(minutes: 5);
   static const _comeBackEvery = Duration(seconds: 5);
 
-  static const _settingUpAgain =
-      'The scooter restarted, setting up access again…';
+  // Not "the scooter restarted": the scooter forgets the key for other
+  // reasons too, and a rider was told so at every connect on a scooter
+  // that had not restarted (2026-12-03).
+  static const _settingUpAgain = 'Setting up access to the scooter again…';
   static const _settingUp = 'Setting up access to the scooter…';
 
   /// What the log calls the scooter: never its address, which is a link-local
