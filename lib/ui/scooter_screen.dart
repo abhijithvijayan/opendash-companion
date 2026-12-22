@@ -60,6 +60,10 @@ class BetaUpdatesTile extends ConsumerWidget {
     if (scooterStatus == null) {
       return Card(
         child: ExpansionTile(
+          // Material rules an open tile off with a line above and below;
+          // inside a card they read as stray bars (owner, 2026-12-22).
+          shape: const Border(),
+          collapsedShape: const Border(),
           title: const Text('Release channel'),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           children: [
