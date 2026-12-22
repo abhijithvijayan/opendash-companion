@@ -106,7 +106,11 @@ List<PackRefusal> checkPack(
   MeasureText measure = painterMeasure,
 }) {
   final c = _Check(pack, measure, pictures);
-  c.run();
+  try {
+    c.run();
+  } finally {
+    forgetScrimSamples();
+  }
   return (refusals: c.result(), scrims: c.scrims);
 }
 

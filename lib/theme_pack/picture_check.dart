@@ -1,5 +1,6 @@
 // Copied from OpenDash's lib/theme_pack/picture_check.dart by tool/theme_pack_sync.dart. Do not edit.
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
 
@@ -75,82 +76,201 @@ double? scrimFor(
   final strideY = math.max(1, ((y1 - y0) / 36).ceil());
   final radiusX = math.max(1, (PackCore.glassBlur * sx).round());
   final radiusY = math.max(1, (PackCore.glassBlur * sy).round());
-  (double, double, double) pixel(int x, int y) {
-    final px = x.clamp(0, picture.width - 1).toInt();
-    final py = y.clamp(0, picture.height - 1).toInt();
-    final offset = (py * picture.width + px) * 4;
-    final a = picture.rgba[offset + 3] / 255 * opacity;
-    final r = picture.rgba[offset] / 255,
-        g = picture.rgba[offset + 1] / 255,
-        b = picture.rgba[offset + 2] / 255;
-    if (a >= 1) return (r, g, b);
-    final u = under == null
-        ? ink
-        : under(
-            Offset(
-              room.left + (px + 0.5) / sx,
-              room.top + (py + 0.5) / sy,
-            ),
-          );
-    return (
-      r * a + u.r * (1 - a),
-      g * a + u.g * (1 - a),
-      b * a + u.b * (1 - a),
-    );
-  }
+  final key = (
+    picture,
+    x0,
+    y0,
+    x1,
+    y1,
+    strideX,
+    strideY,
+    radiusX,
+    radiusY,
+    room,
+    opacity,
+    within,
+  );
+  final sampled =
+      _Sampled.find(key, under, ink) ??
+      _Sampled.take(
+        key,
+        under,
+        ink,
+        () {
+          final rgba = picture.rgba,
+              width = picture.width,
+              height = picture.height;
+          var seeThrough = false;
+          (double, double, double) pixel(int x, int y) {
+            final px = x < 0 ? 0 : (x > width - 1 ? width - 1 : x);
+            final py = y < 0 ? 0 : (y > height - 1 ? height - 1 : y);
+            final offset = (py * width + px) * 4;
+            final a = rgba[offset + 3] / 255 * opacity;
+            final r = rgba[offset] / 255,
+                g = rgba[offset + 1] / 255,
+                b = rgba[offset + 2] / 255;
+            if (a >= 1) return (r, g, b);
+            seeThrough = true;
+            final u = under == null
+                ? ink
+                : under(
+                    Offset(
+                      room.left + (px + 0.5) / sx,
+                      room.top + (py + 0.5) / sy,
+                    ),
+                  );
+            return (
+              r * a + u.r * (1 - a),
+              g * a + u.g * (1 - a),
+              b * a + u.b * (1 - a),
+            );
+          }
 
-  final clearPixels = <(double, double, double)>[];
-  final glassPixels = <(double, double, double)>[];
-  for (var y = y0; y < y1; y += strideY) {
-    for (var x = x0; x < x1; x += strideX) {
-      if (within != null &&
-          !within(Offset(room.left + (x + 0.5) / sx, room.top + (y + 0.5) / sy))) {
-        continue;
-      }
-      clearPixels.add(pixel(x, y));
-      var r = 0.0, g = 0.0, b = 0.0;
-      const weights = [1.0, 2.0, 1.0];
-      for (var iy = -1; iy <= 1; iy++) {
-        for (var ix = -1; ix <= 1; ix++) {
-          final c = pixel(x + ix * radiusX, y + iy * radiusY);
-          final weight = weights[iy + 1] * weights[ix + 1];
-          r += c.$1 * weight;
-          g += c.$2 * weight;
-          b += c.$3 * weight;
-        }
-      }
-      glassPixels.add((r / 16, g / 16, b / 16));
-    }
-  }
+          final most =
+              ((x1 - x0 + strideX - 1) ~/ strideX) *
+              ((y1 - y0 + strideY - 1) ~/ strideY) *
+              3;
+          final clear = Float64List(most), glass = Float64List(most);
+          var n = 0;
+          const weights = [1.0, 2.0, 1.0];
+          for (var y = y0; y < y1; y += strideY) {
+            for (var x = x0; x < x1; x += strideX) {
+              if (within != null &&
+                  !within(
+                    Offset(room.left + (x + 0.5) / sx, room.top + (y + 0.5) / sy),
+                  )) {
+                continue;
+              }
+              final (cr, cg, cb) = pixel(x, y);
+              clear[n] = cr;
+              clear[n + 1] = cg;
+              clear[n + 2] = cb;
+              var r = 0.0, g = 0.0, b = 0.0;
+              for (var iy = -1; iy <= 1; iy++) {
+                for (var ix = -1; ix <= 1; ix++) {
+                  final c = pixel(x + ix * radiusX, y + iy * radiusY);
+                  final weight = weights[iy + 1] * weights[ix + 1];
+                  r += c.$1 * weight;
+                  g += c.$2 * weight;
+                  b += c.$3 * weight;
+                }
+              }
+              glass[n] = r / 16;
+              glass[n + 1] = g / 16;
+              glass[n + 2] = b / 16;
+              n += 3;
+            }
+          }
+          return (
+            clear: Float64List.sublistView(clear, 0, n),
+            glass: Float64List.sublistView(glass, 0, n),
+            seeThrough: seeThrough,
+          );
+        },
+      );
   final fg = foreground.computeLuminance();
   final need = halo ? floor * PackCore.haloMargin : floor;
-  final allowed = (clearPixels.length * 0.05).floor();
-  bool passes(List<(double, double, double)> pixels, double opacity) {
+  final allowed = (sampled.clear.length ~/ 3 * 0.05).floor();
+  bool passes(bool glass, double opacity) {
+    final l = sampled.luminances(glass, opacity, ink);
     var low = 0;
-    for (final (r, g, b) in pixels) {
-      final l =
-          0.2126 * _lin(r * (1 - opacity) + ink.r * opacity) +
-          0.7152 * _lin(g * (1 - opacity) + ink.g * opacity) +
-          0.0722 * _lin(b * (1 - opacity) + ink.b * opacity);
-      final c = (math.max(l, fg) + 0.05) / (math.min(l, fg) + 0.05);
+    for (var i = 0; i < l.length; i++) {
+      final v = l[i];
+      final c = (math.max(v, fg) + 0.05) / (math.min(v, fg) + 0.05);
       if (c < need && ++low > allowed) return false;
     }
     return low <= allowed;
   }
 
   // Leave a photo completely clear when the text already reads well on it.
-  if (passes(clearPixels, 0)) return 0;
+  if (passes(false, 0)) return 0;
   // With [halo]: 0 when a halo on the glyph holds it; it does not blur the
   // picture, so the picture is measured sharp.
-  if (halo) return passes(clearPixels, PackCore.haloOpacity) ? 0 : null;
+  if (halo) return passes(false, PackCore.haloOpacity) ? 0 : null;
   final steps = (PackCore.scrimMax / PackCore.scrimStep).round();
   for (var i = 1; i <= steps; i++) {
     final strength = i * PackCore.scrimStep;
-    if (passes(glassPixels, PackCore.glassOpacity(strength))) {
+    if (passes(true, PackCore.glassOpacity(strength))) {
       return double.parse(strength.toStringAsFixed(2));
     }
   }
   return null;
+}
+
+/// What [scrimFor] sampled of a picture under a rect, and the luminances of
+/// those pixels by how much ink is mixed in, each found once: an element's
+/// inks, its halo and every palette over the same picture sample the same
+/// pixels. A photo pack's check repeated them thousands of times, most of
+/// its install on the scooter. Where no pixel let anything through, what is
+/// under the picture played no part, and the samples serve any backdrop.
+class _Sampled {
+  _Sampled(this.key, this.under, this.ink, this.clear, this.glass, this.seeThrough);
+  final Object key;
+  final Backdrop? under;
+  final Color ink;
+  final Float64List clear, glass;
+  final bool seeThrough;
+  final _byMix = <(bool, double, Color), _Luminances>{};
+
+  static final _recent = <_Sampled>[];
+
+  static _Sampled? find(Object key, Backdrop? under, Color ink) {
+    for (final s in _recent) {
+      if (s.key == key &&
+          (!s.seeThrough || (identical(s.under, under) && s.ink == ink))) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  static _Sampled take(
+    Object key,
+    Backdrop? under,
+    Color ink,
+    ({Float64List clear, Float64List glass, bool seeThrough}) Function() sample,
+  ) {
+    final got = sample();
+    final s = _Sampled(key, under, ink, got.clear, got.glass, got.seeThrough);
+    if (_recent.length >= 16) _recent.removeAt(0);
+    _recent.add(s);
+    return s;
+  }
+
+  _Luminances luminances(bool glassy, double opacity, Color ink) =>
+      _byMix.putIfAbsent(
+        (glassy, opacity, ink),
+        () => _Luminances(glassy ? glass : clear, ink, opacity),
+      );
+}
+
+/// Lets go of the pictures [scrimFor] keeps, once a check is done.
+void forgetScrimSamples() => _Sampled._recent.clear();
+
+/// Each pixel's luminance with [opacity] of [ink] over it, found when first
+/// asked for: a pass that fails early never pays for the rest.
+class _Luminances {
+  _Luminances(this.pixels, this.ink, this.opacity)
+    : _l = Float64List(pixels.length ~/ 3),
+      _done = Uint8List(pixels.length ~/ 3);
+  final Float64List pixels;
+  final Color ink;
+  final double opacity;
+  final Float64List _l;
+  final Uint8List _done;
+
+  int get length => _l.length;
+
+  double operator [](int i) {
+    if (_done[i] == 1) return _l[i];
+    final r = pixels[i * 3], g = pixels[i * 3 + 1], b = pixels[i * 3 + 2];
+    final l =
+        0.2126 * _lin(r * (1 - opacity) + ink.r * opacity) +
+        0.7152 * _lin(g * (1 - opacity) + ink.g * opacity) +
+        0.0722 * _lin(b * (1 - opacity) + ink.b * opacity);
+    _done[i] = 1;
+    return _l[i] = l;
+  }
 }
 
 /// Per element path, the scrim the installer must store under it. Meant for
