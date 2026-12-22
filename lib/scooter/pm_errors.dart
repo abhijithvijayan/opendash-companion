@@ -1,4 +1,26 @@
+import 'ids.dart';
+
 const kInstallKeyDiffers = 'A build signed by a different key is installed, so Android won\'t install over it.';
+
+const kForeignHelperRemoved = 'Removed an OpenDash Helper signed by someone else, which blocked the install.';
+
+/// A copy of OpenDash Helper not signed by OpenDash, which the install could
+/// not remove by itself.
+const kForeignHelperBlocks =
+    "An OpenDash Helper that isn't OpenDash's is on the scooter, and Android won't install OpenDash beside it. "
+    'Remove OpenDash Helper from the list of apps, then install again.';
+
+/// Another app declares a permission OpenDash declares.
+const kPermissionTaken =
+    "Another app on the scooter uses a permission under OpenDash's name, and Android won't install OpenDash beside it. "
+    'Remove any app that copies OpenDash, then install again.';
+
+/// The package that already owns the permission an install tried to
+/// declare (`INSTALL_FAILED_DUPLICATE_PERMISSION: … already owned by <pkg>`).
+String? duplicatePermissionOwner(String raw) {
+  if (!raw.contains('INSTALL_FAILED_DUPLICATE_PERMISSION')) return null;
+  return RegExp(r'already owned by ([A-Za-z0-9_.]+)').firstMatch(raw)?.group(1);
+}
 
 String explainInstallFailure(String raw) {
   final code = RegExp(r'(INSTALL_[A-Z_]+)').firstMatch(raw)?.group(1);
@@ -7,6 +29,9 @@ String explainInstallFailure(String raw) {
     return 'Install failed: $first';
   }
   if (code == 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') return kInstallKeyDiffers;
+  if (code == 'INSTALL_FAILED_DUPLICATE_PERMISSION') {
+    return duplicatePermissionOwner(raw) == kHelperPackage ? kForeignHelperBlocks : kPermissionTaken;
+  }
   if (code == 'INSTALL_FAILED_VERSION_DOWNGRADE') return 'The scooter already has a newer build.';
   if (code == 'INSTALL_FAILED_INSUFFICIENT_STORAGE') return 'The scooter is out of storage.';
   if (code.startsWith('INSTALL_PARSE_FAILED_')) return 'The APK is damaged or not an app.';

@@ -314,23 +314,33 @@ Future<void> runOperation(BuildContext context, WidgetRef ref, Operation op) =>
 /// Asks before an install removes the OpenDash on the scooter, which is
 /// signed by another key. In place of the install's own question, so the
 /// rider is asked once.
-Future<bool> confirmReplace(BuildContext context, ReplaceKind kind) => confirm(
+Future<bool> confirmReplace(BuildContext context, ReplaceKind kind, {String? name}) => confirm(
   context,
   title: kReplaceTitle,
-  body: '${replaceBody(kind)}\n\n$kParkedWarning',
+  body: '${replaceBody(kind, name: name)}\n\n$kParkedWarning',
   confirm: 'Replace',
   danger: true,
 );
 
 const kReplaceTitle = 'Replace the OpenDash on the scooter?';
 
-String replaceBody(ReplaceKind kind) => switch (kind) {
+/// [name]: what the app there calls itself, when it isn't OpenDash
+/// ([ScooterStatus.foreignOpenDashName]).
+String replaceBody(ReplaceKind kind, {String? name}) => switch (kind) {
+  ReplaceKind.official when name != null =>
+    '"$name" is on the scooter in OpenDash\'s place: it uses OpenDash\'s name on Android but isn\'t signed with '
+        "OpenDash's release key, so it isn't an OpenDash release. "
+        'It will be removed first, with its settings, and the official OpenDash installed.',
   ReplaceKind.official =>
     "The OpenDash on the scooter isn't signed with OpenDash's release key, so it can't be updated. "
         'It will be removed first, with its settings, and the official OpenDash installed.',
   ReplaceKind.yoursOverOfficial => 'This removes the official OpenDash first, with its settings, and installs your build.',
+  ReplaceKind.yours when name != null =>
+    'This removes "$name" from the scooter first, with its settings, and installs your build.',
   ReplaceKind.yours => 'This removes the OpenDash on the scooter first, with its settings, and installs your build.',
 };
+
+String? _foreignName(WidgetRef ref) => ref.read(connectionProvider).status?.foreignOpenDashName;
 
 void _logReplace(WidgetRef ref, String outcome) =>
     ref.read(appLogProvider).add('replace OpenDash: $outcome');
@@ -341,7 +351,7 @@ void _logReplace(WidgetRef ref, String outcome) =>
 Future<void> replaceAfterFailure(BuildContext context, WidgetRef ref) async {
   final retry = ref.read(operationProvider)?.replace;
   if (retry == null) return;
-  final ok = await confirmReplace(context, retry.kind);
+  final ok = await confirmReplace(context, retry.kind, name: _foreignName(ref));
   if (!context.mounted) return;
   if (!ok) {
     _logReplace(ref, 'declined');
@@ -364,7 +374,7 @@ Future<void> installFromGitHub(
   final replace = decision == ReplaceDecision.ask;
   final bool ok;
   if (replace) {
-    ok = await confirmReplace(context, ReplaceKind.official);
+    ok = await confirmReplace(context, ReplaceKind.official, name: _foreignName(ref));
     if (!ok && context.mounted) _logReplace(ref, 'declined');
   } else {
     ok = await confirm(
@@ -586,7 +596,7 @@ Future<bool> _installPicked(
       : ReplaceKind.yours;
   final bool ok;
   if (replace) {
-    ok = await confirmReplace(context, kind);
+    ok = await confirmReplace(context, kind, name: _foreignName(ref));
     if (!ok && context.mounted) _logReplace(ref, 'declined');
   } else {
     ok = await confirm(

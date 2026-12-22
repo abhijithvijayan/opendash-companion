@@ -6,6 +6,14 @@ void main() {
     expect(explainInstallFailure('Install failed: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package in.abhijithvijayan.opendash signatures do not match]'),
         kInstallKeyDiffers);
   });
+  test("a clone's helper holding OpenDash's permission", () {
+    const raw = 'Failure [INSTALL_FAILED_DUPLICATE_PERMISSION: Package in.abhijithvijayan.opendash attempting to redeclare '
+        'permission in.abhijithvijayan.opendash.permission.HELPER already owned by in.abhijithvijayan.opendash.helper]';
+    expect(duplicatePermissionOwner(raw), 'in.abhijithvijayan.opendash.helper');
+    expect(explainInstallFailure(raw), kForeignHelperBlocks);
+    expect(explainInstallFailure('Failure [INSTALL_FAILED_DUPLICATE_PERMISSION: … already owned by com.example.clone]'), kPermissionTaken);
+    expect(duplicatePermissionOwner('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'), isNull);
+  });
   test('downgrade', () {
     expect(explainInstallFailure('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'), 'The scooter already has a newer build.');
   });

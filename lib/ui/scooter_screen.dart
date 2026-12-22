@@ -338,8 +338,11 @@ class _Body extends ConsumerWidget {
                 key: const ValueKey('opendash-unofficial'),
                 icon: Icons.gpp_maybe_rounded,
                 color: cs.error,
-                title: "This OpenDash isn't the official one",
-                body: "It isn't signed with OpenDash's release key, so it didn't come from OpenDash's releases and "
+                title: status.foreignOpenDashName != null
+                    ? '"${status.foreignOpenDashName}" is in OpenDash\'s place'
+                    : "This OpenDash isn't the official one",
+                body: "${status.foreignOpenDashName != null ? "It is another app under OpenDash's name on Android. " : ''}"
+                    "It isn't signed with OpenDash's release key, so it didn't come from OpenDash's releases and "
                     "can't be updated from here. Unless you built it yourself, remove it and install OpenDash again."
                     "${latest != null ? '' : check.isLoading ? '\n\nLooking for the latest release…' : "\n\nCouldn't find the latest release to install. Check the internet connection."}",
                 actions: [

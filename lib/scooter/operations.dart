@@ -434,6 +434,7 @@ StepAction _install(
       : null;
   final upBefore = recoverable ? await readUptime(adb) : null;
   final causes = <String>[];
+  var helperCleared = false;
   for (var attempt = 0; ; attempt++) {
     try {
       await adb.install(
@@ -448,10 +449,24 @@ StepAction _install(
           changed();
         },
       );
-      step.detail = null;
+      step.detail = helperCleared ? kForeignHelperRemoved : null;
       if (causes.isNotEmpty) step.cause = '${causes.join('; ')}; tried again';
       return;
     } catch (e) {
+      // A clone's helper under OpenDash Helper's name holds the permission
+      // OpenDash declares, and Android refuses OpenDash beside it
+      // (INSTALL_FAILED_DUPLICATE_PERMISSION, seen with a debug-signed clone
+      // 2026-12-22). It is removed once, as the helper step removes one.
+      if (!helperCleared &&
+          e is InstallFailure &&
+          duplicatePermissionOwner(e.raw) == kHelperPackage &&
+          await _foreignHelperRemoved(adb, apkPath())) {
+        helperCleared = true;
+        causes.add('removed a helper signed by another key');
+        step.detail = kForeignHelperRemoved;
+        changed();
+        continue;
+      }
       final answerLost = switch (e) {
         AdbFailure(:final linkWasUp) => linkWasUp,
         InstallFailure(:final raw) => installAnswerLost(raw),
@@ -903,6 +918,19 @@ Operation rebootScooterOps(
 
 const kAlreadyRemoved = 'It was already removed.';
 
+/// Removes the OpenDash Helper on the scooter when the APK at [apk] was not
+/// signed by its key: a clone's, which blocks the install. True once it is
+/// gone; false when it is OpenDash's own, a key is unread, or pm refused.
+Future<bool> _foreignHelperRemoved(Adb adb, String apk) async {
+  final want = fileSigners(apk);
+  final have = await installedSigners(adb.shell, kHelperPackage);
+  if (want == null || have == null || have.isEmpty || have.any(want.contains)) {
+    return false;
+  }
+  final r = await adb.shell('pm uninstall $kHelperPackage');
+  return r.output.contains('Success');
+}
+
 StepAction _pmUninstall(Adb adb, String pkg) => (step, changed) async {
   final r = await adb.shell('pm uninstall $pkg');
   if (!r.output.contains('Success')) {
@@ -1033,8 +1061,14 @@ class OtherApp {
     this.signer,
     this.isHelper = false,
     this.flag,
+    this.label,
   });
   final String package;
+
+  /// The name the app gives itself, read only for an OpenDash signed by
+  /// another key: a clone under OpenDash's package that the rider should see
+  /// named for what it is.
+  final String? label;
   final String? versionName;
   final bool isOpenDash;
 
@@ -1164,6 +1198,15 @@ class ScooterStatus {
   SignerCheck? get openDashSigner =>
       otherApps.where((a) => a.isOpenDash).firstOrNull?.signer;
 
+  /// The name of the app under OpenDash's package that OpenDash didn't sign,
+  /// when it calls itself something else ("RITDASH HMI"); null otherwise.
+  String? get foreignOpenDashName {
+    final od = otherApps.where((a) => a.isOpenDash).firstOrNull;
+    if (od?.signer != SignerCheck.mismatch) return null;
+    final name = od?.label;
+    return name == null || name.toLowerCase() == 'opendash' ? null : name;
+  }
+
   /// OpenDash's answer for this app; null when it hasn't published one.
   final OpenDashAccepts? accepts;
 
@@ -1257,12 +1300,20 @@ Future<ScooterStatus> readStatus(
   for (final pkg in pkgs) {
     if (pkg == kOpenDashPackage) {
       // Anyone can build an APK under OpenDash's name: the key says whose it is.
+      final signer = await openDashKey(pkg);
       others.add(
         OtherApp(
           pkg,
           od.versionName,
           isOpenDash: true,
-          signer: await openDashKey(pkg),
+          signer: signer,
+          label: signer == SignerCheck.mismatch
+              ? parseAppLabel(
+                  (await sh(
+                    'cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME -p $pkg',
+                  )).output,
+                )
+              : null,
         ),
       );
     } else {
