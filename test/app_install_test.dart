@@ -74,6 +74,20 @@ void main() {
       }
     });
 
+    // A rider brought Link from a file and was refused (2026-12-22): one
+    // OpenDash signed installs like any app; another copy is refused.
+    test("OpenDash Link from a file: OpenDash's own installs, any other copy is refused", () {
+      final ours = decide([piece(kLinkEnginePackage, signers: [kOpenDashCertSha256])], base: info(kLinkEnginePackage, certs: [kOpenDashCertSha256]));
+      expect(ours, isA<InstallApp>());
+      final older = decide([piece(kLinkEnginePackage, signers: [kOpenDashCertSha256])],
+          base: info(kLinkEnginePackage, certs: [kOpenDashCertSha256], versionCode: 3),
+          scooter: const ScooterCopy(installed: true, versionCode: 9, versionName: '0.1.9', signers: [kOpenDashCertSha256]));
+      expect(older, isA<ConfirmDowngrade>());
+      final theirs = decide([piece(kLinkEnginePackage)]);
+      expect((kindOf(theirs), (theirs as Refuse).message), (Refusal.openDash, kOtherLink));
+      expect(kLinkInstalled, isNot(contains('Apps')));
+    });
+
     test("the scooter's own software, by name or because the scooter has it as a system app", () {
       for (final p in ['com.olaelectric.hmiclient', 'com.olaelectric.anything', 'com.android.hmiserverapp', 'com.android.settings', 'android', 'com.quectel.x']) {
         expect(kindOf(decide([piece(p)])), Refusal.scooterSoftware, reason: p);

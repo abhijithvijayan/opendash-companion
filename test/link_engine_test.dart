@@ -276,7 +276,7 @@ void main() {
 
     test("it is not one of the rider's own apps", () {
       expect(parseThirdPartyPackages('package:$kLinkEnginePackage\npackage:org.example.maps'), ['org.example.maps']);
-      expect(kOwnLink, contains('OpenDash Link'));
+      expect(kOtherLink, contains('OpenDash Link'));
     });
   });
 }

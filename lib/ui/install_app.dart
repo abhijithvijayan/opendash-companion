@@ -9,6 +9,7 @@ import '../adb/adb_api.g.dart';
 import '../scooter/app_file.dart';
 import '../scooter/app_grants.dart';
 import '../scooter/app_install.dart';
+import '../scooter/ids.dart' show kLinkEnginePackage;
 import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import 'actions.dart' show runOperation;
@@ -298,7 +299,7 @@ Future<void> installAnApp(BuildContext context, WidgetRef ref) async {
       ref.read(adbProvider),
       [for (final p in r.send) p.path],
       downgrade: downgrade,
-      doneNote: "Installed $name. It's in Apps on the scooter.",
+      doneNote: info.packageName == kLinkEnginePackage ? kLinkInstalled : "Installed $name. It's in Apps on the scooter.",
       cleanup: cleanUp,
     );
     handedOver = true;
@@ -312,7 +313,8 @@ Future<void> installAnApp(BuildContext context, WidgetRef ref) async {
         : downgrade
         ? 'installed (older version)'
         : 'installed'));
-    if (!op.failed && !op.cancelled && context.mounted) await _offerGrants(context, ref, info.packageName, name);
+    // OpenDash grants Link what it needs itself.
+    if (!op.failed && !op.cancelled && context.mounted && info.packageName != kLinkEnginePackage) await _offerGrants(context, ref, info.packageName, name);
   } finally {
     if (!handedOver) await cleanUp();
   }
