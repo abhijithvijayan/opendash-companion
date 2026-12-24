@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../adb/adb.dart';
+import '../scooter/live_view.dart';
 import '../scooter/operations.dart';
 import '../scooter/parse.dart' show RestartCheck;
 import '../state/providers.dart';
@@ -61,7 +62,9 @@ PreviewMode previewMode(RestartCheck c) => c.cleared
     : PreviewMode.onDemand;
 
 /// A read-only capture of the scooter's actual screen, only while it is
-/// parked. It cannot preview an unsent theme.
+/// parked: a still every few seconds, or, when the rider turns Live on, a
+/// moving picture through scrcpy ([LiveView]). It cannot preview an unsent
+/// theme.
 class ScooterPreviewScreen extends ConsumerStatefulWidget {
   const ScooterPreviewScreen({super.key, this.check});
 
@@ -84,6 +87,16 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
   bool _inBackground = false;
   PreviewMode? _mode;
 
+  /// The rider turned Live on; it runs only while [liveStep] allows.
+  bool _liveWanted = false;
+  bool _hidden = false;
+  bool _liveStarting = false;
+  LiveFrame? _live;
+  String? _liveError;
+  LiveView? _liveView;
+
+  bool get _liveRunning => _liveStarting || _live != null;
+
   @override
   void initState() {
     super.initState();
@@ -97,15 +110,30 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    final lv = _liveView;
+    if (lv != null) {
+      lv.video.onEnded = null;
+      lv.video.onResized = null;
+      unawaited(lv.stop('closed'));
+    }
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _inBackground = state != AppLifecycleState.resumed;
+    // A shade or a dialog over the app (inactive) keeps the live view; it
+    // stops once the app is out of sight.
+    _hidden = switch (state) {
+      AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => true,
+      _ => false,
+    };
+    if (_hidden) _applyLive('background');
     if (_inBackground) {
       _timer?.cancel();
       _timer = null;
+    } else if (_liveWanted && !_liveRunning) {
+      unawaited(_capture(asked: false));
     } else {
       _schedule();
     }
@@ -134,6 +162,7 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
     final blocked = _blockedNow();
     if (blocked != null) {
       setState(() => _error = blocked);
+      _applyLive('connection busy');
       _schedule();
       return;
     }
@@ -143,6 +172,9 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
       final check = await (widget.check ?? askRestartCheck)(adb);
       if (!mounted) return;
       _mode = previewMode(check);
+      if (_mode != PreviewMode.live) _liveWanted = false;
+      _applyLive('not parked');
+      if (_live != null || _liveStarting) return;
       if (_mode == PreviewMode.refused) {
         setState(() {
           _frame = null;
@@ -176,6 +208,103 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
     }
   }
 
+  LiveView _liveViewNow() => _liveView ??= LiveView(
+    adb: ref.read(adbProvider),
+    video: ref.read(liveVideoProvider)
+      ..onResized = _onLiveResized
+      ..onEnded = _onLiveEnded,
+    log: ref.read(appLogProvider).add,
+  );
+
+  void _setLive(bool on) {
+    setState(() {
+      _liveWanted = on;
+      _liveError = null;
+    });
+    _applyLive('turned off');
+  }
+
+  /// Starts or stops the live view as [liveStep] says; [why] is logged
+  /// when it stops.
+  void _applyLive(String why) {
+    final step = liveStep(
+      wanted: _liveWanted,
+      parked: _mode == PreviewMode.live,
+      blocked: _blockedNow() != null,
+      inBackground: _hidden,
+      running: _liveRunning,
+    );
+    switch (step) {
+      case LiveStep.start:
+        unawaited(_startLive());
+      case LiveStep.stop:
+        if (mounted) {
+          setState(() {
+            _live = null;
+            _liveStarting = false;
+          });
+        }
+        unawaited(_liveViewNow().stop(why));
+      case LiveStep.keep:
+        break;
+    }
+  }
+
+  Future<void> _startLive() async {
+    setState(() {
+      _liveStarting = true;
+      _liveError = null;
+    });
+    final lv = _liveViewNow();
+    try {
+      final frame = await lv.start();
+      if (!mounted) return;
+      if (!_liveStarting) {
+        // Stopped while it started: the stop queued behind the start ends it.
+        return;
+      }
+      setState(() {
+        _liveStarting = false;
+        _live = frame;
+      });
+    } on LiveFailure catch (e) {
+      if (!mounted || !_liveStarting) return;
+      setState(() {
+        _liveStarting = false;
+        _liveWanted = false;
+        _liveError = _liveFailureText(e);
+      });
+      _schedule();
+    }
+  }
+
+  void _onLiveResized(int width, int height) {
+    final live = _live;
+    if (!mounted || live == null) return;
+    setState(() => _live = LiveFrame(live.textureId, width, height));
+  }
+
+  void _onLiveEnded(String reason) {
+    unawaited(_liveViewNow().ended(reason));
+    if (!mounted) return;
+    setState(() {
+      _live = null;
+      _liveStarting = false;
+      _liveWanted = false;
+      _liveError = 'Live view stopped. Turn it on again to retry; the still picture carries on.';
+    });
+    _schedule();
+  }
+
+  static String _liveFailureText(LiveFailure e) => switch (e.code) {
+    'codec' || 'decoder' =>
+      "Live view isn't available: the scooter or this phone can't handle its video. The still picture carries on.",
+    'push' || 'not_connected' =>
+      'Live view could not start: check the connection and try again.',
+    _ =>
+      "Live view could not start. The still picture carries on.",
+  };
+
   @override
   Widget build(BuildContext context) {
     ref.watch(connectionProvider);
@@ -183,7 +312,11 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final canCapture = _blockedNow() == null && !_capturing;
+    final canLive = _mode == PreviewMode.live && _blockedNow() == null;
+    final live = _live;
     final about = switch (_mode) {
+      PreviewMode.live when live != null =>
+        'The scooter is parked: this is its screen as it changes, while this page is open.',
       PreviewMode.live =>
         'The scooter is parked: this refreshes every ${kPreviewEvery.inSeconds} seconds while this page is open.',
       PreviewMode.onDemand =>
@@ -215,39 +348,61 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
               color: colors.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            key: const ValueKey('preview-live'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Live'),
+            subtitle: Text(
+              canLive || _liveWanted
+                  ? 'A moving picture while the scooter stays parked. Uses more of the Wi-Fi and the head unit.'
+                  : 'Only while OpenDash says the scooter is parked.',
+            ),
+            value: _liveWanted,
+            onChanged: canLive || _liveWanted ? _setLive : null,
+          ),
+          const SizedBox(height: 4),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: AspectRatio(
-              aspectRatio: _aspectRatio ?? 5 / 3,
-              child: _frame == null
-                  ? Center(
-                      child: _capturing
-                          ? const CircularProgressIndicator()
-                          : const Icon(
-                              Icons.electric_scooter_rounded,
-                              size: 48,
+            child: live != null
+                ? AspectRatio(
+                    key: const ValueKey('preview-live-video'),
+                    aspectRatio: live.width / live.height,
+                    child: Texture(textureId: live.textureId),
+                  )
+                : AspectRatio(
+                    aspectRatio: _aspectRatio ?? 5 / 3,
+                    child: _liveStarting
+                        ? const Center(child: CircularProgressIndicator())
+                        : _frame == null
+                        ? Center(
+                            child: _capturing
+                                ? const CircularProgressIndicator()
+                                : const Icon(
+                                    Icons.electric_scooter_rounded,
+                                    size: 48,
+                                  ),
+                          )
+                        : Image.memory(
+                            _frame!,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.low,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => const Center(
+                              child: Icon(Icons.broken_image_outlined, size: 48),
                             ),
-                    )
-                  : Image.memory(
-                      _frame!,
-                      fit: BoxFit.contain,
-                      filterQuality: FilterQuality.low,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.broken_image_outlined, size: 48),
-                      ),
-                    ),
-            ),
+                          ),
+                  ),
           ),
           const SizedBox(height: 8),
-          if (_capturedAt case final capturedAt?)
-            Text(
-              'Captured ${_time(capturedAt)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+          if (live == null)
+            if (_capturedAt case final capturedAt?)
+              Text(
+                'Captured ${_time(capturedAt)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
           if (_mode == PreviewMode.onDemand) ...[
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -255,6 +410,16 @@ class _ScooterPreviewScreenState extends ConsumerState<ScooterPreviewScreen>
               onPressed: canCapture ? _capture : null,
               icon: const Icon(Icons.photo_camera_outlined),
               label: const Text('Capture'),
+            ),
+          ],
+          if (_liveError case final error?) ...[
+            const SizedBox(height: 12),
+            Text(
+              error,
+              key: const ValueKey('preview-live-error'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
           ],
           if (_error case final error?) ...[

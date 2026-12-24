@@ -19,6 +19,9 @@ void registerLicenses() {
       'Apache Commons IO',
       'Apache Tika',
     ], apache);
+    yield LicenseEntryWithLineBreaks([
+      'scrcpy-server',
+    ], 'scrcpy-server 5.2, bundled unchanged for the live view.\nhttps://github.com/Genymobile/scrcpy\n\nCopyright (C) 2018 Genymobile\nCopyright (C) 2018-2026 Romain Vimont\n\n$apache');
     yield LicenseEntryWithLineBreaks(['Bouncy Castle'], await rootBundle.loadString('assets/licenses/bouncycastle.txt'));
     yield LicenseEntryWithLineBreaks([
       'curve25519-elisabeth',

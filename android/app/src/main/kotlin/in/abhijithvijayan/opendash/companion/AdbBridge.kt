@@ -128,6 +128,9 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     override fun appInForeground(): Boolean = MainActivity.visible
 
+    /// The working connection, for the live view's streams.
+    fun connection(): Kadb? = kadb.get()
+
     /// Null when a short-lived client ran a shell line; else what stopped it.
     private fun shellProbe(host: String, port: Int): String? {
         val probe = Kadb.create(host, port, connectTimeout = 3000, socketTimeout = 6000)
