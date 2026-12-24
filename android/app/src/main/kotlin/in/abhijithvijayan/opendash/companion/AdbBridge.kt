@@ -68,6 +68,12 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     init {
         KadbCert.configure(OkioFilePrivateKeyStore(keyFile().toOkioPath()))
+        // A copy [shareable] made (an APK for Android's installer, a report)
+        // is replaced only by the next one: a day on, it has been read.
+        val old = System.currentTimeMillis() - 24 * 60 * 60_000L
+        for (dir in listOf("downloads", "reports")) {
+            File(context.cacheDir, dir).listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+        }
     }
 
     override suspend fun connect(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {

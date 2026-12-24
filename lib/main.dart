@@ -13,6 +13,7 @@ import 'adb/adb_api.g.dart';
 import 'licenses.dart';
 import 'adb/adb.dart';
 import 'discovery/mdns.dart';
+import 'flows.dart';
 import 'releases/background.dart';
 import 'releases/lan_offer.dart';
 import 'releases/notifications.dart';
@@ -108,6 +109,9 @@ Future<void> main() async {
     child: const CompanionApp(),
   ));
   unawaited(_startUpdateNotifications(prefs));
+  unawaited(sweepStaleTemp(Directory.systemTemp).then((n) {
+    if (n > 0) log.add('temp: swept $n left by an unfinished step');
+  }));
 }
 
 Future<void> _scheduleIfAllowed(Prefs prefs) async {
