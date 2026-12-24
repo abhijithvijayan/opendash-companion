@@ -298,6 +298,42 @@ drwxrws--- 2 10224 1078  4096 2026-11-25 17:30 old
       expect(seen, ['0/5', '1/5', '2/5', '3/5', '4/5', '5/5']);
     });
 
+    test("OpenAuto's and OpenPlay's logs are listed from their own folders and zipped under their names", () async {
+      final adb = FakeAdb(answers: {
+        'ls -ln ${projectionLogDir('openauto')}': '-rw-rw---- 1 1 1 900 2026-12-24 17:33 openauto.jsonl\n'
+            '-rw-rw---- 1 1 1 524288 2026-12-24 17:00 openauto.1.jsonl\n'
+            '-rw-rw---- 1 1 1 10 2026-12-24 17:00 other.txt\n',
+        'ls -ln ${projectionLogDir('openplay')}': 'ls: /sdcard/Android/data/in.abhijithvijayan.opendash.play/files/logs: No such file or directory',
+      })
+        ..files['${projectionLogDir('openauto')}/openauto.jsonl'] = '{"evt":"session"}'
+        ..files['${projectionLogDir('openauto')}/openauto.1.jsonl'] = '{"evt":"app/start"}';
+      final remote = await listProjectionLogs(adb);
+      expect(remote.map((l) => l.name), ['openauto.jsonl', 'openauto.1.jsonl']);
+      expect(remote.every((l) => l.kind == LogKind.projection), isTrue);
+      expect(remote.first.bytes, 900);
+      expect(projectionLogDir('openplay'), '/sdcard/Android/data/in.abhijithvijayan.opendash.play/files/logs');
+
+      final log = AppLog(File('${tmp.path}/companion.log'))..add('hello');
+      final b = await buildLogBundle(log, Directory('${tmp.path}/reports'),
+          adb: adb, remote: [...parseScooterLogs(listing), ...remote], kinds: {LogKind.projection});
+      expect(unzipNames(b.zip), unorderedEquals(['openauto/openauto.jsonl', 'openauto/openauto.1.jsonl']));
+      expect(adb.log, contains('pull ${projectionLogDir('openauto')}/openauto.jsonl'));
+    });
+
+    test("a projection app's listing names only its own log files", () {
+      final l = parseScooterLogs('-rw-rw---- 1 1 1 9 2026-12-24 17:33 openplay.jsonl\n'
+          '-rw-rw---- 1 1 1 9 2026-12-24 17:33 openauto.jsonl\n'
+          '-rw-rw---- 1 1 1 9 2026-12-24 17:33 opendash.jsonl\n', app: 'openplay');
+      expect(l.map((e) => e.name), ['openplay.jsonl']);
+      expect(l.single.folder, 'openplay');
+      expect(ScooterLog('openplay.jsonl', 1, app: 'elsewhere').kind, isNull);
+    });
+
+    test('listing the projection apps never fails the share', () async {
+      final adb = FakeAdb(onShell: (cmd) => throw const AdbFailure('Lost the connection to the scooter.'));
+      expect(await listProjectionLogs(adb), isEmpty);
+    });
+
     group('clearing', () {
       const pid = 'pidof $kOpenDashPackage';
       const stop = 'am force-stop $kOpenDashPackage';
