@@ -84,9 +84,35 @@ void main() {
       expect(byId('newpipe').action, AppAction.install);
       expect(byId('google-maps').action, AppAction.howTo);
       expect(byId('google-maps').howTo, startsWith('https://'));
-      expect(byId('firefox-focus').action, AppAction.inOpenDash, reason: "Mozilla's archive: OpenDash fetches it itself");
+      expect(byId('firefox-focus').action, AppAction.install, reason: "Mozilla's archive is read as GitHub is");
       expect(byId('openauto').name, 'OpenAuto');
       expect(byId('openauto').tile, 'Android Auto');
+    });
+
+    test("a source this phone can't read: installed from Apps on the scooter, never offered as an update", () {
+      final focus = CompanionCatalog.entries['org.mozilla.focus']!;
+      final codeberg = {...focus, 'id': 'shield', 'package': 'org.example.shield', 'releaseUrl': 'https://codeberg.org/x/shield/releases'};
+      final s = buildAppsSections(
+        offered: [codeberg],
+        entries: {'org.example.shield': codeberg},
+        installed: [_app('org.example.shield', '1.0', signer: SignerCheck.genuine)],
+        found: {'shield': _r('2.0')},
+        offers: true,
+      );
+      expect(s.updates, isEmpty);
+      final offered = buildAppsSections(offered: [codeberg], entries: {'org.example.shield': codeberg}, installed: null, found: const {}, offers: true);
+      expect(offered.more.single.installable, isNull);
+      expect(offered.more.single.action, AppAction.inOpenDash);
+    });
+
+    test("Focus: updated when Mozilla's archive has a newer version than the scooter's", () {
+      List<String> updates(String installed, String found) => [
+        for (final u in _sections(installed: [_app('org.mozilla.focus', installed, signer: SignerCheck.genuine)], found: {'firefox-focus': _r(found)}).updates)
+          '${u.app.id} ${u.from} → ${u.release.version}',
+      ];
+      expect(updates('161.0', '162.0.2'), ['firefox-focus 161.0 → 162.0.2']);
+      expect(updates('162.0.2', '162.0.2'), isEmpty);
+      expect(updates('163.0', '162.0.2'), isEmpty);
     });
 
     test('connected: what is installed is not offered, an update is found by version, a copy signed by someone else gets none', () {
@@ -197,7 +223,12 @@ void main() {
       final titled = installableApp({...e, 'releaseTitle': r'^Release v'})!;
       expect(pickRelease(titled, gh('v6.2.2', names, title: 'Nightly')), isNull);
       expect(pickRelease(titled, gh('v6.2.2', names, title: 'Release v6.2.2')), isNotNull);
-      expect(installableApp(CompanionCatalog.entries['org.mozilla.focus']!), isNull, reason: 'not a GitHub release list');
+      final focus = installableApp(CompanionCatalog.entries['org.mozilla.focus']!)!;
+      expect(focus.host, ReleaseHost.mozillaArchive);
+      expect(focus.repo, 'focus');
+      expect(focus.signer, '6203a473be36d64ee37f87fa500edbc79eab930610ab9b9fa4ca7d5c1f1b4ffc');
+      expect(installableApp({...CompanionCatalog.entries['org.mozilla.focus']!, 'releaseUrl': 'https://codeberg.org/x/y/releases'}), isNull,
+          reason: 'Codeberg is not read here');
       expect(installableApp(CompanionCatalog.entries['com.andrerinas.headunitrevived']!), isNull, reason: 'hidden');
       expect(installableApp(CompanionCatalog.entries['com.andrerinas.headunitrevived']!, hidden: true), isNotNull, reason: 'kept for updates');
     });
@@ -240,6 +271,12 @@ void main() {
         return http.Response(jsonEncode([_gh('v0.2.1', 'opendash-auto-0.2.1.apk', body: '- Connects to your phone by itself')]), 200);
       }
       if (u == 'https://github.com/dl/opendash-auto-0.2.1.apk') return http.Response.bytes(List.filled(64, 1), 200);
+      if (u == 'https://archive.mozilla.org/pub/focus/releases/') {
+        return http.Response('<a href="/pub/focus/releases/162.0.2/">162.0.2/</a><a href="/pub/focus/releases/163.0b7/">163.0b7/</a>', 200);
+      }
+      if (req.method == 'HEAD' && u.startsWith('https://archive.mozilla.org/pub/focus/releases/162.0.2/android/')) {
+        return http.Response('', 200, headers: {'content-length': '107000000'});
+      }
       return http.Response('', 404);
     });
 
@@ -272,7 +309,9 @@ void main() {
         expect(find.byKey(const ValueKey('apps-install-openauto')), findsOneWidget);
         expect(find.byKey(const ValueKey('apps-install-newpipe')), findsOneWidget);
         expect(find.byKey(const ValueKey('apps-howto-google-maps')), findsOneWidget);
-        expect(find.byKey(const ValueKey('apps-in-opendash-firefox-focus')), findsOneWidget);
+        expect(find.byKey(const ValueKey('apps-install-firefox-focus')), findsOneWidget, reason: 'not on the scooter, so Install');
+        expect(find.byKey(const ValueKey('apps-in-opendash-firefox-focus')), findsNothing);
+        expect(find.textContaining('107 MB'), findsOneWidget, reason: "Focus's download, read from Mozilla's archive");
         expect(find.textContaining('11 MB'), findsOneWidget, reason: "OpenAuto's download, once its release is found");
         expect(find.text('UPDATES · 1'), findsNothing);
         // Every button can be tapped by a thumb.
@@ -332,6 +371,32 @@ void main() {
         expect(t.takeException(), isNull);
       });
     }
+
+    testWidgets("a source this phone can't read: an Install on the scooter action that explains, and the page says so", (t) async {
+      tall(t);
+      final doc = jsonDecode(kBundledCatalogJson) as Map<String, Object?>;
+      for (final e in doc['apps']! as List) {
+        if ((e as Map)['id'] == 'firefox-focus') e['releaseUrl'] = 'https://codeberg.org/x/focus/releases';
+      }
+      CompanionCatalog.useBundledForTest(jsonEncode(doc));
+      await pumpApp(t, prefs: prefs, client: github());
+      await appsTab(t);
+      expect(find.byKey(const ValueKey('apps-install-firefox-focus')), findsNothing);
+      final button = find.byKey(const ValueKey('apps-in-opendash-firefox-focus'));
+      expect(find.descendant(of: button, matching: find.text('Install on the scooter')), findsOneWidget);
+      expect(find.text('On the scooter'), findsNothing, reason: 'reads as if it were already there');
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining("Open Apps on the scooter's screen"), findsOneWidget);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(of: find.byKey(const ValueKey('apps-get-firefox-focus')), matching: find.text('Firefox Focus')));
+      await t.pumpAndSettle();
+      expect(find.byType(AppPage), findsOneWidget);
+      expect(find.byKey(const ValueKey('apps-in-opendash-firefox-focus')), findsOneWidget);
+      expect(find.byKey(const ValueKey('app-page-in-opendash')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
 
     testWidgets('not connected: Install asks first, connects, installs the checked app, logs only its id, and comes back to Apps', (t) async {
       tall(t);
