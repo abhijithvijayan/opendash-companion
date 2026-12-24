@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../scooter/projection_setup.dart';
+import '../state/projection.dart';
 import '../state/providers.dart';
 import 'actions.dart' show runOperation;
 
@@ -47,6 +48,8 @@ class _ProjectionSetupScreenState extends ConsumerState<ProjectionSetupScreen> {
       Directory('${ref.read(downloadDirProvider).path}/projection'),
       inspect: ref.read(inspectProvider),
       remove: [for (final o in widget.offer.replacedBy(choice)) if (_remove.contains(o.package)) o],
+      recheck: ref.read(projectionReleasesProvider.notifier).recheck,
+      relink: ref.read(connectionProvider.notifier).relink,
     );
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);

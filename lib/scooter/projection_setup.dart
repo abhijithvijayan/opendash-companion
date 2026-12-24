@@ -276,10 +276,22 @@ String? apkProblem(ProjectionApp app, {required String fileSha256, required Stri
 }
 
 const kAddLater = 'You can add it later from Apps on the scooter.';
+const kReconnecting = 'Making sure the scooter answers…';
+
+/// How long a release found stays the one to install: one found earlier is
+/// asked for again right before its download, as a newer one may be out.
+const kReleaseFreshFor = Duration(minutes: 3);
+
+/// Whether releases found at [foundAt] are to be looked up again at [now].
+bool releaseStale(DateTime? foundAt, DateTime now) => foundAt == null || now.difference(foundAt) > kReleaseFreshFor;
 
 /// Downloads, checks and installs each of [apps], then removes each of
 /// [remove] once the app that replaces it is in. One app that fails does
 /// not hold back the other: it is a warning while another is to come.
+/// [recheck], when given, is asked for each app's newest release before its
+/// download; its answer is installed instead, and none keeps the one found.
+/// [relink], when given, makes sure the scooter answers before each install
+/// (OpenDash's restart can drop the link): null when it does, else why not.
 Operation projectionInstallOps(
   Adb adb,
   http.Client client,
@@ -288,6 +300,8 @@ Operation projectionInstallOps(
   required Future<ApkInfo?> Function(String path) inspect,
   List<OldCopy> remove = const [],
   Duration idleTimeout = const Duration(seconds: 30),
+  Future<Release?> Function(ProjectionApp app)? recheck,
+  Future<String?> Function()? relink,
 }) {
   for (final o in remove) {
     if (isStockPackage(o.package) || o.package == kOpenDashPackage || o.package == kHelperPackage || !validPackageName(o.package)) {
@@ -311,10 +325,18 @@ Operation projectionInstallOps(
     plan.add((
       OpStep('download-${a.app.id}', 'Download ${a.app.name}'),
       (step, changed) async {
+        var release = a.release;
+        if (recheck != null) {
+          step.detail = 'Looking for the newest version…';
+          changed();
+          release = await recheck(a.app) ?? release;
+          step.detail = null;
+          if (release.version != a.release.version) step.cause = 'newer: ${release.version}';
+        }
         final sub = Directory('${dir.path}/${a.app.id}');
         try {
           if (sub.existsSync()) await sub.delete(recursive: true);
-          path = await download(client, a.release, sub, (sent, total) {
+          path = await download(client, release, sub, (sent, total) {
             step.progress = total == 0 ? null : sent / total;
             changed();
           }, idleTimeout: idleTimeout, isCancelled: () => step.cancelled);
@@ -325,7 +347,7 @@ Operation projectionInstallOps(
           fail('The download stopped. Check the internet connection.');
         }
         step.progress = null;
-        final problem = apkProblem(a.app, fileSha256: await sha256OfFile(path), expectedSha256: a.release.sha256, info: await inspect(path));
+        final problem = apkProblem(a.app, fileSha256: await sha256OfFile(path), expectedSha256: release.sha256, info: await inspect(path));
         if (problem != null) {
           step.cause = 'verify';
           await File(path).delete().catchError((_) => File(path));
@@ -337,6 +359,14 @@ Operation projectionInstallOps(
       OpStep('install-${a.app.id}', 'Install ${a.app.name}'),
       (step, changed) async {
         if (failed.contains(a.app.id)) throw const StepWarning('Not installed.');
+        if (relink != null) {
+          step.detail = kReconnecting;
+          changed();
+          final dead = await relink();
+          step.detail = null;
+          // Still dead: the install below fails as it always did.
+          if (dead != null) step.cause = dead;
+        }
         try {
           await adb.install(path, const ['-r'], onProgress: (sent, total) {
             final sentAll = total > 0 && sent >= total;
@@ -351,7 +381,7 @@ Operation projectionInstallOps(
           fail(explainAppInstallFailure(e.raw));
         } on AdbFailure catch (e) {
           step.detail = null;
-          step.cause = e.cause;
+          step.cause = e.cause ?? step.cause;
           fail(e.message);
         }
       },

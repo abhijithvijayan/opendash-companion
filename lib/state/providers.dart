@@ -491,6 +491,20 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     return cause;
   }
 
+  /// Before an install that follows a restart of OpenDash, which can drop
+  /// the link: tried with one quick line, and a dead one brought back as
+  /// after a restart ([comeBack], access set up again when asked), for up to
+  /// [within]. Null when the scooter answers; else why not, for the log.
+  Future<String?> relink({Duration within = const Duration(seconds: 20)}) async {
+    if (state.host == null) return 'no scooter chosen';
+    final clock = Stopwatch()..start();
+    final cause = await _probe(const Duration(seconds: 4));
+    if (cause == null) return null;
+    _log('link to $_label dead before an install: ${maskAddresses(cause)}');
+    if (!await comeBack(() => clock.elapsed >= within)) return 'reconnect: no answer in ${within.inSeconds} s';
+    return _probe(const Duration(seconds: 4));
+  }
+
   Future<String?> _probe(Duration within) async {
     try {
       final r = await _adb.shell('echo ok').timeout(within);

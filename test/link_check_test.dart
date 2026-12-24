@@ -61,6 +61,31 @@ void main() {
     expect(log.read(), contains('could not reach scooter again: reconnect: unreachable'));
   });
 
+  test('before an install: a live link is used as it is', () async {
+    final (adb, conn) = await connected();
+    expect(await conn.relink(), isNull);
+    expect(adb.dials, 0);
+  });
+
+  test('before an install: a link OpenDash\'s restart dropped is brought back', () async {
+    // As at 16:19 in a rider's log: dead right after OpenDash was installed,
+    // and answering again a few tries later.
+    final (adb, conn) = await connected(deadProbes: 1);
+    var tries = 0;
+    adb.onConnect = (_) => ++tries < 3 ? ConnectOutcome.unreachable : ConnectOutcome.ok;
+    expect(await conn.relink(), isNull);
+    expect(adb.dials, 3);
+    expect(log.read(), contains('dead before an install'));
+    expect(log.read(), contains('scooter is back'));
+  });
+
+  test('before an install: a link that stays dead gives up in time, saying why', () async {
+    final (_, conn) = await connected(deadProbes: 100, redial: ConnectOutcome.unreachable);
+    final clock = Stopwatch()..start();
+    expect(await conn.relink(within: const Duration(milliseconds: 200)), 'reconnect: no answer in 0 s');
+    expect(clock.elapsed, lessThan(const Duration(seconds: 5)));
+  });
+
   test('a send on a link that stays dead fails with Reconnect and its cause', () async {
     final (adb, conn) = await connected(deadProbes: 5, redial: ConnectOutcome.unreachable);
     final step = OpStep('send', 'Send to the scooter');
