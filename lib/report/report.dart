@@ -43,19 +43,43 @@ enum LogKind {
   /// Android's own record of system crashes and restarts on the scooter
   /// ([readCrashRecords]). Not a file in OpenDash's folder.
   scooterCrashes,
+
+  /// The event logs of OpenAuto and OpenPlay, each in its own app's folder
+  /// ([kProjectionLogApps]): connections, sessions and the link to OpenDash.
+  projection,
 }
 
-/// A log file in OpenDash's folder on the scooter.
+/// OpenDash's projection apps by the folder their log goes under in the zip.
+/// Each keeps a small event log (`AppEventLog.kt` in its repo), at most two
+/// files, `<name>.jsonl` and `<name>.1.jsonl`, with no phone or network names
+/// or addresses in it, in its own folder on the scooter's shared storage.
+const kProjectionLogApps = {
+  'openauto': 'in.abhijithvijayan.opendash.auto',
+  'openplay': 'in.abhijithvijayan.opendash.play',
+};
+
+String projectionLogDir(String app) => '/sdcard/Android/data/${kProjectionLogApps[app]}/files/logs';
+
+/// A log file on the scooter: in OpenDash's folder, or with [app] in that
+/// projection app's ([kProjectionLogApps]).
 class ScooterLog {
-  const ScooterLog(this.name, this.bytes);
+  const ScooterLog(this.name, this.bytes, {this.app});
   final String name;
   final int bytes;
+  final String? app;
 
-  LogKind? get kind => _openDashLog.hasMatch(name)
+  LogKind? get kind => app != null
+      ? (kProjectionLogApps.containsKey(app) && RegExp('^$app(\\.1)?\\.jsonl\$').hasMatch(name) ? LogKind.projection : null)
+      : _openDashLog.hasMatch(name)
       ? LogKind.openDash
       : _canLog.hasMatch(name)
       ? LogKind.canBus
       : null;
+
+  String get remotePath => '${app == null ? kOpenDashLogDir : projectionLogDir(app!)}/$name';
+
+  /// Its folder in the zip.
+  String get folder => app ?? (kind == LogKind.canBus ? 'can' : 'opendash');
 
   /// A capture the rider started by hand, unlike the rest, which OpenDash
   /// writes by itself.
@@ -65,16 +89,24 @@ class ScooterLog {
 final _openDashLog = RegExp(r'^opendash(\.\d+)?\.jsonl$');
 final _canLog = RegExp(r'^(bus|burst|raw)-[\w.-]+\.jsonl$');
 
-/// `ls -ln` of OpenDash's log folder, as the files this app knows how to send.
-List<ScooterLog> parseScooterLogs(String ls) => [
+/// `ls -ln` of OpenDash's log folder (or of [app]'s), as the files this app
+/// knows how to send.
+List<ScooterLog> parseScooterLogs(String ls, {String? app}) => [
   for (final line in ls.split('\n'))
     if (line.startsWith('-'))
       if (line.trim().split(RegExp(r'\s+')) case final f when f.length >= 8)
-        if (ScooterLog(f.last, int.tryParse(f[4]) ?? 0) case final l when l.kind != null) l,
+        if (ScooterLog(f.last, int.tryParse(f[4]) ?? 0, app: app) case final l when l.kind != null) l,
 ];
 
 /// Lists OpenDash's logs on the scooter without pulling anything.
 Future<List<ScooterLog>> listScooterLogs(Adb adb) async => parseScooterLogs((await adb.shell('ls -ln $kOpenDashLogDir')).output);
+
+/// Lists OpenAuto's and OpenPlay's logs. An app that isn't installed has no
+/// folder and lists nothing; never throws, as these are extra evidence.
+Future<List<ScooterLog>> listProjectionLogs(Adb adb) async => [
+  for (final app in kProjectionLogApps.keys)
+    ...await adb.shell('ls -ln ${projectionLogDir(app)}').then((r) => parseScooterLogs(r.output, app: app), onError: (_) => const <ScooterLog>[]),
+];
 
 /// Removes OpenDash's event logs and CAN recordings, and the rider's raw
 /// recordings only when [raw]. A running OpenDash is stopped first, so open
@@ -251,10 +283,10 @@ Future<LogBundle> buildLogBundle(
   var pulled = 0, failed = 0;
   onProgress?.call(0, wanted.length);
   for (final (i, l) in wanted.indexed) {
-    final sub = Directory('${work.path}/${l.kind == LogKind.canBus ? 'can' : 'opendash'}');
+    final sub = Directory('${work.path}/${l.folder}');
     await sub.create();
     try {
-      await adb!.pull('$kOpenDashLogDir/${l.name}', '${sub.path}/${l.name}');
+      await adb!.pull(l.remotePath, '${sub.path}/${l.name}');
       pulled++;
     } on AdbFailure {
       failed++;

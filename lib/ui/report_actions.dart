@@ -124,7 +124,12 @@ class _Busy {
 Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes, required List<ScooterLog> remote}) {
   int size(LogKind k) => k == LogKind.companion ? appLogBytes : remote.where((l) => l.kind == k).fold(0, (a, l) => a + l.bytes);
   int count(LogKind k) => remote.where((l) => l.kind == k).length;
-  final chosen = {LogKind.companion, if (count(LogKind.openDash) > 0) LogKind.openDash, LogKind.scooterCrashes};
+  final chosen = {
+    LogKind.companion,
+    if (count(LogKind.openDash) > 0) LogKind.openDash,
+    if (count(LogKind.projection) > 0) LogKind.projection,
+    LogKind.scooterCrashes,
+  };
 
   return showModalBottomSheet<Set<LogKind>>(
     context: context,
@@ -157,21 +162,33 @@ Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Text('Which logs?', style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                 ),
-                option(LogKind.companion, "This app's log", 'Connections and every install step'),
-                option(LogKind.openDash, "OpenDash's log", 'What happened on the dashboard'),
-                option(
-                  LogKind.canBus,
-                  'CAN bus recordings',
-                  '${count(LogKind.canBus)} file${count(LogKind.canBus) == 1 ? '' : 's'}, for a wrong reading or a fault',
-                ),
-                option(LogKind.scooterCrashes, "The scooter's crash records", "Android's record of system crashes and restarts, last 24 hours"),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                  child: Text(
-                    'OpenDash masks the VIN, serial numbers, phone and network names before writing its logs, '
-                    "and this app masks addresses, serial numbers and the VIN in the scooter's crash records. "
-                    'Read them before you post them publicly. The zip is smaller than the sizes shown.',
-                    style: muted,
+                // Scrolls on a short screen; the title and the button stay.
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        option(LogKind.companion, "This app's log", 'Connections and every install step'),
+                        option(LogKind.openDash, "OpenDash's log", 'What happened on the dashboard'),
+                        option(LogKind.projection, 'OpenAuto and OpenPlay logs', 'Android Auto and CarPlay connections'),
+                        option(
+                          LogKind.canBus,
+                          'CAN bus recordings',
+                          '${count(LogKind.canBus)} file${count(LogKind.canBus) == 1 ? '' : 's'}, for a wrong reading or a fault',
+                        ),
+                        option(LogKind.scooterCrashes, "The scooter's crash records", "Android's record of system crashes and restarts, last 24 hours"),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          child: Text(
+                            'OpenDash masks the VIN, serial numbers, phone and network names before writing its logs, '
+                            'OpenAuto and OpenPlay write no phone or network names or addresses in theirs, '
+                            "and this app masks addresses, serial numbers and the VIN in the scooter's crash records. "
+                            'Read them before you post them publicly. The zip is smaller than the sizes shown.',
+                            style: muted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 Padding(
@@ -192,7 +209,8 @@ Future<Set<LogKind>?> chooseLogs(BuildContext context, {required int appLogBytes
   );
 }
 
-/// Asks which logs to share (when the scooter has OpenDash's), zips them and
+/// Asks which logs to share (when the scooter has OpenDash's, OpenAuto's or
+/// OpenPlay's), zips them and
 /// opens the share sheet so the rider can attach the zip to an issue.
 Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
   final conn = ref.read(connectionProvider);
@@ -203,12 +221,15 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
 
   var remote = const <ScooterLog>[];
   var kinds = {LogKind.companion, if (conn.connected) LogKind.scooterCrashes};
-  if (fromScooter) {
+  if (conn.connected) {
     final busy = _Busy(context, "Reading the scooter's logs…");
     try {
-      remote = await listScooterLogs(adb);
+      if (fromScooter) remote = await listScooterLogs(adb);
     } on AdbFailure catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Couldn't list OpenDash's logs (${e.message}); sharing this app's log only.")));
+    }
+    try {
+      remote = [...remote, ...await listProjectionLogs(adb)];
     } finally {
       busy.close();
     }

@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:archive/archive_io.dart';
 import 'package:opendash_companion/report/app_log.dart';
+import 'package:opendash_companion/report/report.dart';
 import 'package:opendash_companion/scooter/ids.dart';
 import 'package:opendash_companion/ui/actions.dart';
 import 'package:opendash_companion/ui/report_actions.dart';
@@ -641,7 +642,9 @@ void main() {
       'ls -ln $kOpenDashLogDir': '-rw-rw---- 1 1 1 22271 2026-11-25 17:33 opendash.jsonl\n'
           '-rw-rw---- 1 1 1 5000000 2026-11-25 17:33 raw-1.jsonl\n'
           '-rw-rw---- 1 1 1 540 2026-11-25 17:33 bus-1.jsonl\n',
+      'ls -ln ${projectionLogDir('openplay')}': '-rw-rw---- 1 1 1 700 2026-12-24 17:33 openplay.jsonl\n',
     })
+      ..files['${projectionLogDir('openplay')}/openplay.jsonl'] = '{"evt":"start"}'
       ..files['$kOpenDashLogDir/opendash.jsonl'] = '{"e":"boot"}'
       ..files['$kOpenDashLogDir/bus-1.jsonl'] = '{"f":1}'
       ..files['$kOpenDashLogDir/raw-1.jsonl'] = '{"f":2}';
@@ -660,6 +663,7 @@ void main() {
     expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('log-companion'))).value, isTrue);
     expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('log-openDash'))).value, isTrue);
     expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('log-canBus'))).value, isFalse);
+    expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('log-projection'))).value, isTrue);
     expect(find.textContaining('4.8 MB'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('log-canBus')));
     await t.tap(find.byKey(const ValueKey('log-companion')));
@@ -669,7 +673,7 @@ void main() {
     await _untilShared(t, share);
     expect(share.shared, isNotNull);
     final names = ZipDecoder().decodeBytes(File(share.shared!).readAsBytesSync()).files.map((f) => f.name).toList();
-    expect(names, unorderedEquals(['summary.txt', 'opendash/opendash.jsonl', 'can/bus-1.jsonl', 'can/raw-1.jsonl']));
+    expect(names, unorderedEquals(['summary.txt', 'opendash/opendash.jsonl', 'openplay/openplay.jsonl', 'can/bus-1.jsonl', 'can/raw-1.jsonl']));
     expect(find.textContaining('Collecting logs'), findsNothing);
   });
 
