@@ -10,6 +10,12 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  // What changed since 0.5.9.
+  '0.5.10': [
+    ReleaseNoteSection('After installing OpenDash', [
+      'The OpenAuto and OpenPlay step installs the newest versions, and no longer fails right after OpenDash is installed.',
+    ]),
+  ],
   // What changed since 0.5.8.
   '0.5.9': [
     ReleaseNoteSection('Scooter screen', [
