@@ -270,7 +270,7 @@ void main() {
     expect(requests.where((r) => !r.url.path.endsWith('.sig')), hasLength(1));
   });
 
-  group('on the scooter screen', () {
+  group('on the Apps tab', () {
     Future<void> showApp(WidgetTester t, String pkg, {bool? beta}) async {
       await pumpApp(t,
           prefs: {'ack_version': kAckVersion, 'beta_updates': ?beta},
@@ -282,14 +282,21 @@ void main() {
       await t.enterText(find.byType(TextField), '10.1.1.5');
       await t.tap(find.text('Connect'));
       await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pumpAndSettle();
       await t.scrollUntilVisible(find.byKey(ValueKey('other-app-$pkg')), 200);
     }
 
-    testWidgets('revoked app warns', (t) async {
+    testWidgets('revoked app warns: in Needs you, and its page says why', (t) async {
       await t.runAsync(() => refresh(serve('changed')));
       await showApp(t, 'org.schabi.newpipe');
-      expect(find.text('OpenDash no longer considers NewPipe safe to keep. Remove it from the scooter.'), findsOneWidget);
+      expect(find.text('NEEDS YOU'), findsOneWidget);
+      expect(find.textContaining('No longer safe', findRichText: true), findsOneWidget);
       expect(find.text('Not offered by OpenDash right now'), findsNothing);
+      await t.tap(find.byKey(const ValueKey('other-app-org.schabi.newpipe')));
+      await t.pumpAndSettle();
+      expect(find.text('OpenDash no longer considers NewPipe safe to keep'), findsOneWidget);
+      expect(find.byKey(const ValueKey('app-page-remove')), findsOneWidget);
     });
 
     testWidgets('a list that drops an app while its signer is read leaves a tile that still shows', (t) async {
@@ -302,6 +309,10 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(knownApps['org.breezyweather'], isNull);
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('other-app-org.breezyweather')));
+      await t.pumpAndSettle();
       final warning = find.text("Not signed by org.breezyweather's developer, so it isn't the app OpenDash installs. "
           'Remove it unless you put this copy there yourself.');
       await t.scrollUntilVisible(warning, 200);

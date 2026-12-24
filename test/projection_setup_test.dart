@@ -166,6 +166,7 @@ void main() {
     late int lookups;
     late Completer<void>? hold;
     late ProviderContainer c;
+    var down = false;
 
     setUp(() async {
       CompanionCatalog.useBundledForTest(kBundledCatalogJson);
@@ -175,9 +176,11 @@ void main() {
       published = {kOpenAutoId: '0.1.0', kOpenPlayId: '0.1.0'};
       lookups = 0;
       hold = null;
+      down = false;
       final client = MockClient((req) async {
         lookups++;
         await hold?.future;
+        if (down) return http.Response('', 503);
         final app = req.url.path.contains(auto.repo) ? auto : play;
         final v = published[app.id]!;
         final name = 'opendash-${app == auto ? 'auto' : 'play'}-$v.apk';
@@ -201,6 +204,17 @@ void main() {
       await found.prepare();
       expect(c.read(projectionReleasesProvider)!.values.map((r) => r.version), everyElement('0.2.0'));
       expect(found.foundAt!.isBefore(first), isFalse);
+    });
+
+    test('a lookup that finds nothing at all keeps what the last one found', () async {
+      final found = c.read(projectionReleasesProvider.notifier);
+      await found.prepare();
+      final first = found.foundAt!;
+      down = true;
+      await found.prepare();
+      expect(c.read(projectionReleasesProvider)!.keys, unorderedEquals([kOpenAutoId, kOpenPlayId]));
+      expect(c.read(projectionReleasesProvider)!.values.map((r) => r.version), everyElement('0.1.0'));
+      expect(found.foundAt, first, reason: 'still as old as when found, so the install asks again');
     });
 
     test('never two lookups at once', () async {

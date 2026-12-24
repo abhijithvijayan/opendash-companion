@@ -66,7 +66,7 @@ String explainAppInstallFailure(String raw, {bool downgrade = false}) {
     'INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES' =>
       'A copy of this app from someone else is already on the scooter. Uninstall that one first.',
     'INSTALL_FAILED_VERSION_DOWNGRADE' when downgrade =>
-      "The scooter won't go back to an older version of this app. Remove it from the list above first, then install the older one.",
+      "The scooter won't go back to an older version of this app. Remove it under On your scooter in Apps first, then install the older one.",
     'INSTALL_FAILED_VERSION_DOWNGRADE' => 'The scooter has a newer version of this app, and Android won\'t swap it for an older one.',
     'INSTALL_FAILED_TEST_ONLY' => "This is a test build, which Android won't install this way.",
     'INSTALL_FAILED_INVALID_APK' => "The app file is damaged or incomplete.",

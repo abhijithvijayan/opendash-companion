@@ -85,7 +85,7 @@ const kNotAnApp = "This file isn't an app. Choose an .apk file, or a bundle endi
 const kUnreadable = "This file can't be read. It may be damaged, or locked so that only one installer can open it.";
 const kNoBase = "This bundle is missing the app's main part, so it can't be installed.";
 const kMismatched = "The parts of this bundle don't belong together: they're from different apps or signed by different people.";
-const kOwnOpenDash = 'This is OpenDash. Use Install from a file or the update buttons on this screen.';
+const kOwnOpenDash = 'This is OpenDash. Install or update it on the Scooter tab, where Install from a file is too.';
 
 /// OpenDash Link signed by anyone else: OpenDash only talks to its own.
 const kOtherLink = "This copy of OpenDash Link isn't signed by OpenDash's developer, so OpenDash wouldn't use it. "
@@ -117,7 +117,7 @@ String flaggedMessage(Map<String, Object?> flag) {
 
 /// [name] is on the scooter signed by someone else.
 String differentCopyMessage(String name) =>
-    'A different copy of $name is already on the scooter, from someone else. Remove it from the list above first, then try again.';
+    'A different copy of $name is already on the scooter, from someone else. Remove it under On your scooter in Apps first, then try again.';
 
 AppVerdict refusedFile(AppFileProblem p) => switch (p) {
   AppFileProblem.notAnApp => const Refuse(Refusal.notAnApp, kNotAnApp),

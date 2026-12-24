@@ -3,14 +3,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../adb/adb.dart';
 import '../flows.dart';
+import '../state/apps.dart';
+import '../state/notices.dart';
 import '../state/providers.dart';
+import 'apps_screen.dart';
 import 'connect_screen.dart';
 import 'manual_key_screen.dart';
 import 'sealed_screen.dart';
 import 'scooter_screen.dart';
 import 'themes_screen.dart';
 
-/// The two main jobs stay one tap away, including while the scooter is
+/// The main jobs stay one tap away, including while the scooter is
 /// connected. Scooter management takes the place of Connect in the first tab.
 class CompanionHome extends ConsumerStatefulWidget {
   const CompanionHome({super.key});
@@ -19,8 +22,15 @@ class CompanionHome extends ConsumerStatefulWidget {
   ConsumerState<CompanionHome> createState() => _CompanionHomeState();
 }
 
+/// The tabs, in order.
+const kScooterTab = 0, kAppsTab = 1, kThemesTab = 2;
+
+/// The named routes over the tabs that a first connection leaves in place:
+/// the flow that opened them goes on once connected.
+const _keptOnConnect = {'theme-connect', 'editor-connect', 'editor-scooter-controls', 'apps-connect'};
+
 class _CompanionHomeState extends ConsumerState<CompanionHome> {
-  int _tab = 0;
+  int _tab = kScooterTab;
   bool _hasConnectedScooter = false;
 
   Future<void> _connectFromThemes() async {
@@ -77,14 +87,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
           prev?.busy == true &&
           prev?.status == null &&
           Navigator.of(context).canPop()) {
-        if (_tab == 0) {
+        if (_tab == kScooterTab) {
           Navigator.of(context).popUntil((route) => route.isFirst);
         } else {
-          Navigator.of(context).popUntil((route) =>
-              route.isFirst ||
-              route.settings.name == 'theme-connect' ||
-              route.settings.name == 'editor-connect' ||
-              route.settings.name == 'editor-scooter-controls');
+          Navigator.of(context).popUntil((route) => route.isFirst || _keptOnConnect.contains(route.settings.name));
         }
       }
       if (next.outcome != ConnectOutcome.unauthorized ||
@@ -95,14 +101,10 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
       final navigator = Navigator.of(context);
       // Replace previous setup attempts. Keep a theme flow's named connection
       // route, with its gallery or editor below it.
-      if (_tab == 0) {
+      if (_tab == kScooterTab) {
         navigator.popUntil((route) => route.isFirst);
       } else {
-        navigator.popUntil((route) =>
-            route.isFirst ||
-            route.settings.name == 'theme-connect' ||
-            route.settings.name == 'editor-connect' ||
-            route.settings.name == 'editor-scooter-controls');
+        navigator.popUntil((route) => route.isFirst || _keptOnConnect.contains(route.settings.name));
       }
       final host = next.host!;
       navigator.push(MaterialPageRoute<void>(
@@ -110,6 +112,17 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
             ? SealedScreen(host: host)
             : ManualKeyScreen(host: host),
       ));
+    });
+    // The scooter screen's Apps card, a notice's Review: the Apps tab, with
+    // whatever was above the tabs closed.
+    void showApps() {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (_tab != kAppsTab) setState(() => _tab = kAppsTab);
+    }
+
+    ref.listen(appsTabRequestProvider, (_, _) => showApps());
+    ref.listen(reviewFocusProvider, (_, next) {
+      if (next != null && !next.scrolled) showApps();
     });
     final navigationBar = NavigationBar(
       selectedIndex: _tab,
@@ -121,6 +134,12 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
           label: 'Scooter',
         ),
         NavigationDestination(
+          key: ValueKey('tab-apps'),
+          icon: Icon(Icons.apps_outlined),
+          selectedIcon: Icon(Icons.apps_rounded),
+          label: 'Apps',
+        ),
+        NavigationDestination(
           key: ValueKey('tab-themes'),
           icon: Icon(Icons.palette_outlined),
           selectedIcon: Icon(Icons.palette_rounded),
@@ -128,19 +147,20 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
         ),
       ],
     );
-    if (_tab == 0) {
+    if (_tab == kScooterTab) {
       return _hasConnectedScooter || connection.connected
           ? ScooterScreen(
               bottomNavigationBar: navigationBar,
-              onOpenThemes: () => setState(() => _tab = 1),
+              onOpenThemes: () => setState(() => _tab = kThemesTab),
             )
           : ConnectScreen(bottomNavigationBar: navigationBar);
     }
+    if (_tab == kAppsTab) return AppsScreen(bottomNavigationBar: navigationBar);
     return ThemesScreen(
       onConnect: _connectFromThemes,
       onConnectForEdit: _connectFromEditor,
       onManageForEdit: _manageFromEditor,
-      onManageScooter: () => setState(() => _tab = 0),
+      onManageScooter: () => setState(() => _tab = kScooterTab),
       bottomNavigationBar: navigationBar,
     );
   }

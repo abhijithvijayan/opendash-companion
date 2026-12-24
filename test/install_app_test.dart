@@ -103,7 +103,7 @@ void main() {
     });
   });
 
-  group('from the scooter screen', () {
+  group('from the Apps tab', () {
     late Directory dir;
     late String apk;
     setUp(() {
@@ -122,7 +122,9 @@ void main() {
       await t.enterText(find.byType(TextField), '10.1.1.5');
       await t.tap(find.text('Connect'));
       await t.pumpAndSettle();
-      final button = find.byKey(const ValueKey('install-an-app'));
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pumpAndSettle();
+      final button = find.byKey(const ValueKey('apps-from-file'));
       await t.scrollUntilVisible(button, 200);
       expect(t.widget<ButtonStyleButton>(button).onPressed, isNotNull);
       return adb;
@@ -130,7 +132,7 @@ void main() {
 
     Future<void> tapAndRead(WidgetTester t) async {
       await t.runAsync(() async {
-        await t.tap(find.byKey(const ValueKey('install-an-app')));
+        await t.tap(find.byKey(const ValueKey('apps-from-file')));
         for (var i = 0; i < 20 && find.byType(BottomSheet).evaluate().isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await t.pump();
@@ -146,7 +148,7 @@ void main() {
       await tapAndRead(t);
       expect(find.text('Signed by Test Signer A'), findsOneWidget);
       await t.runAsync(() async {
-        await t.tap(find.text('Install'));
+        await t.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Install')));
         for (var i = 0; i < 20 && find.byKey(const ValueKey('done-note')).evaluate().isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await t.pump();
@@ -181,7 +183,7 @@ void main() {
       }));
       await tapAndRead(t);
       await t.runAsync(() async {
-        await t.tap(find.text('Install'));
+        await t.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Install')));
         for (var i = 0; i < 40 && find.byType(CheckboxListTile).evaluate().isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await t.pump();
@@ -216,7 +218,7 @@ void main() {
       }));
       await tapAndRead(t);
       await t.runAsync(() async {
-        await t.tap(find.text('Install'));
+        await t.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Install')));
         for (var i = 0; i < 40 && find.byType(CheckboxListTile).evaluate().isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await t.pump();
@@ -244,10 +246,12 @@ void main() {
       await t.enterText(find.byType(TextField), '10.1.1.5');
       await t.tap(find.text('Connect'));
       await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pumpAndSettle();
       final tile = find.byKey(const ValueKey('other-app-com.example.app'));
       await t.scrollUntilVisible(tile, 200);
       expect(find.descendant(of: tile, matching: find.text('Example Notes')), findsOneWidget);
-      expect(find.descendant(of: tile, matching: find.text('com.example.app · Version 1.0')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('com.example.app · 1.0')), findsOneWidget);
       expect(find.text('org.\u200Bexample.\u200Bother'), findsOneWidget, reason: 'others keep their package name');
     });
 
@@ -264,7 +268,7 @@ void main() {
       await tapAndRead(t);
       expect(find.text("Can't install this app"), findsOneWidget);
       expect(find.text("F is on OpenDash's list of unsafe apps.\n\nSwitches the scooter to service mode."), findsOneWidget);
-      expect(find.text('Install'), findsNothing);
+      expect(find.descendant(of: find.byType(BottomSheet), matching: find.text('Install')), findsNothing);
       expect(adb.log.where((c) => c.startsWith('install')), isEmpty);
       expect(File('${dir.path}/companion.log').readAsStringSync(), contains('refused (flagged)'));
     });

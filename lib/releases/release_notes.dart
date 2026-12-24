@@ -12,6 +12,9 @@ class ReleaseNoteSection {
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
   // What changed since 0.5.9.
   '0.5.10': [
+    ReleaseNoteSection('Apps', [
+      "A new Apps tab: browse OpenDash's apps and the catalogue, install, update and remove, and connect only when you do.",
+    ]),
     ReleaseNoteSection('After installing OpenDash', [
       'The OpenAuto and OpenPlay step installs the newest versions, and no longer fails right after OpenDash is installed.',
     ]),

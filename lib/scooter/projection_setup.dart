@@ -9,6 +9,7 @@ import '../adb/adb_api.g.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart' show sha256OfFile;
 import 'app_install.dart' show validPackageName;
+import 'catalog_format.dart' show versionHeld;
 import 'ids.dart';
 import 'known_apps.dart' show SignerCheck;
 import 'operations.dart';
@@ -36,7 +37,8 @@ const _s1ModsCopies = {
 final _githubReleases = RegExp(r'^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases/?$');
 final _sha = RegExp(r'^[0-9a-f]{64}$');
 
-/// A projection app of the catalogue this build can install.
+/// A catalogue app this build can install from its GitHub releases: one of
+/// the projection apps, or any other entry the Apps tab offers.
 class ProjectionApp {
   const ProjectionApp({
     required this.id,
@@ -46,6 +48,10 @@ class ProjectionApp {
     required this.signer,
     this.asset = '',
     this.previews = false,
+    this.abiAssets = const {},
+    this.releaseTitle = '',
+    this.releasesToSearch = 10,
+    this.holds = const {},
   });
 
   final String id;
@@ -67,7 +73,28 @@ class ProjectionApp {
   /// Its project publishes pre-releases only.
   final bool previews;
 
+  /// A smaller build's asset pattern for a processor type, by ABI name.
+  final Map<String, String> abiAssets;
+
+  /// A pattern the release's title must match ('' for any).
+  final String releaseTitle;
+
+  /// How many of the newest releases are looked through.
+  final int releasesToSearch;
+
+  /// The entry's `skipVersions` and `maxVersion`: releases never offered.
+  final Map<String, Object?> holds;
+
   bool get forIphone => id == kOpenPlayId;
+
+  /// The asset pattern for a scooter that supports [abis], best first.
+  String assetFor(List<String> abis) {
+    for (final abi in abis) {
+      final pattern = abiAssets[abi];
+      if (pattern != null) return pattern;
+    }
+    return asset;
+  }
 }
 
 /// [apps]' OpenAuto and OpenPlay entries that can be installed: listed, not
@@ -78,19 +105,33 @@ List<ProjectionApp> projectionApps(List<Map<String, Object?>> apps) => [
     if (apps.where((e) => e['id'] == id).firstOrNull case final e?) ?_app(e),
 ];
 
-ProjectionApp? _app(Map<String, Object?> e) {
-  if (e['hidden'] == true || e['revoked'] == true || e['comingSoon'] == true) return null;
+/// [e] as an app this build can install, whichever it is; null when it has
+/// no GitHub release list or no signer to hold the download to, is pulled,
+/// or (unless [hidden] allows it, for an update of one the rider has) hidden.
+ProjectionApp? installableApp(Map<String, Object?> e, {bool hidden = false}) => _app(e, hidden: hidden);
+
+ProjectionApp? _app(Map<String, Object?> e, {bool hidden = false}) {
+  if ((!hidden && e['hidden'] == true) || e['revoked'] == true || e['comingSoon'] == true || e['systemApp'] == true) return null;
   final package = e['package'], url = e['releaseUrl'], signer = e['signer'], name = e['appName'] ?? e['name'];
   if (package is! String || !validPackageName(package) || url is! String || signer is! String || name is! String) return null;
   final m = _githubReleases.firstMatch(url);
   final pin = signer.toLowerCase().replaceAll(':', '');
   if (m == null || !_sha.hasMatch(pin)) return null;
   final asset = e['asset'] is String ? e['asset']! as String : '';
+  final abiAssets = <String, String>{
+    if (e['abiAssets'] case final Map m)
+      for (final MapEntry(:key, :value) in m.entries)
+        if (key is String && value is String) key: value,
+  };
+  final title = e['releaseTitle'] is String ? e['releaseTitle']! as String : '';
   try {
-    RegExp(asset);
+    for (final p in [asset, title, ...abiAssets.values]) {
+      RegExp(p);
+    }
   } on FormatException {
     return null;
   }
+  final search = e['releasesToSearch'];
   return ProjectionApp(
     id: e['id']! as String,
     name: name,
@@ -99,6 +140,10 @@ ProjectionApp? _app(Map<String, Object?> e) {
     signer: pin,
     asset: asset,
     previews: e['previews'] == true,
+    abiAssets: Map.unmodifiable(abiAssets),
+    releaseTitle: title,
+    releasesToSearch: search is int ? search.clamp(1, 100) : 10,
+    holds: {'skipVersions': ?e['skipVersions'], 'maxVersion': ?e['maxVersion']},
   );
 }
 
@@ -115,16 +160,24 @@ class OldCopy {
 /// The apps on the scooter ([installed], by package) that a projection app
 /// replaces: catalogue entries whose `replacedBy` names it, and S1 Mods'
 /// renamed copies.
-List<OldCopy> oldCopies(List<Map<String, Object?>> apps, Set<String> installed) {
+List<OldCopy> oldCopies(List<Map<String, Object?>> apps, Set<String> installed) =>
+    replacedCopies(apps, installed, forIds: const {kOpenAutoId, kOpenPlayId});
+
+/// The apps on the scooter ([installed], by package) that an app of
+/// [forIds] (any, when null) replaces: catalogue entries whose `replacedBy`
+/// names it, and S1 Mods' renamed copies of the projection apps.
+List<OldCopy> replacedCopies(List<Map<String, Object?>> apps, Set<String> installed, {Set<String>? forIds}) {
   final out = <OldCopy>[];
   for (final e in apps) {
     final by = e['replacedBy'], pkg = e['package'], name = e['name'];
-    if ((by == kOpenAutoId || by == kOpenPlayId) && pkg is String && name is String && installed.contains(pkg)) {
-      out.add(OldCopy(package: pkg, name: name, forApp: by! as String));
+    if (by is String && by.isNotEmpty && (forIds == null || forIds.contains(by)) && pkg is String && name is String && installed.contains(pkg)) {
+      out.add(OldCopy(package: pkg, name: name, forApp: by));
     }
   }
   for (final MapEntry(key: pkg, value: (forApp, name)) in _s1ModsCopies.entries) {
-    if (installed.contains(pkg) && !out.any((o) => o.package == pkg)) out.add(OldCopy(package: pkg, name: name, forApp: forApp));
+    if ((forIds == null || forIds.contains(forApp)) && installed.contains(pkg) && !out.any((o) => o.package == pkg)) {
+      out.add(OldCopy(package: pkg, name: name, forApp: forApp));
+    }
   }
   return out;
 }
@@ -195,17 +248,21 @@ ProjectionOffer? decideOffer({
   return ProjectionOffer(apps: offered, old: old);
 }
 
-/// The asset of [gh] (one GitHub release) that [app] installs, as a
-/// [Release]; null when the release is not one to offer.
-Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true}) {
+/// The asset of [gh] (one GitHub release) that [app] installs on a scooter
+/// that supports [abis], as a [Release]; null when the release is not one
+/// to offer.
+Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true, List<String> abis = const []}) {
   if (gh['draft'] == true) return null;
   final tag = gh['tag_name'];
   if (tag is! String) return null;
   final version = tag.replaceFirst(RegExp('^v'), '');
   if (!app.previews && (gh['prerelease'] == true || version.contains('-'))) return null;
+  if (app.releaseTitle.isNotEmpty && !RegExp(app.releaseTitle).hasMatch('${gh['name'] ?? ''}')) return null;
+  if (app.holds.isNotEmpty && versionHeld(app.holds, version)) return null;
   final assets = gh['assets'];
   if (assets is! List) return null;
-  final pattern = app.asset.isEmpty ? null : RegExp('^(?:${app.asset})\$');
+  final asset = app.assetFor(abis);
+  final pattern = asset.isEmpty ? null : RegExp('^(?:$asset)\$');
   for (final a in assets) {
     if (a case {'name': final String name, 'browser_download_url': final String url}) {
       final match = pattern != null ? pattern.hasMatch(name) : name.endsWith('.apk') && !name.toLowerCase().contains('debug');
@@ -223,6 +280,8 @@ Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true}) 
         url: gh['html_url'] is String ? gh['html_url'] as String : '',
         prerelease: gh['prerelease'] == true,
         certSha256: pin,
+        notes: gh['body'] is String ? gh['body'] as String : '',
+        size: a['size'] is int ? a['size'] as int : 0,
       );
     }
   }
@@ -237,13 +296,14 @@ Future<Release?> findRelease(
   List<UpdateSource> sources, {
   http.Client Function(String certSha256) pinned = pinnedClient,
   Duration within = const Duration(seconds: 15),
+  List<String> abis = const [],
 }) async {
   for (final source in sources) {
     final pin = source.certSha256;
     final c = pin == null ? client : pinned(pin);
     try {
       final res = await c
-          .get(Uri.parse('${source.url}/repos/${app.repo}/releases?per_page=10'),
+          .get(Uri.parse('${source.url}/repos/${app.repo}/releases?per_page=${app.releasesToSearch}'),
               headers: const {'User-Agent': kUserAgent, 'Accept': 'application/vnd.github+json'})
           .timeout(within);
       if (res.statusCode != 200) continue;
@@ -252,7 +312,7 @@ Future<Release?> findRelease(
       final api = Uri.tryParse(source.url)?.host == 'api.github.com';
       for (final r in list) {
         if (r is! Map) continue;
-        final picked = pickRelease(app, r, pin: pin, api: api);
+        final picked = pickRelease(app, r, pin: pin, api: api, abis: abis);
         if (picked != null) return picked;
       }
       // This source answered with nothing to install: another may still.
@@ -302,6 +362,8 @@ Operation projectionInstallOps(
   Duration idleTimeout = const Duration(seconds: 30),
   Future<Release?> Function(ProjectionApp app)? recheck,
   Future<String?> Function()? relink,
+  bool update = false,
+  String later = kAddLater,
 }) {
   for (final o in remove) {
     if (isStockPackage(o.package) || o.package == kOpenDashPackage || o.package == kHelperPackage || !validPackageName(o.package)) {
@@ -317,7 +379,7 @@ Operation projectionInstallOps(
     // Fails the operation for the last app, warns and goes on otherwise.
     Never fail(String why) {
       failed.add(a.app.id);
-      final text = '$why $kAddLater';
+      final text = '$why $later';
       if (last) throw StepError(text);
       throw StepWarning(text);
     }
@@ -356,7 +418,7 @@ Operation projectionInstallOps(
       },
     ));
     plan.add((
-      OpStep('install-${a.app.id}', 'Install ${a.app.name}'),
+      OpStep('install-${a.app.id}', '${update ? 'Update' : 'Install'} ${a.app.name}'),
       (step, changed) async {
         if (failed.contains(a.app.id)) throw const StepWarning('Not installed.');
         if (relink != null) {
@@ -398,12 +460,14 @@ Operation projectionInstallOps(
     }
   }
   return Operation(
-    'Installing ${names.join(' and ')}',
+    '${update ? 'Updating' : 'Installing'} ${names.join(' and ')}',
     plan,
     cleanup: () async {
       if (dir.existsSync()) await dir.delete(recursive: true).catchError((_) => dir);
     },
-    doneNote: "Installed ${names.join(' and ')}. ${names.length == 1 ? "It's" : "They're"} in Apps on the scooter.",
+    doneNote: update
+        ? 'Updated ${names.join(' and ')}.'
+        : "Installed ${names.join(' and ')}. ${names.length == 1 ? "It's" : "They're"} in Apps on the scooter.",
   );
 }
 

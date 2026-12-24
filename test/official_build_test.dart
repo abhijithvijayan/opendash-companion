@@ -199,6 +199,10 @@ void main() {
             adb: FakeAdb(answers: scooter),
             extra: [catalogOffersProvider.overrideWithValue(offers)]);
         await connect(t);
+        expect(find.byType(UnofficialCompanionCard), offers ? findsNothing : findsOneWidget);
+        expect(find.textContaining('1 not trusted', findRichText: true), findsOneWidget, reason: "the scooter screen's Apps card");
+        await t.tap(find.byKey(const ValueKey('tab-apps')));
+        await t.pumpAndSettle();
         expect(find.text('OpenDash warns about one app here'), findsOneWidget);
         expect(find.byType(UnofficialCompanionCard), offers ? findsNothing : findsOneWidget);
         await themesTab(t);
