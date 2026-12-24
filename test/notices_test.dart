@@ -260,7 +260,7 @@ void main() {
       expect(adb.log.any((c) => c.contains('LOOK_INBOX')), isTrue);
     });
 
-    testWidgets('ifFlagged: on the scooter screen with the app there; Review shows the app and its Uninstall', (t) async {
+    testWidgets('ifFlagged: on the scooter screen with the app there; Review opens Apps on the app and its Remove', (t) async {
       final doc = jsonDecode(File('test/fixtures/catalog/bundled.json').readAsStringSync()) as Map<String, Object?>;
       CompanionCatalog.useBundledForTest(jsonEncode({
         ...doc,
@@ -281,7 +281,7 @@ void main() {
       await t.pumpAndSettle();
       final tile = find.byKey(const ValueKey('other-app-org.example.testmod'));
       expect(tile.hitTestable(), findsOneWidget, reason: 'scrolled into view');
-      expect(find.descendant(of: tile, matching: find.text('Uninstall')).hitTestable(), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('Remove')).hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('notice-mod-here')), findsNothing);
     });
   });

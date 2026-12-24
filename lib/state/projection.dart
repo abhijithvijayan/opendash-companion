@@ -24,7 +24,8 @@ class ProjectionReleases extends Notifier<Map<String, Release>?> {
   /// When the releases in [state] were found.
   DateTime? foundAt;
 
-  /// Starts a fresh lookup, whose answer replaces the last one, unless the
+  /// Starts a fresh lookup, whose answer replaces the last one (one that
+  /// finds nothing at all keeps it), unless the
   /// rider has answered, one is running, or this build may not offer the
   /// list's apps.
   Future<void> prepare() async {
@@ -43,6 +44,14 @@ class ProjectionReleases extends Notifier<Map<String, Release>?> {
           }),
       ]);
       if (!ref.mounted) return;
+      final earlier = state;
+      // A lookup that found nothing at all (no network, every source down)
+      // keeps what an earlier one found: those can still be installed, and
+      // are asked for again right before their download.
+      if (found.isEmpty && earlier != null && earlier.isNotEmpty) {
+        ref.read(appLogProvider).add('projection setup: releases found for none, kept ${earlier.keys.join(', ')}');
+        return;
+      }
       state = found;
       foundAt = DateTime.now();
       ref.read(appLogProvider).add('projection setup: releases found for ${found.isEmpty ? 'none' : found.keys.join(', ')}');

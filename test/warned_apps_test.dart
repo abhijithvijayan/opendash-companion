@@ -95,7 +95,7 @@ void main() {
     });
   });
 
-  testWidgets('the list: the warned app first in red with Uninstall, an unknown one marked not checked', (t) async {
+  testWidgets('the Apps tab: the warned app in Needs you in red with Remove, an unknown one marked not checked', (t) async {
     flag();
     await pumpApp(t,
         prefs: {'ack_version': kAckVersion},
@@ -107,8 +107,13 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.5');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const ValueKey('open-apps')), 200);
+    expect(find.textContaining('1 not trusted', findRichText: true), findsOneWidget, reason: "the scooter screen's Apps card");
+    await t.tap(find.byKey(const ValueKey('open-apps')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('other-app-org.example.notes')), 200);
-    expect(find.text('OpenDash warns about this app'), findsOneWidget);
+    expect(find.byKey(const ValueKey('warned-com.mods.home')), findsOneWidget);
+    expect(find.textContaining('Not trusted', findRichText: true), findsOneWidget);
     expect(find.textContaining('Mods'), findsNothing, reason: 'the flagged list names no mod to riders');
     expect(find.textContaining('Switches the scooter to service mode.'), findsOneWidget, reason: 'the reason once, in the card');
     expect(find.byKey(const ValueKey('unchecked-org.example.notes')), findsOneWidget);

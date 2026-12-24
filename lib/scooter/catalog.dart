@@ -141,6 +141,14 @@ abstract final class CompanionCatalog {
   /// installed, hidden.
   static Map<String, KnownApp> get byPackage => _byPackage;
 
+  /// The entries of the list in use a rider on [beta]'s channel is offered
+  /// on an OpenDash of [openDashBuild], in list order, as OpenDash's Apps
+  /// shows them.
+  static List<Map<String, Object?>> offeredApps(int openDashBuild, {bool beta = false}) => _visible(current, openDashBuild, beta);
+
+  /// The usable entries of the list in use, hidden ones included, by package.
+  static Map<String, Map<String, Object?>> get entries => _entries;
+
   /// Takes the kept copy if it still verifies and is not older than the
   /// bundled one; else the bundled one.
   static Future<void> load(Prefs prefs, {String publicKey = kCatalogPublicKey}) async {

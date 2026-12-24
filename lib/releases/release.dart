@@ -30,6 +30,7 @@ class Release {
     this.url = '',
     this.prerelease = false,
     this.certSha256,
+    this.size = 0,
   });
 
   final String version;
@@ -54,6 +55,9 @@ class Release {
   /// The certificate the source that named this release is pinned to
   /// ([UpdateSource.certSha256]): its files are fetched trusting only that.
   final String? certSha256;
+
+  /// The file's size in bytes, when the release list gave it; else 0.
+  final int size;
 }
 
 /// Prefer the release being installed. Without a known release, the list also

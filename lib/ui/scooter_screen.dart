@@ -8,12 +8,11 @@ import '../scooter/firmware_block_status.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
-import '../state/notices.dart';
 import '../state/official_build.dart';
 import '../state/providers.dart';
+import '../state/apps.dart';
 import 'about_screen.dart';
 import 'actions.dart';
-import 'install_app.dart';
 import 'unofficial_card.dart';
 import 'low_memory_card.dart';
 import 'release_notes_sheet.dart';
@@ -452,6 +451,9 @@ class _Body extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: TextButton(onPressed: () => showReleaseNotes(context, latest), child: Text("What's new in ${latest.version}")),
             ),
+          // Right after OpenDash: an app OpenDash warns about shows here in red.
+          const SectionLabel('Apps'),
+          const AppsCard(),
           const SectionLabel('If something goes wrong'),
           Text(
             installed
@@ -530,25 +532,6 @@ class _Body extends ConsumerWidget {
             const SizedBox(height: 16),
             const UnofficialCompanionCard(),
           ],
-          const SectionLabel('Other apps on the scooter'),
-          Text(
-            "Apps added to the scooter besides its own software. Remove any you don't recognise or trust.",
-            style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 12),
-          _OtherApps(apps: status.otherApps, enabled: enabled),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            key: const ValueKey('install-an-app'),
-            onPressed: enabled ? () => installAnApp(context, ref) : null,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Install an app'),
-          ),
-          if (lost)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-              child: Text('Connect to the scooter first.', style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            ),
           ProblemSection(enabled: enabled),
           if (!installed) const CompanionUpdateNotice(),
         ],
@@ -660,204 +643,66 @@ class _FirmwareBlockRow extends ConsumerWidget {
   }
 }
 
-class _OtherApps extends ConsumerWidget {
-  const _OtherApps({required this.apps, required this.enabled});
-  final List<OtherApp> apps;
-  final bool enabled;
+/// "Apps on the scooter": how many, updates and untrusted ones, and the way
+/// to the Apps tab, where they are installed, updated and removed.
+class AppsCard extends ConsumerStatefulWidget {
+  const AppsCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    // The ones OpenDash warns about first, then OpenDash's own, the ones it
-    // offers, and the ones it knows nothing of; in list order within each.
-    final others = apps.where((a) => !a.isOpenDash).toList()..sort((a, b) => a.standing.index.compareTo(b.standing.index));
-    final warned = others.where((a) => a.standing == AppStanding.warned).toList();
-    if (others.isEmpty) {
-      return Card(
-        child: ListTile(
-          leading: Icon(Icons.check_circle_outline_rounded, color: cs.primary),
-          title: const Text('No other apps installed'),
-        ),
-      );
-    }
-    // The reason once, in the card: the same paragraph under every app of a
-    // mod buried the list (S1 Mods installs four).
-    final reasons = {for (final a in warned) '${a.flag!['reason']}'};
-    return Column(children: [
-      if (warned.isNotEmpty) ...[
-        Notice(
-          key: const ValueKey('clean-up'),
-          icon: Icons.gpp_maybe_rounded,
-          color: cs.error,
-          title: warned.length == 1 ? 'OpenDash warns about one app here' : 'OpenDash warns about ${warned.length} apps here',
-          body: '${reasons.join(' ')}\n\n'
-              'Clean up removes ${warned.length == 1 ? 'it' : 'them'}'
-              '${apps.any((a) => a.isHelper) ? ' and switches OpenDash Helper back on' : ''}. '
-              'You confirm first.',
-          actions: [
-            FilledButton(
-              key: const ValueKey('clean-up-action'),
-              style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
-              onPressed: enabled
-                  ? () => cleanUpWarned(context, ref, [for (final a in warned) a.package], helper: apps.any((a) => a.isHelper))
-                  : null,
-              child: const Text('Clean up'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-      ],
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: [
-          for (final (i, a) in others.indexed) ...[
-            if (i > 0) const Divider(indent: 16),
-            _OtherAppTile(app: a, enabled: enabled),
-          ],
-        ]),
-      ),
-    ]);
-  }
+  ConsumerState<AppsCard> createState() => _AppsCardState();
 }
 
-class _OtherAppTile extends ConsumerWidget {
-  const _OtherAppTile({required this.app, required this.enabled});
-  final OtherApp app;
-  final bool enabled;
+class _AppsCardState extends ConsumerState<AppsCard> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _lookUp());
+  }
+
+  // Each installed app's newest release, once per run, for the count.
+  void _lookUp() {
+    if (mounted) ref.read(catalogReleasesProvider.notifier).lookup(installedToLookUp(ref.read(appsSectionsProvider)));
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    ref.listen(appsSectionsProvider, (prev, next) {
+      if (prev?.installed != next.installed) _lookUp();
+    });
     final t = Theme.of(context);
     final cs = t.colorScheme;
-    final a = app;
-    final known = knownApps[a.package];
-    // Named by this phone when it installed it: never for a flagged app.
-    final installedName = a.flag == null ? ref.read(prefsProvider).installedLabels[a.package] : null;
-    final version = a.versionName == null ? 'Unknown version' : 'Version ${a.versionName}';
-    final held = known != null && !known.revoked && known.badVersion(a.versionName);
-    // A helper signed by someone else beside an official OpenDash: putting
-    // OpenDash back from its release swaps the helper for the one inside it
-    // (helperInstallStep). Beside an unofficial OpenDash, removing that
-    // OpenDash (the card above) takes both.
-    final officialOpenDash = ref.watch(connectionProvider).status?.openDashSigner == SignerCheck.genuine;
-    final release = switch (ref.watch(openDashReleaseProvider).value) { ReleaseFound(:final release) => release, _ => null };
-    final replaceHelper = a.isHelper && a.signer == SignerCheck.mismatch && officialOpenDash;
-    // A notice's Review: this app, scrolled to once and marked, with its
-    // Uninstall in view. Uninstall still asks first.
-    final focus = ref.watch(reviewFocusProvider);
-    final focused = focus != null && a.flag?['id'] == focus.id;
-    if (focused && !focus.scrolled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        ref.read(reviewFocusProvider.notifier).scrolled();
-        Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 350), alignment: 0.3);
-      });
-    }
-    return ListTile(
-      key: ValueKey('other-app-${a.package}'),
-      tileColor: focused ? cs.errorContainer.withValues(alpha: 0.45) : null,
-      leading: a.flag != null || (known != null && known.revoked)
-          ? Icon(Icons.gpp_maybe_rounded, color: cs.error)
-          : switch (a.signer) {
-              SignerCheck.genuine => Tooltip(
-                  message: 'Signed by its developer',
-                  child: Icon(Icons.verified_rounded, color: cs.primary),
-                ),
-              SignerCheck.mismatch => Icon(Icons.gpp_maybe_rounded, color: cs.error),
-              _ => null,
-            },
-      // A package name may break only after a dot, never mid-word.
-      title: Text(a.isHelper ? 'OpenDash Helper' : known?.name ?? installedName ?? a.package.replaceAll('.', '.\u200B'), style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text([
-            if (a.isHelper) 'Needed by OpenDash',
-            if (!a.isHelper && known == null && a.fromOpenDashDeveloper && a.signer == SignerCheck.genuine) "From OpenDash's developer",
-            if (known != null && known.tile != known.name) '${known.tile} in OpenDash',
-            if (known == null && installedName != null) a.package,
-            version,
-          ].join(' · ')),
-          if (a.flag != null) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'OpenDash warns about this app',
-                key: ValueKey('warned-${a.package}'),
-                style: t.textTheme.bodyMedium?.copyWith(color: cs.error, fontWeight: FontWeight.w700),
+    final s = ref.watch(appsSectionsProvider);
+    final updates = s.updates.length;
+    final untrusted = s.notTrusted;
+    return Card(
+      child: ListTile(
+        key: const ValueKey('open-apps'),
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        leading: Icon(untrusted > 0 ? Icons.gpp_maybe_rounded : Icons.apps_rounded, color: untrusted > 0 ? cs.error : cs.primary),
+        title: const Text('Apps on the scooter'),
+        subtitle: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: '${s.installed} installed'),
+            if (updates > 0) ...[
+              const TextSpan(text: ' · '),
+              TextSpan(
+                text: updates == 1 ? '1 update' : '$updates updates',
+                style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700),
               ),
-            ),
-          ],
-          if (a.standing == AppStanding.unchecked)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Not checked by OpenDash',
-                key: ValueKey('unchecked-${a.package}'),
-                // A fact, not a warning: red is kept for the apps OpenDash warns about.
-                style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ],
+            if (untrusted > 0) ...[
+              const TextSpan(text: ' · '),
+              TextSpan(
+                text: '$untrusted not trusted',
+                style: TextStyle(color: cs.error, fontWeight: FontWeight.w700),
               ),
-            ),
-          if (a.isHelper)
-            Text('Looks after the scooter while OpenDash updates. It is removed with OpenDash.',
-                style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          if (known != null && !known.revoked && !held && (known.hidden || (known.beta && !ref.watch(betaChannelProvider))))
-            const Text('Not offered by OpenDash right now'),
-          if (known != null && known.revoked)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'OpenDash no longer considers ${known.name} safe to keep. Remove it from the scooter.',
-                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
-              ),
-            ),
-          if (held)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'This version has problems. OpenDash on the scooter will offer the way back.',
-                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
-              ),
-            ),
-          if (a.signer == SignerCheck.mismatch)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                a.isHelper
-                    ? replaceHelper
-                        ? "Not signed by OpenDash's developer. Replace puts back the one that comes with OpenDash."
-                        : "Not signed by OpenDash's developer. Removing OpenDash here removes it too."
-                    : known == null && a.fromOpenDashDeveloper
-                    ? "Named like OpenDash's apps but not signed by its developer. "
-                        'Remove it unless you put this copy there yourself.'
-                    : "Not signed by ${known?.name ?? a.package}'s developer, so it isn't the app OpenDash installs. "
-                        'Remove it unless you put this copy there yourself.',
-                style: t.textTheme.bodySmall?.copyWith(color: cs.error),
-              ),
-            ),
-        ],
+            ],
+          ]),
+          key: const ValueKey('apps-card-counts'),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => ref.read(appsTabRequestProvider.notifier).open(),
       ),
-      // The helper goes with OpenDash, never alone ([uninstallOtherOps]).
-      trailing: a.isHelper
-          ? replaceHelper
-              ? TextButton(
-                  key: const ValueKey('replace-helper'),
-                  style: TextButton.styleFrom(foregroundColor: cs.error),
-                  onPressed: enabled && release != null ? () => installNow(context, ref, release) : null,
-                  child: const Text('Replace'),
-                )
-              : null
-          : a.flag != null
-          ? FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(0, 44)),
-              onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
-              child: const Text('Uninstall'),
-            )
-          : TextButton(
-              style: TextButton.styleFrom(foregroundColor: cs.error),
-              onPressed: enabled ? () => uninstallOther(context, ref, a.package) : null,
-              child: const Text('Uninstall'),
-            ),
     );
   }
 }

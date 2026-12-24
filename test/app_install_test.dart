@@ -263,7 +263,7 @@ void main() {
     expect(says('INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES'), contains('Uninstall that one first'));
     expect(says('INSTALL_FAILED_VERSION_DOWNGRADE'), contains('newer version of this app'));
     expect(explainAppInstallFailure('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]', downgrade: true),
-        "The scooter won't go back to an older version of this app. Remove it from the list above first, then install the older one.");
+        "The scooter won't go back to an older version of this app. Remove it under On your scooter in Apps first, then install the older one.");
     expect(says('INSTALL_PARSE_FAILED_NOT_APK'), contains('damaged'));
     expect(says('INSTALL_FAILED_SOMETHING_NEW'), "Android didn't install it (INSTALL_FAILED_SOMETHING_NEW).");
     expect(explainAppInstallFailure(''), "Android didn't install it.");

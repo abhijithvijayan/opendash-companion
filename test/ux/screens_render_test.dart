@@ -36,6 +36,8 @@ import 'package:opendash_companion/state/theme_store.dart';
 import 'package:opendash_companion/store/picture_import.dart';
 import 'package:opendash_companion/ui/about_screen.dart';
 import 'package:opendash_companion/ui/add_pictures.dart';
+import 'package:opendash_companion/ui/apps_actions.dart' show ConnectAsk, ConnectFirstSheet;
+import 'package:opendash_companion/ui/apps_screen.dart' show AppPage;
 import 'package:opendash_companion/ui/ack_screen.dart';
 import 'package:opendash_companion/ui/companion_home.dart';
 import 'package:opendash_companion/ui/install_app.dart';
@@ -366,6 +368,27 @@ List<_Case> _cases() {
         op: OperationState('Sending OpenDash 0.6.0 to the scooter', [
           _step('send', 'Send it to the scooter', StepState.failed, detail: 'The scooter went to sleep.'),
         ], running: false, background: true)),
+    _Case('apps: disconnected', home, conn: const ConnectionState(), prefs: {
+      'recents': jsonEncode([{'host': _host, 'build': _latestBuild}]),
+    }, then: (t) async {
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('apps: connected, flagged apps', home, conn: _on(_status(apps: flaggedApps)), then: (t) async {
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pump(const Duration(milliseconds: 400));
+    }),
+    _Case('apps: an app page', () => const AppPage(package: 'org.schabi.newpipe'), conn: _on(current)),
+    _Case('apps: connect first', () => const Scaffold(
+      body: ConnectFirstSheet(
+        ask: ConnectAsk(
+          title: 'Install OpenAuto',
+          subtitle: '11 MB · checked and signed by OpenDash',
+          purpose: 'to put it there',
+          last: "OpenAuto installs, then you're back here",
+        ),
+      ),
+    )),
     _Case('themes: disconnected', home, conn: const ConnectionState(), ratings: ratings, then: (t) async {
       await t.tap(find.byKey(const ValueKey('tab-themes')));
       await t.pump(const Duration(milliseconds: 400));
