@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
@@ -24,6 +25,7 @@ import '../scooter/parse.dart';
 import '../scooter/terms_handoff.dart';
 import '../scooter/theme_handoff.dart';
 import '../state/prefs.dart';
+import '../state/projection.dart';
 import '../state/auto_send.dart';
 import '../state/providers.dart';
 import '../state/theme_store.dart';
@@ -292,6 +294,8 @@ bool _keepPicked = false;
 
 Future<void> _run(BuildContext context, WidgetRef ref, Operation op) {
   final done = ref.read(operationProvider.notifier).start(op);
+  // Looked up while OpenDash installs, for the step that may follow it.
+  if (installsOpenDash(op.remindsOfUpdates, op.steps)) unawaited(ref.read(projectionReleasesProvider.notifier).prepare());
   if (_progressShown) return done;
   _progressShown = true;
   Navigator.of(context)

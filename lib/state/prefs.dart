@@ -121,6 +121,11 @@ class Prefs {
   String get laterCompanion => _p.getString('later_companion') ?? '';
   Future<void> setLaterCompanion(String v) => _p.setString('later_companion', v);
 
+  /// The rider answered the setup step that offers OpenAuto and OpenPlay
+  /// (Not now, or an install that went through): it is not shown again.
+  bool get projectionAsked => _p.getBool('projection_asked') ?? false;
+  Future<void> setProjectionAsked() => _p.setBool('projection_asked', true);
+
   bool get notifyUpdates => _p.getBool('notify_updates') ?? true;
   Future<void> setNotifyUpdates(bool v) => _p.setBool('notify_updates', v);
 

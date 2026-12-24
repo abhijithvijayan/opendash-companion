@@ -931,6 +931,9 @@ Future<bool> _foreignHelperRemoved(Adb adb, String apk) async {
   return r.output.contains('Success');
 }
 
+/// `pm uninstall` of [pkg] as a step, as every removal here does it.
+StepAction pmUninstallStep(Adb adb, String pkg) => _pmUninstall(adb, pkg);
+
 StepAction _pmUninstall(Adb adb, String pkg) => (step, changed) async {
   final r = await adb.shell('pm uninstall $pkg');
   if (!r.output.contains('Success')) {
