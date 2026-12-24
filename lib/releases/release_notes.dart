@@ -10,6 +10,19 @@ class ReleaseNoteSection {
 }
 
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
+  // What changed since 0.5.8.
+  '0.5.9': [
+    ReleaseNoteSection('Scooter screen', [
+      'Live shows the scooter\'s screen as it is, while the scooter is parked. It is view only: nothing on the scooter can be tapped from the phone.',
+    ]),
+    ReleaseNoteSection('After installing OpenDash', [
+      'One more step offers OpenAuto for an Android phone and OpenPlay for an iPhone, to bring maps, music and calls to the scooter\'s screen. Not now skips it.',
+      'An older app that does the same job can be removed too, only if you tick it, and only after its replacement is in.',
+    ]),
+    ReleaseNoteSection('Sharing', [
+      'Share OpenDash, in About and on the home screen, sends a friend the link to OpenDash\'s page.',
+    ]),
+  ],
   // What changed since 0.5.7.
   '0.5.8': [
     ReleaseNoteSection('Installing OpenDash', [
