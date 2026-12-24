@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 
 import '../releases/release.dart' show byHandLabel;
 import '../scooter/operations.dart';
+import '../state/projection.dart';
 import '../state/providers.dart';
 import 'community_nudge.dart';
+import 'projection_setup_screen.dart';
 import 'actions.dart' show replaceAfterFailure;
 import 'report_actions.dart' show openUrl;
 import 'scooter_preview_screen.dart';
@@ -298,8 +300,16 @@ class ProgressScreen extends ConsumerWidget {
                       )
                     : FilledButton(
                         onPressed: () {
+                          // OpenDash is in: its phone apps may be offered next.
+                          final offer = installsOpenDash(op.remindsOfUpdates, op.steps) && _installed(op) ? projectionOfferFor(ref) : null;
                           ref.read(operationProvider.notifier).clear();
-                          Navigator.of(context).pop();
+                          if (offer == null) {
+                            Navigator.of(context).pop();
+                          } else {
+                            Navigator.of(context).pushReplacement(
+                              MaterialPageRoute<void>(builder: (_) => ProjectionSetupScreen(offer: offer)),
+                            );
+                          }
                         },
                         child: const Text('Done'),
                       ),

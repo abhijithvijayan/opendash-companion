@@ -27,6 +27,7 @@ import 'package:opendash_companion/scooter/memory.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/parse.dart';
+import 'package:opendash_companion/scooter/projection_setup.dart';
 import 'package:opendash_companion/state/auto_send.dart';
 import 'package:opendash_companion/state/notices.dart';
 import 'package:opendash_companion/state/prefs.dart';
@@ -42,6 +43,7 @@ import 'package:opendash_companion/ui/make_theme_screen.dart';
 import 'package:opendash_companion/ui/manual_key_screen.dart';
 import 'package:opendash_companion/ui/open_pack_screen.dart';
 import 'package:opendash_companion/ui/progress_screen.dart';
+import 'package:opendash_companion/ui/projection_setup_screen.dart';
 import 'package:opendash_companion/ui/required_update_screen.dart';
 import 'package:opendash_companion/ui/restart_dialog.dart';
 import 'package:opendash_companion/ui/scooter_preview_screen.dart';
@@ -516,7 +518,29 @@ List<_Case> _cases() {
     _Case('sheet: app refused', home, conn: _on(current),
         then: (t) => _showDialogOf(t, (_) => AppRefusedSheet(title: refusalTitle(Refusal.flagged), message: flaggedMessage(_flag)), sheet: true)),
     _Case('update alerts card', () => const Scaffold(body: SingleChildScrollView(padding: EdgeInsets.all(20), child: UpdateAlertsCard()))),
+    _Case('projection setup', () => ProjectionSetupScreen(offer: _projectionOffer())),
+    _Case('projection setup, replacing both old copies', () => ProjectionSetupScreen(offer: _projectionOffer(old: true)),
+        then: (t) async {
+          await t.ensureVisible(find.byKey(const ValueKey('projection-both')));
+          await t.pump();
+          await t.tap(find.byKey(const ValueKey('projection-both')));
+          await t.pump();
+        }),
   ];
+}
+
+ProjectionOffer _projectionOffer({bool old = false}) {
+  ProjectionApp app(String id, String name) => ProjectionApp(id: id, name: name, package: 'in.abhijithvijayan.opendash.$id', repo: 'x/$id', signer: 'a' * 64);
+  Release release(String id) => Release(version: '1.0.0', build: 0, sha256: '', apkUrl: 'https://dl/$id.apk', apkName: '$id.apk');
+  return ProjectionOffer(
+    apps: [(app: app(kOpenAutoId, 'OpenAuto'), release: release('a')), (app: app(kOpenPlayId, 'OpenPlay'), release: release('p'))],
+    old: old
+        ? const [
+            OldCopy(package: 'com.andrerinas.headunitrevived', name: 'Headunit Revived', forApp: kOpenAutoId),
+            OldCopy(package: 'com.shihab.diplay', name: 'DiPlay', forApp: kOpenPlayId),
+          ]
+        : const [],
+  );
 }
 
 MockClient _client() => MockClient((req) async => http.Response('', 404));

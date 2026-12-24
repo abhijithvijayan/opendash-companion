@@ -1,0 +1,397 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../adb/adb.dart';
+import '../adb/adb_api.g.dart';
+import '../releases/release.dart';
+import '../releases/verify.dart' show sha256OfFile;
+import 'app_install.dart' show validPackageName;
+import 'ids.dart';
+import 'known_apps.dart' show SignerCheck;
+import 'operations.dart';
+import 'pm_errors.dart';
+
+// The setup step after OpenDash is installed that offers OpenDash's own
+// phone projection apps (OpenAuto, OpenPlay) from the signed catalogue.
+// Every rule is here; the screen only shows what [ProjectionOffer] says.
+
+/// Which phone the rider brings, or none for now.
+enum ProjectionChoice { android, iphone, both, notNow }
+
+/// The catalogue ids, and which phone each is for.
+const kOpenAutoId = 'openauto';
+const kOpenPlayId = 'openplay';
+
+/// Copies S1 Mods renamed (flagged by its `com.asjohn720.` prefix in the
+/// catalogue): offered for removal beside the app they stand in for.
+const _s1ModsCopies = {
+  'com.asjohn720.openauto': (kOpenAutoId, "S1 Mods' Android Auto"),
+  'com.asjohn720.androidauto': (kOpenAutoId, "S1 Mods' Android Auto"),
+  'com.asjohn720.openplay': (kOpenPlayId, "S1 Mods' CarPlay"),
+};
+
+final _githubReleases = RegExp(r'^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases/?$');
+final _sha = RegExp(r'^[0-9a-f]{64}$');
+
+/// A projection app of the catalogue this build can install.
+class ProjectionApp {
+  const ProjectionApp({
+    required this.id,
+    required this.name,
+    required this.package,
+    required this.repo,
+    required this.signer,
+    this.asset = '',
+    this.previews = false,
+  });
+
+  final String id;
+
+  /// What the app calls itself ("OpenAuto").
+  final String name;
+  final String package;
+
+  /// `owner/name` on GitHub.
+  final String repo;
+
+  /// Lower-case SHA-256 of its release certificate.
+  final String signer;
+
+  /// The pattern a release asset's whole name must match; empty for the
+  /// first APK that is not a debug build.
+  final String asset;
+
+  /// Its project publishes pre-releases only.
+  final bool previews;
+
+  bool get forIphone => id == kOpenPlayId;
+}
+
+/// [apps]' OpenAuto and OpenPlay entries that can be installed: listed, not
+/// hidden or pulled, under a valid package, with a GitHub release list and a
+/// signer to hold the download to.
+List<ProjectionApp> projectionApps(List<Map<String, Object?>> apps) => [
+  for (final id in const [kOpenAutoId, kOpenPlayId])
+    if (apps.where((e) => e['id'] == id).firstOrNull case final e?) ?_app(e),
+];
+
+ProjectionApp? _app(Map<String, Object?> e) {
+  if (e['hidden'] == true || e['revoked'] == true || e['comingSoon'] == true) return null;
+  final package = e['package'], url = e['releaseUrl'], signer = e['signer'], name = e['appName'] ?? e['name'];
+  if (package is! String || !validPackageName(package) || url is! String || signer is! String || name is! String) return null;
+  final m = _githubReleases.firstMatch(url);
+  final pin = signer.toLowerCase().replaceAll(':', '');
+  if (m == null || !_sha.hasMatch(pin)) return null;
+  final asset = e['asset'] is String ? e['asset']! as String : '';
+  try {
+    RegExp(asset);
+  } on FormatException {
+    return null;
+  }
+  return ProjectionApp(
+    id: e['id']! as String,
+    name: name,
+    package: package,
+    repo: '${m[1]}/${m[2]}',
+    signer: pin,
+    asset: asset,
+    previews: e['previews'] == true,
+  );
+}
+
+/// An app on the scooter that one of [ProjectionApp] replaces.
+class OldCopy {
+  const OldCopy({required this.package, required this.name, required this.forApp});
+  final String package;
+  final String name;
+
+  /// The [ProjectionApp.id] that takes its place.
+  final String forApp;
+}
+
+/// The apps on the scooter ([installed], by package) that a projection app
+/// replaces: catalogue entries whose `replacedBy` names it, and S1 Mods'
+/// renamed copies.
+List<OldCopy> oldCopies(List<Map<String, Object?>> apps, Set<String> installed) {
+  final out = <OldCopy>[];
+  for (final e in apps) {
+    final by = e['replacedBy'], pkg = e['package'], name = e['name'];
+    if ((by == kOpenAutoId || by == kOpenPlayId) && pkg is String && name is String && installed.contains(pkg)) {
+      out.add(OldCopy(package: pkg, name: name, forApp: by! as String));
+    }
+  }
+  for (final MapEntry(key: pkg, value: (forApp, name)) in _s1ModsCopies.entries) {
+    if (installed.contains(pkg) && !out.any((o) => o.package == pkg)) out.add(OldCopy(package: pkg, name: name, forApp: forApp));
+  }
+  return out;
+}
+
+/// A projection app with the release it would be installed from.
+typedef Offered = ({ProjectionApp app, Release release});
+
+/// What the setup step offers, when it is shown at all.
+class ProjectionOffer {
+  const ProjectionOffer({required this.apps, this.old = const []});
+
+  /// One or both apps, OpenAuto first.
+  final List<Offered> apps;
+
+  /// What each could replace on the scooter.
+  final List<OldCopy> old;
+
+  Offered? get android => apps.where((a) => !a.app.forIphone).firstOrNull;
+  Offered? get iphone => apps.where((a) => a.app.forIphone).firstOrNull;
+
+  /// The choices on the screen, in order: Both only when both can be had.
+  List<ProjectionChoice> get choices => [
+    if (android != null) ProjectionChoice.android,
+    if (iphone != null) ProjectionChoice.iphone,
+    if (android != null && iphone != null) ProjectionChoice.both,
+    ProjectionChoice.notNow,
+  ];
+
+  /// This app runs on an Android phone, so OpenAuto, when it is offered.
+  ProjectionChoice get preselected => android != null ? ProjectionChoice.android : ProjectionChoice.iphone;
+
+  /// What [choice] installs.
+  List<Offered> chosen(ProjectionChoice choice) => switch (choice) {
+    ProjectionChoice.android => [?android],
+    ProjectionChoice.iphone => [?iphone],
+    ProjectionChoice.both => apps,
+    ProjectionChoice.notNow => const [],
+  };
+
+  /// The old copies [choice] would replace, each offered unticked.
+  List<OldCopy> replacedBy(ProjectionChoice choice) {
+    final ids = {for (final a in chosen(choice)) a.app.id};
+    return [for (final o in old) if (ids.contains(o.forApp)) o];
+  }
+}
+
+/// Whether to show the step, and with what. Null, and setup goes on as
+/// before, once the rider has answered ([asked]), when the catalogue has
+/// neither app, or when neither has a release found ([found], by id) and is
+/// missing from the scooter. [installed]: the scooter's packages, with
+/// whether each catalogue app among them is signed by its developer.
+ProjectionOffer? decideOffer({
+  required bool asked,
+  required List<ProjectionApp> apps,
+  required Map<String, Release> found,
+  required Map<String, SignerCheck?> installed,
+  List<OldCopy> old = const [],
+}) {
+  if (asked) return null;
+  final offered = <Offered>[
+    for (final app in apps)
+      // One there signed by someone else is offered: Android's refusal
+      // then says why.
+      if (found[app.id] case final r? when !installed.containsKey(app.package) || installed[app.package] == SignerCheck.mismatch)
+        (app: app, release: r),
+  ];
+  if (offered.isEmpty) return null;
+  return ProjectionOffer(apps: offered, old: old);
+}
+
+/// The asset of [gh] (one GitHub release) that [app] installs, as a
+/// [Release]; null when the release is not one to offer.
+Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true}) {
+  if (gh['draft'] == true) return null;
+  final tag = gh['tag_name'];
+  if (tag is! String) return null;
+  final version = tag.replaceFirst(RegExp('^v'), '');
+  if (!app.previews && (gh['prerelease'] == true || version.contains('-'))) return null;
+  final assets = gh['assets'];
+  if (assets is! List) return null;
+  final pattern = app.asset.isEmpty ? null : RegExp('^(?:${app.asset})\$');
+  for (final a in assets) {
+    if (a case {'name': final String name, 'browser_download_url': final String url}) {
+      final match = pattern != null ? pattern.hasMatch(name) : name.endsWith('.apk') && !name.toLowerCase().contains('debug');
+      if (!match || !url.startsWith('https://')) continue;
+      final digest = a['digest'];
+      final sha = digest is String && digest.startsWith('sha256:') ? digest.substring(7).toLowerCase() : '';
+      return Release(
+        version: version,
+        build: 0,
+        sha256: _sha.hasMatch(sha) ? sha : '',
+        apkUrl: url,
+        // The local file's name: never one a release chose.
+        apkName: '${app.id}.apk',
+        apiAssetUrl: api && a['id'] is int ? 'https://api.github.com/repos/${app.repo}/releases/assets/${a['id']}' : null,
+        url: gh['html_url'] is String ? gh['html_url'] as String : '',
+        prerelease: gh['prerelease'] == true,
+        certSha256: pin,
+      );
+    }
+  }
+  return null;
+}
+
+/// The newest release of [app] to install, asked of each of [sources] in
+/// turn (GitHub's API, or a mirror that speaks it); null when none has one.
+Future<Release?> findRelease(
+  http.Client client,
+  ProjectionApp app,
+  List<UpdateSource> sources, {
+  http.Client Function(String certSha256) pinned = pinnedClient,
+  Duration within = const Duration(seconds: 15),
+}) async {
+  for (final source in sources) {
+    final pin = source.certSha256;
+    final c = pin == null ? client : pinned(pin);
+    try {
+      final res = await c
+          .get(Uri.parse('${source.url}/repos/${app.repo}/releases?per_page=10'),
+              headers: const {'User-Agent': kUserAgent, 'Accept': 'application/vnd.github+json'})
+          .timeout(within);
+      if (res.statusCode != 200) continue;
+      final list = jsonDecode(res.body);
+      if (list is! List) continue;
+      final api = Uri.tryParse(source.url)?.host == 'api.github.com';
+      for (final r in list) {
+        if (r is! Map) continue;
+        final picked = pickRelease(app, r, pin: pin, api: api);
+        if (picked != null) return picked;
+      }
+      // This source answered with nothing to install: another may still.
+    } catch (_) {
+      // No answer: the next source.
+    } finally {
+      if (pin != null) c.close();
+    }
+  }
+  return null;
+}
+
+/// Why a downloaded file is not [app], or null when it is: the release's
+/// checksum when it gave one, then the package and its developer's key.
+String? apkProblem(ProjectionApp app, {required String fileSha256, required String expectedSha256, required ApkInfo? info}) {
+  if (expectedSha256.isNotEmpty && fileSha256.toLowerCase() != expectedSha256) return "The download doesn't match the release's checksum.";
+  if (info == null) return 'The download is not an Android app.';
+  if (info.packageName != app.package) return "The download isn't ${app.name}.";
+  if (!info.certSha256.any((c) => c.toLowerCase().replaceAll(':', '') == app.signer)) return "The download isn't signed by ${app.name}'s developer.";
+  return null;
+}
+
+const kAddLater = 'You can add it later from Apps on the scooter.';
+
+/// Downloads, checks and installs each of [apps], then removes each of
+/// [remove] once the app that replaces it is in. One app that fails does
+/// not hold back the other: it is a warning while another is to come.
+Operation projectionInstallOps(
+  Adb adb,
+  http.Client client,
+  List<Offered> apps,
+  Directory dir, {
+  required Future<ApkInfo?> Function(String path) inspect,
+  List<OldCopy> remove = const [],
+  Duration idleTimeout = const Duration(seconds: 30),
+}) {
+  for (final o in remove) {
+    if (isStockPackage(o.package) || o.package == kOpenDashPackage || o.package == kHelperPackage || !validPackageName(o.package)) {
+      throw ArgumentError.value(o.package, 'remove', 'never removed here');
+    }
+  }
+  final failed = <String>{};
+  final names = [for (final a in apps) a.app.name];
+  final plan = <(OpStep, StepAction)>[];
+  for (final (i, a) in apps.indexed) {
+    final last = i == apps.length - 1;
+    late String path;
+    // Fails the operation for the last app, warns and goes on otherwise.
+    Never fail(String why) {
+      failed.add(a.app.id);
+      final text = '$why $kAddLater';
+      if (last) throw StepError(text);
+      throw StepWarning(text);
+    }
+
+    plan.add((
+      OpStep('download-${a.app.id}', 'Download ${a.app.name}'),
+      (step, changed) async {
+        final sub = Directory('${dir.path}/${a.app.id}');
+        try {
+          if (sub.existsSync()) await sub.delete(recursive: true);
+          path = await download(client, a.release, sub, (sent, total) {
+            step.progress = total == 0 ? null : sent / total;
+            changed();
+          }, idleTimeout: idleTimeout, isCancelled: () => step.cancelled);
+        } on DownloadCancelled {
+          rethrow;
+        } catch (e) {
+          step.cause = '${e.runtimeType}';
+          fail('The download stopped. Check the internet connection.');
+        }
+        step.progress = null;
+        final problem = apkProblem(a.app, fileSha256: await sha256OfFile(path), expectedSha256: a.release.sha256, info: await inspect(path));
+        if (problem != null) {
+          step.cause = 'verify';
+          await File(path).delete().catchError((_) => File(path));
+          fail(problem);
+        }
+      },
+    ));
+    plan.add((
+      OpStep('install-${a.app.id}', 'Install ${a.app.name}'),
+      (step, changed) async {
+        if (failed.contains(a.app.id)) throw const StepWarning('Not installed.');
+        try {
+          await adb.install(path, const ['-r'], onProgress: (sent, total) {
+            final sentAll = total > 0 && sent >= total;
+            step.progress = sentAll || total == 0 ? null : sent / total;
+            step.detail = sentAll ? kInstallingOnScooter : null;
+            changed();
+          });
+          step.detail = null;
+        } on InstallFailure catch (e) {
+          step.detail = null;
+          step.cause = 'InstallFailure: ${installFailureCode(e.raw) ?? 'no code'}';
+          fail(explainAppInstallFailure(e.raw));
+        } on AdbFailure catch (e) {
+          step.detail = null;
+          step.cause = e.cause;
+          fail(e.message);
+        }
+      },
+    ));
+    for (final o in remove.where((o) => o.forApp == a.app.id)) {
+      plan.add((
+        OpStep('remove-${o.package}', 'Remove ${o.name}'),
+        (step, changed) async {
+          // Never the old one without the new one in its place.
+          if (failed.contains(a.app.id)) throw StepWarning('Kept, as ${a.app.name} was not installed.');
+          await pmUninstallStep(adb, o.package)(step, changed);
+        },
+      ));
+    }
+  }
+  return Operation(
+    'Installing ${names.join(' and ')}',
+    plan,
+    cleanup: () async {
+      if (dir.existsSync()) await dir.delete(recursive: true).catchError((_) => dir);
+    },
+    doneNote: "Installed ${names.join(' and ')}. ${names.length == 1 ? "It's" : "They're"} in Apps on the scooter.",
+  );
+}
+
+/// The app's log line for how the step ended: our two apps' ids and step
+/// ids only, never another app's package.
+String describeProjectionOutcome(ProjectionChoice choice, Operation? op) {
+  if (op == null) return 'projection setup: ${choice.name}';
+  final failedAt = [
+    for (final s in op.steps)
+      if (s.state == StepState.failed || s.state == StepState.warning && !s.id.startsWith('remove-')) s.id,
+  ];
+  final removed = op.steps.where((s) => s.id.startsWith('remove-') && s.state == StepState.done).length;
+  final outcome = op.cancelled
+      ? 'stopped'
+      : failedAt.isEmpty
+      ? 'installed'
+      : op.failed
+      ? 'failed at ${failedAt.join(', ')}'
+      : 'partly installed, not at ${failedAt.join(', ')}';
+  return 'projection setup: ${choice.name}, $outcome${removed > 0 ? ', removed $removed older' : ''}';
+}

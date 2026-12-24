@@ -2,34 +2,71 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 23,
+  "issued": 27,
   "apps": [
     {
-      "id": "android-auto",
+      "id": "openauto",
       "name": "Android Auto",
       "shortName": "Auto",
-      "appName": "Headunit Revived",
-      "package": "com.andrerinas.headunitrevived",
+      "appName": "OpenAuto",
+      "package": "in.abhijithvijayan.opendash.auto",
+      "icon": "android-auto",
       "description": "Your Android phone's maps, music and calls on this screen",
+      "releaseUrl": "https://github.com/abhijithvijayan/opendash-auto/releases",
+      "signer": "25f012a33b86ab2365b480b594998a131fa8e0edc3768c9e258440f98d4ba7ee",
+      "license": "AGPL-3.0",
+      "asset": "opendash-auto-.*\\.apk",
+      "requiresPhone": "Needs an Android phone",
+      "projection": true,
+      "recommended": true,
+      "note": "OpenDash's own Android Auto, from 2026-12-24: Headunit Revived (`android-auto`) made for the scooter, signed with OpenDash's key. Any OpenDash can install and open it; one that has the projection link (after 0.6.3) also shows its turns on the dash. AGPL-3.0, as upstream. The asset is named, as its releases may carry more than one APK."
+    },
+    {
+      "id": "openplay",
+      "name": "CarPlay",
+      "appName": "OpenPlay",
+      "package": "in.abhijithvijayan.opendash.play",
+      "icon": "carplay",
+      "description": "Your iPhone's maps, music and calls on this screen",
+      "releaseUrl": "https://github.com/abhijithvijayan/opendash-play/releases",
+      "signer": "25f012a33b86ab2365b480b594998a131fa8e0edc3768c9e258440f98d4ba7ee",
+      "license": "GPL-3.0",
+      "asset": "opendash-play-.*\\.apk",
+      "previews": true,
+      "requiresPhone": "Needs an iPhone",
+      "projection": true,
+      "recommended": true,
+      "note": "OpenDash's own CarPlay, from 2026-12-24: DiPlay (`carplay`) made for the scooter, signed with OpenDash's key. Any OpenDash can install and open it; one with the projection link also shows its turns on the dash. GPL-3.0, as upstream. previews kept from DiPlay's entry, so a pre-release is offered as DiPlay's were."
+    },
+    {
+      "id": "android-auto",
+      "name": "Headunit Revived",
+      "shortName": "Headunit",
+      "package": "com.andrerinas.headunitrevived",
+      "description": "Replaced by OpenAuto, made for this scooter. Get it from Apps, then remove this one",
+      "hidden": true,
+      "replacedBy": "openauto",
       "releaseUrl": "https://github.com/andreknieriem/open-headunit/releases",
       "signer": "615bc3c7a74839918d01517e49397f503a5473f89266af55a26d485c1e86155d",
       "license": "AGPL-3.0",
       "requiresPhone": "Needs an Android phone",
       "projection": true,
-      "note": "Every signer in this file was read with `apksigner verify --print-certs` from a release APK downloaded from the project's GitHub releases. For the first six, that file's SHA-256 equalled the checksum the catalog pinned before. None but Android Auto and CarPlay has been installed on the scooter."
+      "note": "Every signer in this file was read with `apksigner verify --print-certs` from a release APK downloaded from the project's GitHub releases. For the first six, that file's SHA-256 equalled the checksum the catalog pinned before. None but Android Auto and CarPlay has been installed on the scooter. Replaced by OpenAuto on 2026-12-24 (owner): hidden, so no build offers it, while a rider who has it keeps its tile and its updates. Named for the app itself, not \"Android Auto\", so that beside OpenAuto two tiles never read the same, on builds that do not know replacedBy too. replacedBy: this build marks its tile Replaced and asks before opening it."
     },
     {
       "id": "carplay",
-      "name": "CarPlay",
-      "appName": "DiPlay",
+      "name": "DiPlay",
       "package": "com.shihab.diplay",
-      "description": "Your iPhone's maps, music and calls on this screen",
+      "description": "Replaced by OpenPlay, made for this scooter. Get it from Apps, then remove this one",
       "releaseUrl": "https://github.com/shihabal3amri/DiPlay/releases",
       "signer": "87b38b12788dcb202a961215f2572e30ec2dc9d8ef4bc070d05f77e49291a363",
       "license": "GPL-3.0",
       "previews": true,
       "requiresPhone": "Needs an iPhone",
-      "projection": true
+      "projection": true,
+      "hidden": true,
+      "replacedBy": "openplay",
+      "note": "Replaced by OpenPlay on 2026-12-24 (owner), as Android Auto by OpenAuto. A required id (kRequiredCatalogIds): hidden, never removed."
     },
     {
       "id": "firefox-focus",
@@ -52,10 +89,9 @@ const kBundledCatalogJson = r'''{
     },
     {
       "id": "brave",
-      "name": "Browser",
-      "appName": "Brave",
+      "name": "Brave",
       "package": "com.brave.browser",
-      "description": "Browse websites. Newer OpenDash offers the lighter Firefox Focus",
+      "description": "Replaced by Firefox Focus, which is lighter. Get it from Apps on OpenDash 0.6 or newer",
       "releaseUrl": "https://github.com/brave/brave-browser/releases",
       "signer": "9c2db70513515fdbfbbc585b3edf3d7123d4dc67c94ffd306361c1d79bbf18ac",
       "license": "MPL-2.0",
@@ -66,18 +102,20 @@ const kBundledCatalogJson = r'''{
       "releaseTitle": "^Release v",
       "releasesToSearch": 100,
       "beforeOpenDash": 59976,
-      "note": "Retired 2026-12-15 in favour of Firefox Focus, which is about half its size and lighter on the head unit's memory. beforeOpenDash: offered only to builds before 0.6.0-beta.26, which cannot read Mozilla's archive and so cannot offer Focus; a build older than the field ignores it and keeps offering Brave. A rider who has it keeps its tile and its updates on any build. None of the nine from here on is phone projection. Moving off returns to the dashboard as it does from Android Settings, from all but Maps. Brave draws pages with its own engine. DuckDuckGo (hidden since 2026-12-15) drew them with Android's WebView, which on a head unit nothing updates, and it has been reported crashing (2026-11-30). Brave's arm64 \"Universal\" APK is the smaller of its two 64-bit builds (213 MB against 367 MB for \"Mono\"); `BraveMonoarm` is its only 32-bit one. Both need Android 10 (minSdk 29). Every Brave channel is signed with the same key and published in the same list, so the title is what picks the release. Signer read on 2026-11-30 from 1.100.59 (Release, com.brave.browser) and the 1.102.48 nightly: the same certificate."
+      "hidden": true,
+      "replacedBy": "firefox-focus",
+      "note": "Hidden from 2026-12-24 (owner: its retirement was not clear to riders), so no build offers it any more, those before 0.6.0-beta.26 included, and replacedBy marks its tile Replaced. Retired 2026-12-15 in favour of Firefox Focus, which is about half its size and lighter on the head unit's memory. beforeOpenDash: offered only to builds before 0.6.0-beta.26, which cannot read Mozilla's archive and so cannot offer Focus; a build older than the field ignores it and keeps offering Brave. A rider who has it keeps its tile and its updates on any build. None of the nine from here on is phone projection. Moving off returns to the dashboard as it does from Android Settings, from all but Maps. Brave draws pages with its own engine. DuckDuckGo (hidden since 2026-12-15) drew them with Android's WebView, which on a head unit nothing updates, and it has been reported crashing (2026-11-30). Brave's arm64 \"Universal\" APK is the smaller of its two 64-bit builds (213 MB against 367 MB for \"Mono\"); `BraveMonoarm` is its only 32-bit one. Both need Android 10 (minSdk 29). Every Brave channel is signed with the same key and published in the same list, so the title is what picks the release. Signer read on 2026-11-30 from 1.100.59 (Release, com.brave.browser) and the 1.102.48 nightly: the same certificate."
     },
     {
       "id": "browser",
-      "name": "Browser",
-      "appName": "DuckDuckGo",
+      "name": "DuckDuckGo",
       "package": "com.duckduckgo.mobile.android",
-      "description": "Being retired: it crashes on many scooters. Use Brave instead",
+      "description": "Replaced by Firefox Focus: this one crashes on many scooters. Get it from Apps on OpenDash 0.6 or newer",
       "releaseUrl": "https://github.com/duckduckgo/Android/releases",
       "signer": "bb7bb31c573c46a1da7fc5c528a6acf432108456feec50810c7f33694eb3d2d4",
       "license": "Apache-2.0",
       "hidden": true,
+      "replacedBy": "firefox-focus",
       "note": "Retired 2026-12-15: riders kept reporting it crashing. It draws pages with Android's WebView, which nothing updates on a head unit. Hidden: no longer offered, but a rider who has it keeps its tile and its updates. Brave is the browser offered."
     },
     {
@@ -97,7 +135,9 @@ const kBundledCatalogJson = r'''{
       "package": "com.google.android.apps.maps",
       "description": "Maps and directions by Google, installed by the rider",
       "signer": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
-      "usableWhileRiding": true
+      "usableWhileRiding": true,
+      "icon": "map",
+      "howTo": "https://t.me/opendash_official/18/52"
     },
     {
       "id": "waze",
@@ -106,6 +146,8 @@ const kBundledCatalogJson = r'''{
       "description": "Turn-by-turn navigation with live traffic and alerts",
       "signer": "03637f6c5d8f604e6fdb79a6ffbfa578de4e318f8da22fc6106665247f8807d7",
       "usableWhileRiding": true,
+      "icon": "map",
+      "howTo": "https://t.me/opendash_official/18/341",
       "recommended": false,
       "note": "Outside-app ride allowlist; OpenDash does not distribute it. Package com.waze confirmed on Waze's Google Play listing; signer SHA-256 read from the Waze 5.28.4.900 bundle on 2026-12-09 (CN=Alex Agranovich, OU=Waze)."
     },
