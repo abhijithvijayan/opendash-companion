@@ -4,6 +4,7 @@ import '../releases/release.dart';
 import '../scooter/catalog.dart';
 import '../scooter/operations.dart';
 import '../scooter/projection_setup.dart';
+import 'official_build.dart';
 import 'providers.dart';
 
 /// An operation that puts OpenDash on the scooter (from GitHub or a file),
@@ -20,10 +21,10 @@ class ProjectionReleases extends Notifier<Map<String, Release>?> {
 
   bool _busy = false;
 
-  /// Starts the lookup, unless the rider has answered, one is running, or one
-  /// has found something already.
+  /// Starts the lookup, unless the rider has answered, one is running, one
+  /// has found something already, or this build may not offer the list's apps.
   Future<void> prepare() async {
-    if (_busy || (state?.isNotEmpty ?? false) || ref.read(prefsProvider).projectionAsked) return;
+    if (!ref.read(catalogOffersProvider) || _busy || (state?.isNotEmpty ?? false) || ref.read(prefsProvider).projectionAsked) return;
     final apps = projectionApps(CompanionCatalog.current.apps);
     if (apps.isEmpty) return;
     _busy = true;
@@ -49,7 +50,7 @@ class ProjectionReleases extends Notifier<Map<String, Release>?> {
 final projectionReleasesProvider = NotifierProvider<ProjectionReleases, Map<String, Release>?>(ProjectionReleases.new);
 
 /// The step to show now, or null to go on without it.
-ProjectionOffer? projectionOfferFor(WidgetRef ref) => projectionOffer(
+ProjectionOffer? projectionOfferFor(WidgetRef ref) => !ref.read(catalogOffersProvider) ? null : projectionOffer(
   found: ref.read(projectionReleasesProvider),
   status: ref.read(connectionProvider).status,
   asked: ref.read(prefsProvider).projectionAsked,

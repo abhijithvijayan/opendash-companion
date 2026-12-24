@@ -765,6 +765,26 @@ class AdbHostApi {
     return pigeonVar_replyValue as ApkInfo?;
   }
 
+  /// The SHA-256 of each certificate this app is signed with, as installed,
+  /// lower-case hex; empty when Android does not say.
+  Future<List<String>> ownCertSha256() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.ownCertSha256$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
   /// Whether Android lets this app hand an APK to the phone's installer.
   Future<bool> canInstallOnPhone() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.canInstallOnPhone$pigeonVar_messageChannelSuffix';

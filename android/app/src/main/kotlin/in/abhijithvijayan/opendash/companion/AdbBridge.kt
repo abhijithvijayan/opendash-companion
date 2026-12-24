@@ -337,6 +337,8 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     override fun inspectApk(path: String): ApkInfo? = ApkInspector.inspect(context.packageManager, path)
 
+    override fun ownCertSha256(): List<String> = ApkInspector.ownCerts(context.packageManager, context.packageName)
+
     override fun canInstallOnPhone(): Boolean = context.packageManager.canRequestPackageInstalls()
 
     override fun openInstallPermission() {
