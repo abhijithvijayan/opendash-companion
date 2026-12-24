@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,7 +15,12 @@ import 'package:opendash_companion/scooter/catalog_bundled.g.dart';
 import 'package:opendash_companion/scooter/known_apps.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/projection_setup.dart';
+import 'package:opendash_companion/report/app_log.dart';
+import 'package:opendash_companion/state/official_build.dart';
+import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/projection.dart';
+import 'package:opendash_companion/state/providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
 
@@ -152,6 +159,73 @@ void main() {
     });
   });
 
+
+  group('the releases found', () {
+    // What each source answers now: the version of each app's newest release.
+    late Map<String, String> published;
+    late int lookups;
+    late Completer<void>? hold;
+    late ProviderContainer c;
+
+    setUp(() async {
+      CompanionCatalog.useBundledForTest(kBundledCatalogJson);
+      addTearDown(() => CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync()));
+      SharedPreferences.setMockInitialValues({});
+      final prefs = Prefs(await SharedPreferences.getInstance());
+      published = {kOpenAutoId: '0.1.0', kOpenPlayId: '0.1.0'};
+      lookups = 0;
+      hold = null;
+      final client = MockClient((req) async {
+        lookups++;
+        await hold?.future;
+        final app = req.url.path.contains(auto.repo) ? auto : play;
+        final v = published[app.id]!;
+        final name = 'opendash-${app == auto ? 'auto' : 'play'}-$v.apk';
+        return http.Response(jsonEncode([_gh('v$v', [_asset(name)])]), 200);
+      });
+      c = ProviderContainer(overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        catalogOffersProvider.overrideWithValue(true),
+        appLogProvider.overrideWithValue(AppLog(File('${Directory.systemTemp.createTempSync('projection-found').path}/c.log'))),
+        httpProvider.overrideWithValue(client),
+      ]);
+      addTearDown(c.dispose);
+    });
+
+    test('each OpenDash install looks again, and its answer replaces the last', () async {
+      final found = c.read(projectionReleasesProvider.notifier);
+      await found.prepare();
+      expect(c.read(projectionReleasesProvider)!.values.map((r) => r.version), everyElement('0.1.0'));
+      final first = found.foundAt!;
+      published = {kOpenAutoId: '0.2.0', kOpenPlayId: '0.2.0'};
+      await found.prepare();
+      expect(c.read(projectionReleasesProvider)!.values.map((r) => r.version), everyElement('0.2.0'));
+      expect(found.foundAt!.isBefore(first), isFalse);
+    });
+
+    test('never two lookups at once', () async {
+      final found = c.read(projectionReleasesProvider.notifier);
+      hold = Completer<void>();
+      final a = found.prepare();
+      final b = found.prepare();
+      hold!.complete();
+      await Future.wait([a, b]);
+      expect(lookups, 2); // one request per app, once
+    });
+
+    test('the install asks again only when what was found is a few minutes old', () async {
+      final found = c.read(projectionReleasesProvider.notifier);
+      await found.prepare();
+      published = {kOpenAutoId: '0.2.0', kOpenPlayId: '0.2.0'};
+      final before = lookups;
+      expect(await found.recheck(auto), isNull);
+      expect(lookups, before);
+      found.foundAt = DateTime.now().subtract(kReleaseFreshFor + const Duration(seconds: 1));
+      expect((await found.recheck(auto))!.version, '0.2.0');
+      expect(releaseStale(null, DateTime.now()), isTrue);
+    });
+  });
+
   group('the install', () {
     final bytes = List.filled(32, 5);
     final sha = sha256.convert(bytes).toString();
@@ -241,6 +315,44 @@ void main() {
       expect(op.steps.first.detail, startsWith("The download isn't signed by OpenAuto's developer."));
       expect(adb.log.where((l) => l.startsWith('install ')), isEmpty);
       expect(apkProblem(auto, fileSha256: 'b' * 64, expectedSha256: 'a' * 64, info: null), "The download doesn't match the release's checksum.");
+    });
+
+    test('a newer release found right before the download is the one installed', () async {
+      final fetched = <String>[];
+      final client = MockClient((req) async {
+        fetched.add(req.url.toString());
+        return http.Response.bytes(bytes, 200);
+      });
+      final newer = Release(version: '0.2.0', build: 0, sha256: '', apkUrl: 'https://dl/new/openauto.apk', apkName: 'openauto.apk');
+      final op = await run(projectionInstallOps(FakeAdb(), client, [(app: auto, release: _release(kOpenAutoId)), (app: play, release: _release(kOpenPlayId))], dir,
+          inspect: inspect, recheck: (app) async => app == auto ? newer : null));
+      expect(op.failed, isFalse);
+      // OpenPlay's answer was none: the one found is kept.
+      expect(fetched, ['https://dl/new/openauto.apk', 'https://dl/openplay.apk']);
+      expect(op.steps.first.cause, 'newer: 0.2.0');
+    });
+
+    test('the link is brought back before each install, after OpenDash restarted', () async {
+      final adb = FakeAdb();
+      final order = <String>[];
+      final op = await run(projectionInstallOps(adb, files(), [(app: auto, release: _release(kOpenAutoId)), (app: play, release: _release(kOpenPlayId))], dir,
+          inspect: inspect, relink: () async {
+        order.add('relink ${adb.log.where((l) => l.startsWith('install ')).length}');
+        return null;
+      }));
+      expect(op.failed, isFalse);
+      expect(order, ['relink 0', 'relink 1']);
+      expect(adb.log.where((l) => l.startsWith('install ')), hasLength(2));
+    });
+
+    test('a link that stays dead fails the install as before, with why', () async {
+      final adb = FakeAdb(installError: const AdbFailure('Not connected to the scooter.', linkWasUp: false));
+      final op = await run(projectionInstallOps(adb, files(), [(app: play, release: _release(kOpenPlayId))], dir,
+          inspect: inspect, relink: () async => 'reconnect: no answer in 20 s'));
+      expect(op.failed, isTrue);
+      final failed = op.steps.firstWhere((s) => s.state == StepState.failed);
+      expect(failed.detail, 'Not connected to the scooter. $kAddLater');
+      expect(failed.cause, 'reconnect: no answer in 20 s');
     });
 
     test('never removes the scooter\'s own software or OpenDash', () {

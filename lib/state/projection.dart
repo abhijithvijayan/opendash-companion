@@ -13,18 +13,22 @@ bool installsOpenDash(bool remindsOfUpdates, List<OpStep> steps) =>
     remindsOfUpdates && steps.any((s) => s.id == 'install');
 
 /// The releases of OpenAuto and OpenPlay found, by catalogue id; null until
-/// looked up. Looked up while OpenDash installs ([prepare]), so the step is
-/// ready, or known to have nothing, by the time the install is done.
+/// looked up. Looked up again while each OpenDash install runs ([prepare]),
+/// so the step is ready, or known to have nothing, by the time it is done.
 class ProjectionReleases extends Notifier<Map<String, Release>?> {
   @override
   Map<String, Release>? build() => null;
 
   bool _busy = false;
 
-  /// Starts the lookup, unless the rider has answered, one is running, one
-  /// has found something already, or this build may not offer the list's apps.
+  /// When the releases in [state] were found.
+  DateTime? foundAt;
+
+  /// Starts a fresh lookup, whose answer replaces the last one, unless the
+  /// rider has answered, one is running, or this build may not offer the
+  /// list's apps.
   Future<void> prepare() async {
-    if (!ref.read(catalogOffersProvider) || _busy || (state?.isNotEmpty ?? false) || ref.read(prefsProvider).projectionAsked) return;
+    if (!ref.read(catalogOffersProvider) || _busy || ref.read(prefsProvider).projectionAsked) return;
     final apps = projectionApps(CompanionCatalog.current.apps);
     if (apps.isEmpty) return;
     _busy = true;
@@ -40,10 +44,23 @@ class ProjectionReleases extends Notifier<Map<String, Release>?> {
       ]);
       if (!ref.mounted) return;
       state = found;
+      foundAt = DateTime.now();
       ref.read(appLogProvider).add('projection setup: releases found for ${found.isEmpty ? 'none' : found.keys.join(', ')}');
     } finally {
       _busy = false;
     }
+  }
+
+  /// For the install: [app]'s newest release, asked again when the one found
+  /// is older than [kReleaseFreshFor] (a newer one may be out since), else
+  /// null to install the one found.
+  Future<Release?> recheck(ProjectionApp app) async {
+    if (!releaseStale(foundAt, DateTime.now())) return null;
+    final r = await findRelease(ref.read(httpProvider), app, CompanionCatalog.current.updateSources ?? kBuiltInSources);
+    if (r != null && ref.mounted && r.version != state?[app.id]?.version) {
+      ref.read(appLogProvider).add('projection setup: ${app.id} ${r.version} found at the install');
+    }
+    return r;
   }
 }
 
