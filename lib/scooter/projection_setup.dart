@@ -12,6 +12,7 @@ import 'app_install.dart' show validPackageName;
 import 'catalog_format.dart' show versionHeld;
 import 'ids.dart';
 import 'known_apps.dart' show SignerCheck;
+import 'mozilla_archive.dart';
 import 'operations.dart';
 import 'pm_errors.dart';
 
@@ -37,8 +38,17 @@ const _s1ModsCopies = {
 final _githubReleases = RegExp(r'^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases/?$');
 final _sha = RegExp(r'^[0-9a-f]{64}$');
 
-/// A catalogue app this build can install from its GitHub releases: one of
-/// the projection apps, or any other entry the Apps tab offers.
+/// Where a catalogue app's releases are read from, by its `releaseUrl`.
+enum ReleaseHost {
+  /// GitHub's release API, or a mirror that speaks it.
+  github,
+
+  /// Mozilla's archive (`archive.mozilla.org/pub/<product>/releases/`).
+  mozillaArchive,
+}
+
+/// A catalogue app this build can install from its releases: one of the
+/// projection apps, or any other entry the Apps tab offers.
 class ProjectionApp {
   const ProjectionApp({
     required this.id,
@@ -52,6 +62,7 @@ class ProjectionApp {
     this.releaseTitle = '',
     this.releasesToSearch = 10,
     this.holds = const {},
+    this.host = ReleaseHost.github,
   });
 
   final String id;
@@ -60,8 +71,10 @@ class ProjectionApp {
   final String name;
   final String package;
 
-  /// `owner/name` on GitHub.
+  /// `owner/name` on GitHub; the product on Mozilla's archive.
   final String repo;
+
+  final ReleaseHost host;
 
   /// Lower-case SHA-256 of its release certificate.
   final String signer;
@@ -105,9 +118,10 @@ List<ProjectionApp> projectionApps(List<Map<String, Object?>> apps) => [
     if (apps.where((e) => e['id'] == id).firstOrNull case final e?) ?_app(e),
 ];
 
-/// [e] as an app this build can install, whichever it is; null when it has
-/// no GitHub release list or no signer to hold the download to, is pulled,
-/// or (unless [hidden] allows it, for an update of one the rider has) hidden.
+/// [e] as an app this build can install, whichever it is; null when its
+/// releases are somewhere this build can't read (only GitHub and Mozilla's
+/// archive), it has no signer to hold the download to, is pulled, or
+/// (unless [hidden] allows it, for an update of one the rider has) hidden.
 ProjectionApp? installableApp(Map<String, Object?> e, {bool hidden = false}) => _app(e, hidden: hidden);
 
 ProjectionApp? _app(Map<String, Object?> e, {bool hidden = false}) {
@@ -115,8 +129,9 @@ ProjectionApp? _app(Map<String, Object?> e, {bool hidden = false}) {
   final package = e['package'], url = e['releaseUrl'], signer = e['signer'], name = e['appName'] ?? e['name'];
   if (package is! String || !validPackageName(package) || url is! String || signer is! String || name is! String) return null;
   final m = _githubReleases.firstMatch(url);
+  final product = m == null ? archiveProduct(url) : null;
   final pin = signer.toLowerCase().replaceAll(':', '');
-  if (m == null || !_sha.hasMatch(pin)) return null;
+  if ((m == null && product == null) || !_sha.hasMatch(pin)) return null;
   final asset = e['asset'] is String ? e['asset']! as String : '';
   final abiAssets = <String, String>{
     if (e['abiAssets'] case final Map m)
@@ -136,7 +151,8 @@ ProjectionApp? _app(Map<String, Object?> e, {bool hidden = false}) {
     id: e['id']! as String,
     name: name,
     package: package,
-    repo: '${m[1]}/${m[2]}',
+    repo: m != null ? '${m[1]}/${m[2]}' : product!,
+    host: m != null ? ReleaseHost.github : ReleaseHost.mozillaArchive,
     signer: pin,
     asset: asset,
     previews: e['previews'] == true,
@@ -289,7 +305,8 @@ Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true, L
 }
 
 /// The newest release of [app] to install, asked of each of [sources] in
-/// turn (GitHub's API, or a mirror that speaks it); null when none has one.
+/// turn (GitHub's API, or a mirror that speaks it), or of Mozilla's archive
+/// for an app published there (it has no mirror); null when none has one.
 Future<Release?> findRelease(
   http.Client client,
   ProjectionApp app,
@@ -298,6 +315,10 @@ Future<Release?> findRelease(
   Duration within = const Duration(seconds: 15),
   List<String> abis = const [],
 }) async {
+  if (app.host == ReleaseHost.mozillaArchive) {
+    return findArchiveRelease(client,
+        id: app.id, product: app.repo, asset: app.assetFor(abis), search: app.releasesToSearch, holds: app.holds, within: within);
+  }
   for (final source in sources) {
     final pin = source.certSha256;
     final c = pin == null ? client : pinned(pin);

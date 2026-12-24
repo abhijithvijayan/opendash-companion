@@ -16,7 +16,7 @@ class CatalogApp {
   final Map<String, Object?> entry;
 
   /// How to get it from this phone; null when OpenDash fetches it itself
-  /// from a place this app can't read (Mozilla's archive, Codeberg).
+  /// from a place this app can't read (Codeberg).
   final ProjectionApp? installable;
 
   String get id => entry['id']! as String;

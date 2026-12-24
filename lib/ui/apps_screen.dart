@@ -401,7 +401,7 @@ class _GetButton extends ConsumerWidget {
         key: ValueKey('apps-in-opendash-${app.id}'),
         style: outlined,
         onPressed: () => explainInOpenDash(context, app),
-        child: const Text('On the scooter'),
+        child: const Text('Install on the scooter'),
       ),
     };
   }
@@ -733,8 +733,17 @@ class AppPage extends ConsumerWidget {
               onPressed: busy ? null : () => startUpdates(context, ref, [update]),
               child: Text('Update to ${update.release.version}'),
             )
-          else if (installed == null && offered)
+          else if (installed == null && offered) ...[
             _GetButton(app: app, busy: busy, wide: true),
+            if (app.action == AppAction.inOpenDash) ...[
+              const SizedBox(height: 8),
+              Text(
+                "This phone can't download it. Install it from Apps on the scooter's screen: OpenDash downloads it and checks it itself.",
+                key: const ValueKey('app-page-in-opendash'),
+                style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ],
           if (installed != null && removable(installed)) ...[
             const SizedBox(height: 10),
             OutlinedButton(
