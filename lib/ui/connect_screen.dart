@@ -7,9 +7,10 @@ import '../adb/adb.dart';
 import '../discovery/device.dart';
 import '../discovery/mdns.dart';
 import '../discovery/scan.dart';
+import '../scooter/catalog.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
-import 'report_actions.dart' show shareLogs;
+import 'report_actions.dart' show shareLogs, shareProject;
 import 'notice_cards.dart';
 import 'scooter_screen.dart' show BetaUpdatesTile;
 import 'update_notices.dart';
@@ -130,6 +131,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       appBar: AppBar(
         title: const Text('OpenDash Companion'),
         actions: [
+          if (CompanionCatalog.current.projectPage != null)
+            IconButton(
+              key: const ValueKey('connect-share-project'),
+              tooltip: 'Share OpenDash',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => shareProject(context, ref),
+            ),
           IconButton(
             tooltip: 'About',
             icon: const Icon(Icons.info_outline_rounded),

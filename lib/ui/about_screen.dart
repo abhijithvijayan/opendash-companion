@@ -93,6 +93,14 @@ class AboutScreen extends ConsumerWidget {
                     key: const ValueKey('about-project-page'),
                   ),
                   const Divider(indent: 56),
+                  ListTile(
+                    key: const ValueKey('about-share-project'),
+                    leading: const Icon(Icons.share_outlined),
+                    title: const Text('Share OpenDash'),
+                    subtitle: const Text('Send the link to a friend'),
+                    onTap: () => shareProject(context, ref),
+                  ),
+                  const Divider(indent: 56),
                 ],
                 link(
                   Icons.code_rounded,

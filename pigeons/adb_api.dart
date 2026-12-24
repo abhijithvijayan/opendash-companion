@@ -128,6 +128,9 @@ abstract class AdbHostApi {
 
   /// Opens Android's share sheet for a file in the app's cache.
   void shareFile(String path, String mimeType, String subject);
+
+  /// Opens Android's share sheet for a line of plain text.
+  void shareText(String text, String subject);
 }
 
 @FlutterApi()
