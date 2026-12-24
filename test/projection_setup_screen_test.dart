@@ -13,6 +13,7 @@ import 'package:opendash_companion/scooter/catalog.dart';
 import 'package:opendash_companion/scooter/catalog_bundled.g.dart';
 import 'package:opendash_companion/scooter/operations.dart';
 import 'package:opendash_companion/scooter/projection_setup.dart';
+import 'package:opendash_companion/state/official_build.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/projection.dart';
 import 'package:opendash_companion/state/providers.dart';
@@ -157,12 +158,13 @@ void main() {
       remindsOfUpdates: true,
     );
 
-    Future<void> done(WidgetTester t, {Map<String, Release>? found, OperationState? op}) async {
+    Future<void> done(WidgetTester t, {Map<String, Release>? found, OperationState? op, bool offers = true}) async {
       await show(t, Builder(builder: (c) => Scaffold(body: Center(child: TextButton(
         onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const ProgressScreen())),
         child: const Text('open'),
       )))), overrides: [
         operationProvider.overrideWith(() => _Op(op ?? installed)),
+        catalogOffersProvider.overrideWithValue(offers),
         projectionReleasesProvider.overrideWith(() => _Found(found)),
         connectionProvider.overrideWith(() => _Shown(const ConnectionState())),
         httpProvider.overrideWithValue(MockClient((_) async => http.Response('', 404))),
@@ -201,6 +203,11 @@ void main() {
       );
       expect(find.byType(ProjectionSetupScreen), findsNothing);
     });
+
+    testWidgets('not from an unofficial build, which may not offer the list\'s apps', (t) async {
+      await done(t, found: {kOpenAutoId: _release(kOpenAutoId)}, offers: false);
+      expect(find.byType(ProjectionSetupScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+    });
   });
 }
-

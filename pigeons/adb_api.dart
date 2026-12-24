@@ -118,6 +118,10 @@ abstract class AdbHostApi {
 
   ApkInfo? inspectApk(String path);
 
+  /// The SHA-256 of each certificate this app is signed with, as installed,
+  /// lower-case hex; empty when Android does not say.
+  List<String> ownCertSha256();
+
   /// Whether Android lets this app hand an APK to the phone's installer.
   bool canInstallOnPhone();
   void openInstallPermission();

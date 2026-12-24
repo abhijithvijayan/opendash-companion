@@ -222,13 +222,14 @@ void main() {
       'theme:apex',
     ];
 
-    Future<List<String>> check(Prefs prefs, String list) async {
+    Future<List<String>> check(Prefs prefs, String list, {bool catalogOffers = true}) async {
       final sent = <String>[];
       await runUpdateCheck(
         prefs: prefs,
         client: serve(list),
         notify: (t, b) async => sent.add('$t|$b'),
         catalogKey: key,
+        catalogOffers: catalogOffers,
       );
       return sent;
     }
@@ -246,6 +247,13 @@ void main() {
         'New in OpenDash: Zzz|Install from Apps on your scooter.',
       ]);
       expect(await check(prefs, 'offered'), isEmpty);
+    });
+
+    test('an unofficial build announces no app, and counts it as seen', () async {
+      final prefs = await scooter();
+      await prefs.setSeenItemIds(offered.where((i) => i != 'zzz').toList());
+      expect(await check(prefs, 'offered', catalogOffers: false), isEmpty);
+      expect(prefs.seenItemIds, contains('zzz'));
     });
 
     test('un-hidden app notifies', () async {

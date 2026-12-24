@@ -24,6 +24,7 @@ Future<bool> runUpdateCheck({
   DateTime Function() now = DateTime.now,
   String catalogKey = kCatalogPublicKey,
   Future<void> Function(Release? latest)? deliver,
+  bool catalogOffers = true,
 }) async {
   try {
     if (!prefs.notifyUpdates) return true;
@@ -55,7 +56,7 @@ Future<bool> runUpdateCheck({
 
     // A dev build (build 0) never offers itself an update.
     if (kCompanionBuild == 0) {
-      await _announceNewApps(prefs, client, notify, catalogKey);
+      await _announceNewApps(prefs, client, notify, catalogKey, announce: catalogOffers);
       if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
       await _themeUpdates(prefs, client, notify);
       await deliver?.call(od is ReleaseFound ? od.release : null);
@@ -76,7 +77,7 @@ Future<bool> runUpdateCheck({
           required ? 'This update is needed to keep using the companion.' : 'Open the companion to update it.');
       await prefs.setLastNotifiedCompanion(coNotice.build);
     }
-    await _announceNewApps(prefs, client, notify, catalogKey);
+    await _announceNewApps(prefs, client, notify, catalogKey, announce: catalogOffers);
     if (notifyNotice != null) await notifyNotices(prefs, notifyNotice, now());
     await _themeUpdates(prefs, client, notify);
     await deliver?.call(od is ReleaseFound ? od.release : null);
@@ -93,15 +94,17 @@ Future<void> _announceNewApps(
   Prefs prefs,
   http.Client client,
   Future<void> Function(String title, String body) notify,
-  String catalogKey,
-) async {
+  String catalogKey, {
+  bool announce = true,
+}) async {
   try {
     // The headless isolate has not loaded the list; it starts from the kept one.
     await CompanionCatalog.load(prefs, publicKey: catalogKey);
     await CompanionCatalog.refresh(prefs, client, publicKey: catalogKey);
     final beta = prefs.betaUpdates ?? prefs.lastScooterBeta ?? false;
     final (:names, :seen, :apps, :themes, :seedBuild) = CompanionCatalog.newItems(prefs, beta: beta);
-    if (names.isNotEmpty) {
+    // An unofficial build offers none of them: they still count as seen.
+    if (announce && names.isNotEmpty) {
       final body = apps && themes
           ? 'On your scooter: Apps and Settings \u2192 Display.'
           : themes

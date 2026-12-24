@@ -532,6 +532,11 @@ interface AdbHostApi {
   fun setPrivateKey(pem: String?)
   fun hasImportedPrivateKey(): Boolean
   fun inspectApk(path: String): ApkInfo?
+  /**
+   * The SHA-256 of each certificate this app is signed with, as installed,
+   * lower-case hex; empty when Android does not say.
+   */
+  fun ownCertSha256(): List<String>
   /** Whether Android lets this app hand an APK to the phone's installer. */
   fun canInstallOnPhone(): Boolean
   fun openInstallPermission()
@@ -850,6 +855,21 @@ interface AdbHostApi {
             val pathArg = args[0] as String
             val wrapped: List<Any?> = try {
               listOf(api.inspectApk(pathArg))
+            } catch (exception: Throwable) {
+              AdbApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.ownCertSha256$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.ownCertSha256())
             } catch (exception: Throwable) {
               AdbApiPigeonUtils.wrapError(exception)
             }

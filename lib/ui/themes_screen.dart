@@ -10,12 +10,14 @@ import '../scooter/catalog.dart';
 import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/theme_handoff.dart';
+import '../state/official_build.dart';
 import '../state/providers.dart';
 import 'notice_cards.dart';
 import 'scooter_preview_screen.dart';
 import 'theme_picker.dart';
 import 'theme_send.dart' show offersWallpaperRemoval, removeOldWallpapers;
 import 'theme_store_card.dart';
+import 'unofficial_card.dart';
 import 'widgets.dart';
 
 class ThemesScreen extends ConsumerStatefulWidget {
@@ -76,6 +78,8 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
         : kDefaultTheme;
     final handsOver =
         takesHandoffs(release?.build) || takesHandoffs(status?.trustedBuild);
+    // A copy signed with another key gets none of the list's themes.
+    final offers = ref.watch(catalogOffersProvider);
 
     return Scaffold(
       bottomNavigationBar: bottomNavigationBar,
@@ -118,7 +122,9 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
             ),
             const SizedBox(height: 12),
             // Choosing, sending and rating come first: what the rider came for.
-            if (handsOver) ...[
+            if (!offers)
+              const UnofficialCompanionCard()
+            else if (handsOver) ...[
               ThemePicker(
                 status: status,
                 nextBuild: release?.build,
@@ -178,6 +184,21 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
                 ),
               ),
             ],
+            const SizedBox(height: 16),
+          ] else if (!offers) ...[
+            const UnofficialCompanionCard(),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const ValueKey('themes-connect'),
+              onPressed: connection.busy ? null : onConnect,
+              icon: const Icon(Icons.cable_rounded),
+              label: const Text('Connect to your scooter'),
+            ),
+            const SectionLabel('Get more themes'),
+            ThemeStoreCard(
+              onConnect: onConnectForEdit,
+              onManageScooter: onManageForEdit,
+            ),
             const SizedBox(height: 16),
           ] else ...[
             Text(

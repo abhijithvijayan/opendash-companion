@@ -9,10 +9,12 @@ import '../scooter/ids.dart';
 import '../scooter/known_apps.dart';
 import '../scooter/operations.dart';
 import '../state/notices.dart';
+import '../state/official_build.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
 import 'actions.dart';
 import 'install_app.dart';
+import 'unofficial_card.dart';
 import 'low_memory_card.dart';
 import 'release_notes_sheet.dart';
 import 'theme_picker.dart';
@@ -522,6 +524,11 @@ class _Body extends ConsumerWidget {
               icon: const Icon(Icons.delete_outline_rounded),
               label: const Text('Uninstall OpenDash'),
             ),
+          ],
+          // The list's apps (OpenAuto, OpenPlay) would be offered after OpenDash.
+          if (!ref.watch(catalogOffersProvider)) ...[
+            const SizedBox(height: 16),
+            const UnofficialCompanionCard(),
           ],
           const SectionLabel('Other apps on the scooter'),
           Text(

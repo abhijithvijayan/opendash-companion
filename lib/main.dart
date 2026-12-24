@@ -24,6 +24,7 @@ import 'report/app_log.dart';
 import 'scooter/catalog.dart';
 import 'state/auto_send.dart';
 import 'state/notices.dart';
+import 'state/official_build.dart';
 import 'state/prefs.dart';
 import 'state/providers.dart';
 import 'ui/ack_screen.dart';
@@ -46,9 +47,11 @@ void callbackDispatcher() {
       final api = AdbHostApi();
       final files = await api.filesDir();
       final log = AppLog(File('$files/logs/companion.log'));
+      final standing = await OfficialBuild.settle(pinned: kCompanionCertSha256, readOwn: api.ownCertSha256);
       return await runUpdateCheck(
         prefs: prefs,
         client: client,
+        catalogOffers: standing.allowed,
         notify: showUpdateNotification,
         notifyNotice: showNoticeNotification,
         deliver: (latest) => deliverInBackground(
@@ -98,6 +101,8 @@ Future<void> main() async {
   );
   // The log lives with the app's files: the temp directory is wiped on every update.
   final log = AppLog(File('${await AdbHostApi().filesDir()}/logs/companion.log'));
+  // A copy signed with another key is told to bring its own app list.
+  await OfficialBuild.settle(pinned: kCompanionCertSha256, readOwn: AdbHostApi().ownCertSha256, log: log.add);
   runApp(ProviderScope(
     overrides: [prefsProvider.overrideWithValue(prefs), appLogProvider.overrideWithValue(log)],
     child: const CompanionApp(),

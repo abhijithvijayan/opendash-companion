@@ -37,6 +37,16 @@ object ApkInspector {
         return ApkInfo(info.packageName, info.versionName ?: "", info.longVersionCode, sha, label, signer)
     }
 
+    /// The certificates (SHA-256) an installed package is signed with, empty
+    /// when Android gives none. Read from the installed package, not its file.
+    fun ownCerts(pm: PackageManager, pkg: String): List<String> {
+        val signing = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
+        val certs = if (signing.hasMultipleSigners()) signing.apkContentsSigners else signing.signingCertificateHistory
+        return certs.orEmpty().map { sig ->
+            MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+    }
+
     /// The CN of a DER certificate's subject, null when it has none.
     private fun commonName(der: ByteArray): String? {
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(der)) as X509Certificate
