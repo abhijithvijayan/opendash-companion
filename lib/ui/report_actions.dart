@@ -24,6 +24,24 @@ Future<void> openUrl(BuildContext context, WidgetRef ref, String url) async {
   }
 }
 
+/// What a rider sends when they share the project: one sentence and [link].
+String shareProjectText(String link) =>
+    "OpenDash: a free, open-source dashboard for the S1 scooter's screen, and its phone app. Get them here: $link";
+
+/// Opens Android's share sheet with the project's page (`links.project` of
+/// the catalogue in use), or says it couldn't. The log keeps only that it
+/// happened.
+Future<void> shareProject(BuildContext context, WidgetRef ref) async {
+  final page = CompanionCatalog.current.projectPage;
+  if (page == null) return;
+  ref.read(appLogProvider).add('shared the project link');
+  try {
+    await ref.read(hostApiProvider).shareText(shareProjectText(page), 'OpenDash');
+  } catch (_) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't open sharing.")));
+  }
+}
+
 /// Opens a new GitHub issue with the versions filled in, on OpenDash's
 /// repository or this app's, as the rider picks.
 Future<void> reportProblem(BuildContext context, WidgetRef ref) async {

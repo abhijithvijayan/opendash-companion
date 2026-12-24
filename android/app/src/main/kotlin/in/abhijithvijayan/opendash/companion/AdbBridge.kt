@@ -365,6 +365,14 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    override fun shareText(text: String, subject: String) {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text)
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+        context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /// FileProvider serves only cacheDir/<dir>/. Dart's temp directory is
     /// code_cache, outside it, so a file from there is copied in first.
     private fun shareable(file: File, dir: String): File {

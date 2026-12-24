@@ -540,6 +540,8 @@ interface AdbHostApi {
   fun filesDir(): String
   /** Opens Android's share sheet for a file in the app's cache. */
   fun shareFile(path: String, mimeType: String, subject: String)
+  /** Opens Android's share sheet for a line of plain text. */
+  fun shareText(text: String, subject: String)
 
   companion object {
     /** The codec used by AdbHostApi. */
@@ -931,6 +933,25 @@ interface AdbHostApi {
             val subjectArg = args[2] as String
             val wrapped: List<Any?> = try {
               api.shareFile(pathArg, mimeTypeArg, subjectArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              AdbApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.shareText$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            val subjectArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.shareText(textArg, subjectArg)
               listOf(null)
             } catch (exception: Throwable) {
               AdbApiPigeonUtils.wrapError(exception)
