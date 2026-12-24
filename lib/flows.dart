@@ -55,6 +55,33 @@ Future<void> clearDownloads(Directory dir) async {
   }
 }
 
+/// The work folders this app makes in [temp] (each step deletes its own),
+/// with the downloads folder's contents.
+const _tempPrefixes = ['app-install', 'live', 'opendash-'];
+
+/// At launch: what a kill mid-step left in [temp], a day old. Android
+/// clears the folder only on an update of this app.
+Future<int> sweepStaleTemp(Directory temp, {DateTime? now}) async {
+  final before = (now ?? DateTime.now()).subtract(const Duration(days: 1));
+  final downloads = Directory('${temp.path}/downloads');
+  var swept = 0;
+  try {
+    for (final e in [
+      if (downloads.existsSync()) ...downloads.listSync(),
+      ...temp.listSync().where((e) => _tempPrefixes.any(e.uri.pathSegments.lastWhere((s) => s.isNotEmpty).startsWith)),
+    ]) {
+      if (e.statSync().modified.isAfter(before)) continue;
+      try {
+        await e.delete(recursive: true);
+        swept++;
+      } catch (_) {}
+    }
+  } on FileSystemException {
+    // Best effort: the next launch tries again.
+  }
+  return swept;
+}
+
 (OpStep, StepAction) _download(
   http.Client client,
   Release r,

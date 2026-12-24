@@ -847,4 +847,25 @@ void main() {
       expect(accessFallbackFor(ProvisionOutcome.ok), AccessFallback.copyKey);
     },
   );
+
+  test('the launch sweep takes what an unfinished step left a day ago, nothing newer or not ours', () async {
+    final temp = await Directory.systemTemp.createTemp('sweep-test');
+    addTearDown(() => temp.delete(recursive: true));
+    final now = DateTime.now().add(const Duration(days: 2));
+    final oldApk = File('${temp.path}/downloads/o.apk')..createSync(recursive: true);
+    final oldLink = Directory('${temp.path}/opendash-link-abc')..createSync();
+    File('${oldLink.path}/link.apk').createSync();
+    final oldInstall = Directory('${temp.path}/app-installxyz')..createSync();
+    final other = Directory('${temp.path}/flutter_engine')..createSync();
+    expect(await sweepStaleTemp(temp, now: now), 3);
+    expect(oldApk.existsSync(), isFalse);
+    expect(oldLink.existsSync(), isFalse);
+    expect(oldInstall.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
+    expect(Directory('${temp.path}/downloads').existsSync(), isTrue);
+
+    final fresh = File('${temp.path}/downloads/n.apk')..createSync();
+    expect(await sweepStaleTemp(temp), 0);
+    expect(fresh.existsSync(), isTrue);
+  });
 }
