@@ -235,7 +235,7 @@ OpenDash Companion is provided **as is**, without warranty of any kind, and you 
 - Use it only on a scooter you own, or with the owner's permission, and only while the scooter is parked.
 - The authors and contributors are not liable for any damage to your scooter, injury, loss, fine, or any other consequence of using it.
 
-It contains no code, firmware, images or fonts from Ola Electric. The font used is [Archivo](https://fonts.google.com/specimen/Archivo), under the SIL Open Font License.
+It contains no code, firmware, images or fonts from Ola Electric. The font used is [Archivo](https://fonts.google.com/specimen/Archivo), under the SIL Open Font License. The live view bundles [scrcpy](https://github.com/Genymobile/scrcpy)'s server unchanged, under the Apache License 2.0.
 
 ## Trademarks
 

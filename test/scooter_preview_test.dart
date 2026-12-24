@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/report/app_log.dart';
+import 'package:opendash_companion/scooter/live_view.dart';
 import 'package:opendash_companion/scooter/parse.dart';
 import 'package:opendash_companion/state/prefs.dart';
 import 'package:opendash_companion/state/providers.dart';
@@ -14,6 +15,7 @@ import 'package:opendash_companion/ui/scooter_preview_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_adb.dart';
+import 'fake_live_video.dart';
 
 /// A 1280x768 PNG header: all the preview reads of it.
 Uint8List _png() {
@@ -32,7 +34,11 @@ FakeAdb _adb() => FakeAdb(
       : null,
 );
 
-Future<FakeAdb> _show(WidgetTester t, RestartCheck check) async {
+Future<FakeAdb> _show(WidgetTester t, RestartCheck check, {FakeLiveVideo? video, RestartCheck Function()? checkNow}) async {
+  // A phone held upright, so the page's text below the picture is built.
+  t.view.physicalSize = const Size(1080, 2400);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
   final tmp = Directory.systemTemp.createTempSync('preview-test');
   addTearDown(() => tmp.deleteSync(recursive: true));
   SharedPreferences.setMockInitialValues({});
@@ -43,13 +49,14 @@ Future<FakeAdb> _show(WidgetTester t, RestartCheck check) async {
     adbProvider.overrideWithValue(adb),
     pauseProvider.overrideWithValue((d) async {}),
     appLogProvider.overrideWithValue(AppLog(File('${tmp.path}/log'))),
+    liveVideoProvider.overrideWithValue(video ?? FakeLiveVideo()),
   ]);
   addTearDown(container.dispose);
   await t.runAsync(() => container.read(connectionProvider.notifier).connect('10.1.1.5'));
   adb.log.clear();
   await t.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: MaterialApp(home: ScooterPreviewScreen(check: (_) async => check)),
+    child: MaterialApp(home: ScooterPreviewScreen(check: (_) async => checkNow?.call() ?? check)),
   ));
   await t.pump();
   await t.pump();
@@ -112,5 +119,119 @@ void main() {
     expect(adb.log.where((c) => c.startsWith('screencap')), hasLength(1));
     await t.pump(const Duration(seconds: 20));
     expect(adb.log.where((c) => c.startsWith('screencap')), hasLength(1));
+  });
+
+  group('live view', () {
+    Iterable<String> cleanups(FakeAdb adb) => adb.log.where((c) => c == kLiveCleanup);
+
+    testWidgets('parked: Live streams, and stops when the app goes away', (t) async {
+      final video = FakeLiveVideo();
+      var checks = 0;
+      final adb = await _show(t, _parked, video: video, checkNow: () {
+        checks++;
+        return _parked;
+      });
+      expect(video.log, isEmpty, reason: 'never without the rider asking');
+      await t.tap(find.byKey(const ValueKey('preview-live')));
+      await t.pump();
+      await t.pump();
+      expect(adb.pushed.keys, [kLiveJar]);
+      expect(video.log, [startsWith('start scrcpy_')]);
+      expect(find.byKey(const ValueKey('preview-live-video')), findsOneWidget);
+      expect(find.byType(Texture), findsOneWidget);
+
+      // While live, the still is not captured; the parked check goes on.
+      final shots = adb.log.where((c) => c.startsWith('screencap')).length;
+      final checked = checks;
+      await t.pump(const Duration(seconds: 11));
+      await t.pump();
+      expect(adb.log.where((c) => c.startsWith('screencap')), hasLength(shots));
+      expect(checks, checked + 2);
+
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      expect(video.log, hasLength(1), reason: 'a shade over the app keeps it');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump();
+      await t.pump();
+      expect(video.log.last, 'stop');
+      expect(cleanups(adb), isNotEmpty);
+
+      // Back in front, the check runs again and it comes back.
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.pump();
+      await t.pump();
+      expect(video.log.where((l) => l.startsWith('start')), hasLength(2));
+
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      expect(video.log.last, 'stop');
+    });
+
+    testWidgets('stops, and turns off, when OpenDash stops saying parked', (t) async {
+      final video = FakeLiveVideo();
+      var check = _parked;
+      final adb = await _show(t, _parked, video: video, checkNow: () => check);
+      await t.tap(find.byKey(const ValueKey('preview-live')));
+      await t.pump();
+      await t.pump();
+      expect(video.log, hasLength(1));
+      check = _moving;
+      await t.pump(const Duration(seconds: 6));
+      await t.pump();
+      await t.pump();
+      expect(video.log.last, 'stop');
+      expect(cleanups(adb), isNotEmpty);
+      expect(find.byKey(const ValueKey('preview-live-video')), findsNothing);
+      expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('preview-live'))).value, isFalse);
+      // Parked again: it stays off until the rider asks.
+      check = _parked;
+      await t.pump(const Duration(seconds: 6));
+      await t.pump();
+      expect(video.log.where((l) => l.startsWith('start')), hasLength(1));
+    });
+
+    testWidgets('not parked or unknown: Live cannot be turned on', (t) async {
+      final video = FakeLiveVideo();
+      await _show(t, RestartCheck.unknown, video: video);
+      expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('preview-live'))).onChanged, isNull);
+      await t.tap(find.byKey(const ValueKey('preview-live')));
+      await t.pump();
+      expect(video.log, isEmpty);
+    });
+
+    testWidgets('a failed start keeps the still and says so', (t) async {
+      final video = FakeLiveVideo()..failWith = const LiveFailure('decoder');
+      final adb = await _show(t, _parked, video: video);
+      await t.tap(find.byKey(const ValueKey('preview-live')));
+      await t.pump();
+      await t.pump();
+      expect(find.byKey(const ValueKey('preview-live-error')), findsOneWidget);
+      expect(cleanups(adb), isNotEmpty);
+      expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('preview-live'))).value, isFalse);
+      final shots = adb.log.where((c) => c.startsWith('screencap')).length;
+      await t.pump(const Duration(seconds: 6));
+      await t.pump();
+      expect(adb.log.where((c) => c.startsWith('screencap')).length, shots + 1);
+    });
+
+    testWidgets('a stream that ends by itself is cleaned up and falls back to the still', (t) async {
+      final video = FakeLiveVideo();
+      final adb = await _show(t, _parked, video: video);
+      await t.tap(find.byKey(const ValueKey('preview-live')));
+      await t.pump();
+      await t.pump();
+      adb.log.clear();
+      video.endedWith!('ended');
+      await t.pump();
+      await t.pump();
+      expect(cleanups(adb), hasLength(1));
+      expect(find.byKey(const ValueKey('preview-live-video')), findsNothing);
+      expect(find.byKey(const ValueKey('preview-live-error')), findsOneWidget);
+    });
   });
 }

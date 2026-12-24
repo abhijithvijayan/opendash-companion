@@ -40,6 +40,9 @@ flutter:
     - assets/fonts/OFL-BarlowCondensed.txt
     - assets/fonts/OFL-ChakraPetch.txt
     - assets/licenses/
+    # Genymobile's scrcpy-server for the live view (Apache-2.0), checked by
+    # kScrcpySha256 in lib/scooter/live_view.dart.
+    - assets/scrcpy/
     - assets/themes/
     - assets/theme-templates/
   fonts:

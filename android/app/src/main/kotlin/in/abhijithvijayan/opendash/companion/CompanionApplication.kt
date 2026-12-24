@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 /// too. Each engine gets its own bridge and its own connection.
 class CompanionApplication : Application() {
     private val bridges = ConcurrentHashMap<FlutterPluginBinding, AdbBridge>()
+    private val lives = ConcurrentHashMap<FlutterPluginBinding, LiveBridge>()
 
     override fun onCreate() {
         super.onCreate()
@@ -22,10 +23,15 @@ class CompanionApplication : Application() {
                 val b = AdbBridge(binding.applicationContext, AdbEvents(binding.binaryMessenger))
                 bridges[binding] = b
                 AdbHostApi.setUp(binding.binaryMessenger, b)
+                lives[binding] = LiveBridge(binding.textureRegistry, LiveEvents(binding.binaryMessenger), b::connection).also {
+                    LiveHostApi.setUp(binding.binaryMessenger, it)
+                }
             }
 
             override fun detached(binding: FlutterPluginBinding) {
                 AdbHostApi.setUp(binding.binaryMessenger, null)
+                LiveHostApi.setUp(binding.binaryMessenger, null)
+                lives.remove(binding)?.stop()
                 bridges.remove(binding)?.disconnect()
             }
         })

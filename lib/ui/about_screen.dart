@@ -199,6 +199,13 @@ class AboutScreen extends ConsumerWidget {
                 link(Icons.terminal_rounded, 'Kadb', 'adb in Kotlin, by flyfishxu. Apache 2.0', 'https://github.com/flyfishxu/Kadb'),
                 const Divider(indent: 56),
                 link(
+                  Icons.cast_rounded,
+                  'scrcpy',
+                  "The live view's screen server, by Genymobile. Apache 2.0",
+                  'https://github.com/Genymobile/scrcpy',
+                ),
+                const Divider(indent: 56),
+                link(
                   Icons.text_fields_rounded,
                   'Archivo',
                   'The typeface, by Omnibus-Type. SIL Open Font License',
