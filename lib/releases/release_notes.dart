@@ -12,14 +12,19 @@ class ReleaseNoteSection {
 const companionReleaseNotes = <String, List<ReleaseNoteSection>>{
   // What changed since 0.5.9.
   '0.5.10': [
+    ReleaseNoteSection('Connecting', [
+      'Connecting to the scooter is quicker: it no longer waits for every app to be checked, and it shows which step it is on.',
+      'Apps on the scooter are checked in the background. Until then they say Not checked yet.',
+    ]),
+    ReleaseNoteSection('Share logs', [
+      'Logs come over from the scooter compressed, which is much faster, with how much is done and a Cancel button.',
+      'Share logs can add the logs of OpenAuto and OpenPlay, to help when a phone does not connect.',
+    ]),
     ReleaseNoteSection('Apps', [
       "A new Apps tab: browse OpenDash's apps and the catalogue, install, update and remove, and connect only when you do.",
     ]),
     ReleaseNoteSection('After installing OpenDash', [
       'The OpenAuto and OpenPlay step installs the newest versions, and no longer fails right after OpenDash is installed.',
-    ]),
-    ReleaseNoteSection('Share logs', [
-      'Share logs can add the logs of OpenAuto and OpenPlay, to help when a phone does not connect.',
     ]),
   ],
   // What changed since 0.5.8.
