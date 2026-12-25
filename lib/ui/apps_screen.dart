@@ -54,12 +54,13 @@ class _AppsScreenState extends ConsumerState<AppsScreen> {
   Widget build(BuildContext context) {
     // New apps to look up once the scooter says what it has.
     ref.listen(appsSectionsProvider, (prev, next) {
-      if (prev?.connected != next.connected || prev?.installed != next.installed) _lookUp();
+      if (prev?.connected != next.connected || prev?.installed != next.installed || prev?.checking != next.checking) _lookUp();
     });
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final s = ref.watch(appsSectionsProvider);
     final conn = ref.watch(connectionProvider);
+    final check = ref.watch(appCheckProvider);
     final busy = conn.busy || (ref.watch(operationProvider)?.running ?? false);
     final muted = t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.4);
     final warned = [for (final n in s.needsYou) if (n.kind == NeedsKind.flagged) n.app];
@@ -145,12 +146,17 @@ class _AppsScreenState extends ConsumerState<AppsScreen> {
               if (s.needsYou.isNotEmpty) ...[
                 const SectionLabel('Needs you'),
                 if (warned.isNotEmpty) ...[
-                  _CleanUp(warned: warned, helper: helper, busy: busy),
+                  _CleanUp(warned: warned, helper: helper, busy: busy || s.checking),
                   const SizedBox(height: 12),
                 ],
                 _Group(children: [for (final n in s.needsYou) _NeedsRow(item: n, busy: busy)]),
               ],
               SectionLabel('On your scooter · ${s.onScooter.length}'),
+              if (check != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                  child: Text('Checking who signed them, ${check.done} of ${check.total}', key: const ValueKey('apps-checking'), style: muted),
+                ),
               if (s.onScooter.isEmpty)
                 Card(
                   child: ListTile(
@@ -539,6 +545,9 @@ class _CleanUp extends ConsumerWidget {
   }
 }
 
+/// Of an app whose signer is still to be read.
+const kNotCheckedYet = 'Not checked yet';
+
 /// The short line under an installed app: who made it, its version, and
 /// what OpenDash says of it.
 List<String> _installedFacts(OtherApp a, CatalogApp? app, AppUpdate? update, {String? label}) => [
@@ -550,7 +559,10 @@ List<String> _installedFacts(OtherApp a, CatalogApp? app, AppUpdate? update, {St
   // Named by this phone: the package says which app it is.
   if (app == null && label != null) a.package,
   a.versionName ?? 'Unknown version',
-  if (update != null) 'update to ${update.release.version}' else if (app?.installable != null && a.versionName != null) 'up to date',
+  if (update != null)
+    'update to ${update.release.version}'
+  else if (!a.checking && app?.installable != null && a.versionName != null)
+    'up to date',
 ];
 
 class _InstalledRow extends ConsumerWidget {
@@ -567,7 +579,7 @@ class _InstalledRow extends ConsumerWidget {
     final update = ref.watch(appsSectionsProvider).updates.where((u) => u.app.package == a.package).firstOrNull;
     final known = knownApps[a.package];
     final held = known != null && !known.revoked && known.badVersion(a.versionName);
-    final ours = a.isHelper || a.package == kLinkEnginePackage || (a.fromOpenDashDeveloper && a.signer == SignerCheck.genuine);
+    final ours = (a.isHelper && !a.checking) || a.package == kLinkEnginePackage || (a.fromOpenDashDeveloper && a.signer == SignerCheck.genuine);
     final focused = _focused(context, ref, a);
     return _Row(
       key: ValueKey('other-app-${a.package}'),
@@ -576,7 +588,13 @@ class _InstalledRow extends ConsumerWidget {
       title: _nameOf(a, ref),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_installedFacts(a, entry, update, label: _labelOf(a, ref)).join(' · ')),
-        if (a.standing == AppStanding.unchecked)
+        if (a.checking)
+          Text(
+            kNotCheckedYet,
+            key: ValueKey('checking-${a.package}'),
+            style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          )
+        else if (a.standing == AppStanding.unchecked)
           Text(
             'Not checked by OpenDash',
             key: ValueKey('unchecked-${a.package}'),
@@ -642,6 +660,8 @@ class AppPage extends ConsumerWidget {
     final signer = installed?.signer;
     final checked = installed != null && (installed.flag != null || signer == SignerCheck.mismatch)
         ? null
+        : installed != null && installed.checking
+        ? kNotCheckedYet
         : app == null
         ? (installed != null && installed.fromOpenDashDeveloper && signer == SignerCheck.genuine ? "Signed by OpenDash's developer" : null)
         : app.fromOpenDash

@@ -169,7 +169,7 @@ void main() {
       ('com.brave.browser', SignerCheck.mismatch),
       ('com.example.mod', null),
     ]);
-    expect(adb.log.where((c) => c.contains('com.example.mod')), ['dumpsys package com.example.mod']);
+    expect(adb.log.where((c) => c.contains('com.example.mod') && !c.startsWith('for p in ')), ['dumpsys package com.example.mod']);
   });
 
   test("an app under OpenDash's developer's name is checked against OpenDash's key; the helper is listed, apart", () async {

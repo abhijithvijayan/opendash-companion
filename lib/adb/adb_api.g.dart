@@ -523,6 +523,27 @@ class AdbHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
+  /// Shows the scooter's own "allow this phone?" prompt, when it has one:
+  /// for a scooter that refused the key and can't be set up. True when adb
+  /// answered, so the rider allowed it while this waited.
+  Future<bool> askToAllow(String host, int port) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.askToAllow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[host, port]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
   /// Asks the scooter's gRPC service to accept this phone's adb key.
   Future<ProvisionReply> provision(String host) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.provision$pigeonVar_messageChannelSuffix';
@@ -646,6 +667,49 @@ class AdbHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[remotePath, localPath]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Copies a log from the head unit while saying how much has come over
+  /// ([AdbEvents.logProgress]), and answers its size on the phone. With
+  /// [gzipCommand], a line that writes the file to its output as gzip, that
+  /// is what comes over, unpacked and checked here; without, [remotePath] is
+  /// copied as it is. Fails with 'bad_gzip' when what came is not whole
+  /// gzip, 'stalled' when nothing came for a while, 'cancelled' after
+  /// [cancelLog]. None of the three costs the connection.
+  Future<int> copyLog(String remotePath, String localPath, String? gzipCommand) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.copyLog$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[remotePath, localPath, gzipCommand]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// Stops [copyLog] where it is.
+  Future<void> cancelLog() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.opendash_companion.AdbHostApi.cancelLog$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
         pigeonVar_replyList,
@@ -899,6 +963,12 @@ abstract class AdbEvents {
 
   void installProgress(int sent, int total);
 
+  /// The bytes [AdbHostApi.copyLog] has written on the phone so far.
+  void logProgress(int bytes);
+
+  /// [AdbHostApi.connect] found the scooter and is signing in.
+  void connectSigningIn();
+
   static void setUp(AdbEvents? api, {
     BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
@@ -918,6 +988,46 @@ abstract class AdbEvents {
           final int arg_total = args[1]! as int;
           try {
             api.installProgress(arg_sent, arg_total);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.opendash_companion.AdbEvents.logProgress$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final int arg_bytes = args[0]! as int;
+          try {
+            api.logProgress(arg_bytes);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.opendash_companion.AdbEvents.connectSigningIn$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.connectSigningIn();
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

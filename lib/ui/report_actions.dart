@@ -88,7 +88,7 @@ Future<void> reportProblem(BuildContext context, WidgetRef ref) async {
 
 /// A modal "working" dialog whose text can change, closed exactly once.
 class _Busy {
-  _Busy(BuildContext context, String text) : _nav = Navigator.of(context, rootNavigator: true), label = ValueNotifier(text) {
+  _Busy(BuildContext context, String text, {VoidCallback? onCancel}) : _nav = Navigator.of(context, rootNavigator: true), label = ValueNotifier(text) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -104,6 +104,9 @@ class _Busy {
               ),
             ],
           ),
+          actions: onCancel == null
+              ? null
+              : [TextButton(key: const ValueKey('busy-cancel'), onPressed: onCancel, child: const Text('Cancel'))],
         ),
       ),
     );
@@ -242,7 +245,10 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
   }
   if (!context.mounted) return;
 
-  final busy = _Busy(context, 'Collecting logs…');
+  final cancel = LogCancel();
+  final busy = _Busy(context, 'Collecting logs…', onCancel: cancel.cancel);
+  // The link is for the logs now.
+  final connection = ref.read(connectionProvider.notifier)..holdAppCheck();
   final LogBundle bundle;
   try {
     final status = conn.status;
@@ -253,19 +259,24 @@ Future<void> shareLogs(BuildContext context, WidgetRef ref) async {
       remote: remote,
       kinds: kinds,
       summary: ['OpenDash Companion: ${versionLabel()}', if (status != null) describeStatus(status)].join('\n'),
-      onProgress: (done, total) {
-        if (total > 0) busy.label.value = 'Collecting logs… $done of $total';
-      },
+      onProgress: (p) => busy.label.value = p.label,
+      cancel: cancel,
     );
+  } on LogShareCancelled {
+    busy.close();
+    appLog.add('log share: cancelled');
+    return;
   } catch (e) {
     busy.close();
     messenger.showSnackBar(SnackBar(content: Text("Couldn't collect the logs: $e")));
     return;
+  } finally {
+    connection.resumeAppCheck();
   }
   busy.close();
   if (bundle.failed > 0) {
     messenger.showSnackBar(
-      SnackBar(content: Text("${bundle.failed} file${bundle.failed == 1 ? '' : 's'} couldn't be read from the scooter and were left out.")),
+      SnackBar(content: Text("${bundle.failed} file${bundle.failed == 1 ? '' : 's'} couldn't be read from the scooter and were left out. summary.txt in the zip says which.")),
     );
   }
   try {

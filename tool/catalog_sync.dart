@@ -1,5 +1,6 @@
 // Brings OpenDash's code this app shares into it: verbatim copies of its
-// lib/models/catalog_format.dart and lib/services/firmware_block.dart, and
+// lib/models/catalog_format.dart, lib/services/firmware_block.dart and
+// lib/services/services_config_file.dart, and
 // lib/scooter/catalog_bundled.g.dart from its catalog/catalog.json, so both
 // apps start from the same files. Run from this repo's root after either
 // changes:
@@ -17,6 +18,8 @@ const _bundled = 'lib/scooter/catalog_bundled.g.dart';
 const _verbatim = {
   'lib/models/catalog_format.dart': 'lib/scooter/catalog_format.dart',
   'lib/services/firmware_block.dart': 'lib/scooter/firmware_block.dart',
+  // Only because the one above imports it.
+  'lib/services/services_config_file.dart': 'lib/scooter/services_config_file.dart',
 };
 
 void main(List<String> args) {

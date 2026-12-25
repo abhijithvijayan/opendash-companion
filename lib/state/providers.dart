@@ -158,9 +158,91 @@ class ConnectionState {
   bool get connected => outcome == ConnectOutcome.ok;
 }
 
+/// What connecting is doing now, in the order it is done.
+enum ConnectStep {
+  finding('Finding the scooter'),
+  signingIn('Signing in'),
+
+  /// Only when the scooter doesn't know this phone's key.
+  access('Setting up access'),
+  reading('Reading OpenDash'),
+  apps('Reading the apps');
+
+  const ConnectStep(this.label);
+  final String label;
+}
+
+/// The step connecting is on; [done] of [total] apps on [ConnectStep.apps].
+/// [setUp]: access was set up on the way.
+typedef ConnectProgress = ({ConnectStep step, int done, int total, bool setUp});
+
+class ConnectProgressNotifier extends Notifier<ConnectProgress?> {
+  @override
+  ConnectProgress? build() => null;
+
+  final _clock = Stopwatch();
+  final _took = <String>[];
+
+  /// Starts at the first step.
+  void begin() {
+    _took.clear();
+    _clock
+      ..reset()
+      ..start();
+    state = (step: ConnectStep.finding, done: 0, total: 0, setUp: false);
+  }
+
+  void to(ConnectStep step, {int done = 0, int total = 0}) {
+    final now = state;
+    if (now == null) return;
+    if (now.step != step) _lap(now.step);
+    state = (step: step, done: done, total: total, setUp: now.setUp || step == ConnectStep.access);
+  }
+
+  void _lap(ConnectStep step) {
+    _took.add('${step.name} ${seconds(_clock.elapsed)}');
+    _clock.reset();
+  }
+
+  /// How long each step took, for the app's log; null when none was begun.
+  String? end() {
+    final now = state;
+    if (now == null) return null;
+    _lap(now.step);
+    _clock.stop();
+    state = null;
+    return _took.join(', ');
+  }
+}
+
+final connectProgressProvider = NotifierProvider<ConnectProgressNotifier, ConnectProgress?>(ConnectProgressNotifier.new);
+
+/// How many of the scooter's apps have had their signer read, while that
+/// goes on behind the connected screen; null when nothing is being read.
+class AppCheckNotifier extends Notifier<({int done, int total})?> {
+  @override
+  ({int done, int total})? build() => null;
+
+  void show(int done, int total) => state = (done: done, total: total);
+  void clear() => state = null;
+}
+
+final appCheckProvider = NotifierProvider<AppCheckNotifier, ({int done, int total})?>(AppCheckNotifier.new);
+
 class ConnectionNotifier extends Notifier<ConnectionState> {
   @override
   ConnectionState build() => const ConnectionState();
+
+  /// Goes up with every connect and disconnect. Work begun under an earlier
+  /// one still ends in its own time, and must change nothing then: a connect
+  /// the rider cancelled used to come back by itself.
+  int _dialled = 0;
+
+  /// The same for reading the apps' signers ([_checkApps]).
+  int _check = 0;
+
+  /// A status whose apps are still to be checked.
+  StatusRead? _unchecked;
 
   Adb get _adb => ref.read(adbProvider);
 
@@ -199,11 +281,18 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     bool manual = false,
     bool skipProvision = false,
   }) async {
+    final mine = ++_dialled;
+    bool gone() => mine != _dialled || !ref.mounted;
+    holdAppCheck();
+    _unchecked = null;
+    final progress = ref.read(connectProgressProvider.notifier)..begin();
     final typedMac = parseMac(host);
     if (typedMac != null) {
       state = ConnectionState(host: host.trim(), busy: true, note: 'Looking for the scooter with this MAC address…');
       final found = await ref.read(macLookupProvider)(typedMac);
+      if (gone()) return;
       if (found == null) {
+        progress.end();
         _log('connect by MAC: nothing answered');
         state = ConnectionState(
           host: host.trim(),
@@ -223,6 +312,9 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
         : (host.contains(':') ? 'scooter (IPv6)' : 'scooter');
     _mac = mac ?? macFromLinkLocal(host);
     state = ConnectionState(host: host, busy: true);
+    _adb.onSigningIn = () {
+      if (!gone() && ref.read(connectProgressProvider)?.step == ConnectStep.finding) progress.to(ConnectStep.signingIn);
+    };
     try {
       // A scooter this phone has been on accepted its key then: asking again
       // means it restarted and lost it.
@@ -238,13 +330,20 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
         host,
         busyWaits: _whileBusy,
         allowProvision: !skipProvision,
-        onProvision: () => state = ConnectionState(
-          host: host,
-          busy: true,
-          note: known ? _settingUpAgain : _settingUp,
-        ),
+        stop: gone,
+        onProvision: () {
+          if (gone()) return;
+          progress.to(ConnectStep.access);
+          state = ConnectionState(
+            host: host,
+            busy: true,
+            note: known ? _settingUpAgain : _settingUp,
+          );
+        },
       );
+      if (gone()) return;
       if (r.outcome == ConnectOutcome.ok) {
+        progress.to(ConnectStep.reading);
         state = ConnectionState(
           host: host,
           outcome: ConnectOutcome.ok,
@@ -274,12 +373,18 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
         );
       }
     } catch (e) {
+      if (gone()) return;
       _log('connect $_label failed: ${e.runtimeType}: ${maskAddresses('$e')}');
       state = ConnectionState(
         host: host,
         outcome: ConnectOutcome.unreachable,
         error: '$e',
       );
+    } finally {
+      if (!gone()) {
+        _adb.onSigningIn = null;
+        if (progress.end() case final took?) _log('connect steps: $took');
+      }
     }
   }
 
@@ -300,16 +405,20 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       (o) => o == ConnectOutcome.busy,
       stop,
     );
-    if (outcome != ConnectOutcome.unauthorized) {
+    if (outcome != ConnectOutcome.unauthorized || (stop?.call() ?? false)) {
       return (outcome: outcome, provision: null);
     }
-    if (!allowProvision) return (outcome: outcome, provision: null);
+    if (!allowProvision) {
+      return (outcome: await _asked(host, outcome, stop), provision: null);
+    }
     onProvision?.call();
     final (prov, detail) = await _adb.provision(host);
     _log(
       'provision $_label: ${prov.name}${prov == ProvisionOutcome.ok || detail == null ? '' : ' (${maskAddresses(detail)})'}',
     );
-    if (prov != ProvisionOutcome.ok) return (outcome: outcome, provision: prov);
+    if (prov != ProvisionOutcome.ok) {
+      return (outcome: await _asked(host, outcome, stop), provision: prov);
+    }
     if (detail != null && detail.isNotEmpty && detail != 'mfg') {
       await ref.read(prefsProvider).setPriorScooterMode(_mac ?? host, detail);
     }
@@ -322,6 +431,14 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       stop,
     );
     return (outcome: outcome, provision: prov);
+  }
+
+  /// A scooter that refused the key and wasn't set up can still ask its rider
+  /// itself: it is made to, and dialled again when they allowed this phone.
+  Future<ConnectOutcome> _asked(String host, ConnectOutcome refused, bool Function()? stop) async {
+    if (stop?.call() ?? false) return refused;
+    if (!await _adb.askToAllow(host) || (stop?.call() ?? false)) return refused;
+    return _dial(host, 'reconnect', const [], (_) => false, stop);
   }
 
   /// Tries again after each of [waits] while [retry] says the outcome may
@@ -350,6 +467,7 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
         break;
       }
       await ref.read(pauseProvider)(Duration(seconds: seconds));
+      if (stop?.call() ?? false) break;
       outcome = await attempt();
     }
     return outcome;
@@ -392,15 +510,23 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   Future<void> refresh() async {
     final host = state.host;
     if (host == null || !state.connected) return;
+    final mine = _dialled;
+    bool gone() => mine != _dialled || !ref.mounted;
+    holdAppCheck();
+    _unchecked = null;
     state = ConnectionState(
       host: host,
       outcome: state.outcome,
       status: state.status,
       busy: true,
     );
+    final times = LineTimes();
     try {
-      final status = await _readStatus();
+      final read = await _readStatus(times);
+      if (gone()) return;
+      final status = read.status;
       _log(describeStatus(status));
+      _log('status times: $times');
       state = ConnectionState(
         host: host,
         outcome: ConnectOutcome.ok,
@@ -418,8 +544,15 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
       for (final note in spent) {
         unawaited(ref.read(clearUpdateNoteProvider)(note));
       }
-      await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
+      if (gone()) return;
+      if (read.pending == 0) {
+        await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
+      } else {
+        _unchecked = read;
+        resumeAppCheck();
+      }
     } on ScooterNotReady {
+      if (gone()) return;
       _log("status: the scooter's package manager isn't answering yet");
       state = ConnectionState(
         host: host,
@@ -428,9 +561,11 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
             'The scooter is still starting. Give it a moment, then reconnect.',
       );
     } on AdbFailure catch (e) {
+      if (gone()) return;
       _log(
         'status read failed: ${e.message}${e.cause == null ? '' : ' [${maskAddresses(e.cause!)}]'}',
       );
+      _log('status times: $times');
       state = ConnectionState(
         host: host,
         outcome: ConnectOutcome.unreachable,
@@ -440,15 +575,76 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
   }
 
   /// A scooter that has just restarted answers adb before Android is up.
-  Future<ScooterStatus> _readStatus() async {
+  Future<StatusRead> _readStatus(LineTimes times) async {
+    final mine = _dialled;
+    Future<StatusRead> read() => readScooter(
+      _adb,
+      prefs: ref.read(prefsProvider),
+      times: times,
+      stopped: () => mine != _dialled || !ref.mounted,
+      onApps: (done, total) {
+        if (mine == _dialled && ref.mounted) {
+          ref.read(connectProgressProvider.notifier).to(ConnectStep.apps, done: done, total: total);
+        }
+      },
+    );
     for (final seconds in _whileBusy) {
       try {
-        return await readStatus(_adb, prefs: ref.read(prefsProvider));
+        return await read();
       } on ScooterNotReady {
         await ref.read(pauseProvider)(Duration(seconds: seconds));
+        if (mine != _dialled) rethrow;
       }
     }
-    return readStatus(_adb, prefs: ref.read(prefsProvider));
+    return read();
+  }
+
+  /// Leaves the apps' signers unread for now: something the rider started
+  /// has the link to itself, and a check that times out must not drop it.
+  /// The apps stay "checking" until [resumeAppCheck].
+  void holdAppCheck() {
+    _check++;
+    ref.read(appCheckProvider.notifier).clear();
+  }
+
+  /// Reads the signers still to be read of the status shown, if any.
+  void resumeAppCheck() {
+    final read = _unchecked;
+    if (read == null || !state.connected || state.busy) return;
+    if (!identical(state.status?.read, read.status.read)) return;
+    if (ref.read(operationProvider)?.running ?? false) return;
+    unawaited(_checkApps(read));
+  }
+
+  Future<void> _checkApps(StatusRead read) async {
+    final mine = ++_check;
+    bool stopped() => mine != _check || !ref.mounted;
+    final times = LineTimes();
+    final clock = Stopwatch()..start();
+    try {
+      final status = await checkApps(
+        _adb,
+        read,
+        prefs: ref.read(prefsProvider),
+        times: times,
+        stopped: stopped,
+        onApps: (done, total) {
+          if (!stopped()) ref.read(appCheckProvider.notifier).show(done, total);
+        },
+      );
+      if (status == null || stopped()) return;
+      _unchecked = null;
+      ref.read(appCheckProvider.notifier).clear();
+      state = ConnectionState(host: state.host, outcome: ConnectOutcome.ok, status: status);
+      _log('apps checked: ${read.pending} in ${seconds(clock.elapsed)}: $times');
+      await ref.read(phoneNoticesProvider.notifier).sync(status, _adb);
+    } on AdbFailure catch (e) {
+      if (stopped()) return;
+      ref.read(appCheckProvider.notifier).clear();
+      _log('app check failed: ${e.message}${e.cause == null ? '' : ' [${maskAddresses(e.cause!)}]'}');
+      _unchecked = null;
+      state = ConnectionState(host: state.host, outcome: ConnectOutcome.unreachable, error: e.message);
+    }
   }
 
   /// Before something is sent: [connected] only flips after a command fails,
@@ -529,6 +725,11 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
 
   Future<void> disconnect({bool restarting = false}) async {
     _log('disconnect');
+    _dialled++;
+    holdAppCheck();
+    _unchecked = null;
+    _adb.onSigningIn = null;
+    if (ref.read(connectProgressProvider.notifier).end() case final took?) _log('connect stopped after: $took');
     state = restarting
         ? ConnectionState(
             host: state.host,
@@ -744,6 +945,7 @@ class OperationNotifier extends Notifier<OperationState?> {
 
   Future<void> start(Operation op, {bool background = false}) async {
     if (running) return;
+    ref.read(connectionProvider.notifier).holdAppCheck();
     final connection = ref.read(connectionProvider);
     _current = op;
     state = OperationState(
@@ -800,8 +1002,11 @@ class OperationNotifier extends Notifier<OperationState?> {
       log.add,
       onError: (Object e) => log.add('after "${op.title}": ${e.runtimeType}'),
     );
-    if (!identical(connection, ref.read(connectionProvider))) return;
     final conn = ref.read(connectionProvider.notifier);
+    if (!identical(connection, ref.read(connectionProvider))) {
+      conn.resumeAppCheck();
+      return;
+    }
     final linkEndingStepRan = op.steps.any(
       (s) =>
           s.endsConnection &&
@@ -880,8 +1085,9 @@ final diagnosticsProvider = Provider<DiagnosticsShell Function(String host)>((re
 /// ends with one), never polled. Null while nothing is connected.
 final firmwareBlockStatusProvider = FutureProvider.autoDispose<FirmwareBlockState?>((ref) async {
   final host = ref.watch(connectionProvider.select((c) => c.connected ? c.host : null));
-  final status = ref.watch(connectionProvider.select((c) => c.status));
-  if (host == null || status == null) return null;
+  // Not again when only the apps' signers have come.
+  final read = ref.watch(connectionProvider.select((c) => c.status?.read ?? c.status));
+  if (host == null || read == null) return null;
   final state = await readFirmwareBlockAt(host, ref.read(diagnosticsProvider));
   ref.read(appLogProvider).add('firmware block: ${state.name}');
   return state;

@@ -6,11 +6,14 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.flyfishxu.kadb.Kadb
 import com.flyfishxu.kadb.cert.KadbCert
 import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore
+import com.flyfishxu.kadb.stream.AdbSyncStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,12 +24,18 @@ import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.ForwardingSource
 import okio.Path.Companion.toOkioPath
+import okio.Pipe
+import okio.buffer
 import okio.source
 import java.io.File
+import java.io.FilterInputStream
 import java.io.InterruptedIOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class AdbBridge(private val context: Context, private val events: AdbEvents) : AdbHostApi {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -37,6 +46,30 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     @Volatile private var cancelRequested = false
 
     private class TransferCancelled : Exception()
+
+    /// The log being copied, for [cancelLog].
+    private val logCopy = AtomicReference<LogCopy?>()
+
+    /// Goes up with every [connect] and [disconnect]: a connect the rider
+    /// gave up on meanwhile must not leave its connection behind.
+    private val dial = AtomicInteger()
+
+    /// Keeps the phone's Wi-Fi out of power saving while [block] moves a
+    /// file. adb waits for an answer to every packet, and a radio that naps
+    /// between two makes each wait long. Released however [block] ends.
+    private inline fun <T> awakeWifi(block: () -> T): T {
+        val mode = if (Build.VERSION.SDK_INT >= 34) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        val lock = runCatching {
+            context.applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(mode, "opendash:transfer")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+        try {
+            return block()
+        } finally {
+            runCatching { lock?.release() }
+        }
+    }
 
     /// Watches one transfer while its bytes are still going out: when none
     /// has moved for [STALL_MS], the scooter has stopped taking them, and the
@@ -78,6 +111,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
 
     override suspend fun connect(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {
         disconnectNow()
+        val mine = synchronized(dial) { dial.incrementAndGet() }
         val p = port.toInt()
         // A head unit that has just restarted answers slowly: allow it three seconds.
         try {
@@ -85,9 +119,15 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         } catch (e: Exception) {
             return@withContext ConnectReply("unreachable", "tcp: ${e.javaClass.simpleName}")
         }
+        scope.launch { runCatching { events.connectSigningIn() } }
         val asked = AdbHandshake.probe(host, p, KadbCert.ensureReady().privateKeyPem, 3000, 6000)
         if (asked.verdict == AdbHandshake.Verdict.SILENT) {
             return@withContext ConnectReply("busy", "handshake: ${asked.detail}")
+        }
+        // adbd has said no: a shell line would only wait out its timeout on
+        // the scooter's own prompt ([askToAllow]).
+        if (asked.verdict == AdbHandshake.Verdict.REJECTED) {
+            return@withContext ConnectReply("unauthorized", "handshake: ${asked.detail}")
         }
         val shell = shellProbe(host, p)
         if (shell != null) {
@@ -99,8 +139,15 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         }
         // The working client waits long: a cold start or the installer's dexopt
         // on the head unit can be silent for well over ten seconds.
-        kadb.set(Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000))
+        val k = Kadb.create(host, p, connectTimeout = 3000, socketTimeout = 120_000)
+        synchronized(dial) {
+            if (dial.get() == mine) kadb.set(k) else runCatching { k.close() }
+        }
         ConnectReply("ok", "handshake: ${asked.detail}")
+    }
+
+    override suspend fun askToAllow(host: String, port: Long): Boolean = withContext(Dispatchers.IO) {
+        shellProbe(host, port.toInt()) == null
     }
 
     override suspend fun connectKnown(host: String, port: Long): ConnectReply = withContext(Dispatchers.IO) {
@@ -156,13 +203,13 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         // adbd reads the key store line "<base64> <comment>"; keep only the key
         // bytes from publicKey() and tag it so the injected key is identifiable.
         val keyLine = publicKey().substringBefore(' ') + " adb@opendash"
-        val reply = WifiCanProvisioner.provision(host, keyLine) { shellProbe(host, 5555) == null }
-        if (reply.outcome != "ok") return@withContext reply
-        // The key is in. Give adbd a moment to accept us with a best-effort
-        // probe; the Dart layer re-runs connect() and decides, so we report
-        // "ok" regardless of what this probe sees.
-        shellProbe(host, 5555)
-        reply
+        // On "ok" the Dart layer connects again, and that decides.
+        WifiCanProvisioner.provision(host, keyLine) {
+            // A refusal is an answer; only an adbd that takes the key is
+            // asked to run a line with it.
+            AdbHandshake.probe(host, 5555, KadbCert.ensureReady().privateKeyPem, 3000, 6000).verdict != AdbHandshake.Verdict.REJECTED &&
+                shellProbe(host, 5555) == null
+        }
     }
 
     override suspend fun setScooterMode(host: String, mode: String): ProvisionReply = withContext(Dispatchers.IO) {
@@ -210,7 +257,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         cancelRequested = false
         val watch = StallWatch(k)
         try {
-            counting(file, watch = watch).use { k.push(it, remotePath, mode = 420, lastModifiedMs = file.lastModified()) }
+            awakeWifi { counting(file, watch = watch).use { k.push(it, remotePath, mode = 420, lastModifiedMs = file.lastModified()) } }
         } catch (e: Exception) {
             // A rider-requested stop isn't a failure: leave the connection up.
             if (cancelRequested) throw AdbApiError("cancelled", "Cancelled", null)
@@ -225,12 +272,79 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     override suspend fun pull(remotePath: String, localPath: String) = withContext(Dispatchers.IO) {
         val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
         try {
-            k.pull(File(localPath), remotePath)
+            awakeWifi { k.pull(File(localPath), remotePath) }
         } catch (e: Exception) {
             File(localPath).delete()
             dropOnFailure(e, k)
             throw AdbApiError("connection_lost", describe(e), null)
         }
+    }
+
+    override suspend fun copyLog(remotePath: String, localPath: String, gzipCommand: String?): Long = withContext(Dispatchers.IO) {
+        val k = kadb.get() ?: throw AdbApiError("not_connected", "Not connected", null)
+        val posted = AtomicLong(0)
+        val copy = LogCopy(STALL_MS, moved = { bytes ->
+            // A few a second is all a line of text can show.
+            val now = System.nanoTime()
+            val last = posted.get()
+            if (now - last > 200_000_000 && posted.compareAndSet(last, now)) scope.launch { runCatching { events.logProgress(bytes) } }
+        })
+        logCopy.set(copy)
+        try {
+            awakeWifi {
+                copy.run(File(localPath), gunzip = gzipCommand != null) {
+                    if (gzipCommand != null) {
+                        val stream = k.open("exec:$gzipCommand")
+                        LogCopy.Opened(stream.source.inputStream()) { stream.close() }
+                    } else {
+                        synced(k, remotePath)
+                    }
+                }
+            }
+        } catch (e: LogCopy.Cancelled) {
+            throw AdbApiError("cancelled", "Cancelled", null)
+        } catch (e: LogCopy.Stalled) {
+            throw stalledError()
+        } catch (e: LogCopy.BadGzip) {
+            throw AdbApiError("bad_gzip", e.message, null)
+        } catch (e: Exception) {
+            dropOnFailure(e, k)
+            throw AdbApiError("connection_lost", describe(e), null)
+        } finally {
+            logCopy.compareAndSet(copy, null)
+        }
+    }
+
+    /// The file through adb's own copy, as a stream. Kadb writes what it
+    /// receives, so a pipe turns that round.
+    private fun synced(k: Kadb, remotePath: String): LogCopy.Opened {
+        val stream = k.open("sync:")
+        val pipe = Pipe(256 * 1024L)
+        val failed = AtomicReference<Exception?>()
+        thread(name = "log-sync", isDaemon = true) {
+            try {
+                AdbSyncStream(stream, emptySet()).recv(pipe.sink, remotePath)
+            } catch (e: Exception) {
+                failed.set(e)
+            } finally {
+                runCatching { pipe.sink.close() }
+            }
+        }
+        val input = pipe.source.buffer().inputStream()
+        return LogCopy.Opened(object : FilterInputStream(input) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = super.read(b, off, len)
+                if (n < 0) failed.get()?.let { throw it }
+                return n
+            }
+        }) {
+            runCatching { pipe.cancel() }
+            stream.close()
+        }
+    }
+
+    override fun cancelLog() {
+        logCopy.get()?.cancel()
     }
 
     override suspend fun install(apkPath: String, options: List<String>): String = withContext(Dispatchers.IO) {
@@ -241,7 +355,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
         val watch = StallWatch(k)
         val counting = counting(file, watch = watch)
         try {
-            counting.use { k.install(it, total, *options.toTypedArray()) }
+            awakeWifi { counting.use { k.install(it, total, *options.toTypedArray()) } }
             "Success"
         } catch (e: TransferCancelled) {
             throw AdbApiError("cancelled", "Cancelled", null)
@@ -276,7 +390,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
             val id = Regex("""\[(\d+)]""").find(created)?.groupValues?.get(1) ?: throw IllegalStateException(created.trim())
             session = id
             var before = 0L
-            files.forEachIndexed { i, f ->
+            awakeWifi { files.forEachIndexed { i, f ->
                 val said = k.execCmd("package", "install-write", "-S", f.length().toString(), id, "$i.apk", "-").use { stream ->
                     counting(f, before, total, watch).use { stream.sink.writeAll(it) }
                     stream.sink.flush()
@@ -284,7 +398,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
                 }
                 if (!said.trim().startsWith("Success")) throw IllegalStateException(said.trim())
                 before += f.length()
-            }
+            } }
             val committed = pm("install-commit", id)
             session = null
             if (!committed.trim().startsWith("Success")) throw IllegalStateException(committed.trim())
@@ -310,6 +424,7 @@ class AdbBridge(private val context: Context, private val events: AdbEvents) : A
     }
 
     override fun disconnect() {
+        synchronized(dial) { dial.incrementAndGet() }
         val old = kadb.getAndSet(null) ?: return
         scope.launch(Dispatchers.IO) { runCatching { old.close() } }
     }

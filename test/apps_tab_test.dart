@@ -76,6 +76,45 @@ void main() {
     expect(ids, containsAll(['openauto', 'openplay', 'firefox-focus', 'google-maps', 'waze', 'maps']));
   });
 
+  group('while an app is still being checked', () {
+    OtherApp pending(String pkg, String version) => OtherApp(pkg, version, isOpenDash: false, checking: true, known: knownApps[pkg]);
+
+    test('it is on the scooter, with no update offered until its signer is known', () {
+      final found = {'openauto': _r('99.0.0')};
+      final before = _sections(installed: [pending(_auto, '1.0.0')], found: found);
+      expect(before.checking, isTrue);
+      expect(before.onScooter.single.package, _auto);
+      expect(before.updates, isEmpty);
+      final genuine = _sections(installed: [_app(_auto, '1.0.0', signer: SignerCheck.genuine)], found: found);
+      expect(genuine.checking, isFalse);
+      expect(genuine.updates.single.app.id, 'openauto');
+    });
+
+    test('an app flagged by name or pulled is warned about at once', () {
+      final flagged = OtherApp('x.y', '1', isOpenDash: false, checking: true, flag: const {'id': 'f', 'reason': 'r'});
+      expect(_sections(installed: [flagged]).needsYou.single.kind, NeedsKind.flagged);
+      final pulled = knownApps.entries.firstWhere((e) => e.value.revoked).key;
+      expect(_sections(installed: [pending(pulled, '1')]).needsYou.single.kind, NeedsKind.revoked);
+    });
+
+    testWidgets('its row says so, and never "Checked by OpenDash"', (t) async {
+      await pumpApp(t, prefs: {'ack_version': kAckVersion}, extra: [
+        appsSectionsProvider.overrideWithValue(_sections(installed: [pending(_auto, '1.0.0')])),
+      ]);
+      await t.tap(find.byKey(const ValueKey('tab-apps')));
+      await t.pumpAndSettle();
+      final row = find.byKey(const ValueKey('checking-$_auto'));
+      await t.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+      expect(row, findsOneWidget);
+      expect(find.textContaining('up to date'), findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('other-app-$_auto')), matching: find.textContaining('Checked by OpenDash')), findsNothing);
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(find.text(kNotCheckedYet), findsOneWidget);
+      expect(find.textContaining('Checked by OpenDash'), findsNothing);
+    });
+  });
+
   group('sections', () {
     test("not connected: OpenDash's own apps apart from the rest, nothing hidden, pulled or for a newer OpenDash", () {
       final s = _sections();

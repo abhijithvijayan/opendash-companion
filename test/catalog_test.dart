@@ -300,8 +300,8 @@ void main() {
     });
 
     testWidgets('a list that drops an app while its signer is read leaves a tile that still shows', (t) async {
-      // Weather's copy is signed by another key; while the next app is
-      // read, a list without Weather lands, before Weather is remembered.
+      // Weather's copy is signed by another key; while its signer is read, a
+      // list without Weather lands, before Weather is remembered.
       final adb = _SwapMidRead(fakeApk([1, 2, 3]), () => refresh(serve('no_weather')));
       await pumpApp(t, prefs: {'ack_version': kAckVersion}, adb: adb);
       await t.enterText(find.byType(TextField), '10.1.1.5');
@@ -387,7 +387,7 @@ class _SwapMidRead extends FakeAdb {
 
   @override
   Future<ShellReply> shell(String cmd) async {
-    if (cmd == 'dumpsys package com.example.mod') await swap();
+    if (cmd == 'pm path org.breezyweather') await swap();
     return toybox(cmd, apk) ?? await super.shell(cmd);
   }
 }

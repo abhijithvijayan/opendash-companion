@@ -292,6 +292,30 @@ class Prefs {
     return _p.setString('installed_labels', jsonEncode(kept));
   }
 
+  Map<String, Object?> get _signers {
+    try {
+      return (jsonDecode(_p.getString('apk_signers') ?? '{}') as Map).cast<String, Object?>();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// The certificates read from an APK on a scooter, by its path, size and
+  /// time (`PackageFacts.signerKey`); null when not read before.
+  List<String>? signersOf(String key) => switch (_signers[key]) {
+    final List<Object?> l when l.isNotEmpty && l.every((c) => c is String) => l.cast<String>(),
+    _ => null,
+  };
+
+  /// Keeps them, for the newest 100 APKs.
+  Future<void> rememberSigners(String key, List<String> certs) {
+    final m = _signers..remove(key);
+    return _p.setString(
+      'apk_signers',
+      jsonEncode({...Map.fromEntries(m.entries.skip(m.length >= 100 ? m.length - 99 : 0)), key: certs}),
+    );
+  }
+
   /// The list's items already seen: apps by bare id, themes as `theme:<id>`.
   /// Null until it has been looked at once. Builds before themes kept the
   /// apps alone under another key; those carry over until the first save.

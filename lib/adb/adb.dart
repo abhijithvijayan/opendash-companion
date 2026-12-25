@@ -31,6 +31,24 @@ class InstallFailure implements Exception {
   String toString() => raw;
 }
 
+/// Why [Adb.copyLog] gave up on a file. The connection is still there.
+enum LogCopyEnd {
+  /// Nothing came for half a minute.
+  stalled,
+
+  /// What came was not one whole gzip stream.
+  badGzip,
+  cancelled,
+}
+
+class LogCopyStopped implements Exception {
+  const LogCopyStopped(this.why, [this.detail]);
+  final LogCopyEnd why;
+  final String? detail;
+  @override
+  String toString() => 'log copy ${why.name}${detail == null ? '' : ': $detail'}';
+}
+
 abstract class Adb {
   Future<ConnectOutcome> connect(String host);
 
@@ -42,6 +60,13 @@ abstract class Adb {
   /// How the last [connect] reached its outcome, for the app's log.
   String? get connectDetail;
 
+  /// Called when a running [connect] has found the scooter and signs in.
+  set onSigningIn(void Function()? f);
+
+  /// For a scooter that refused this phone's key and can't be set up: has it
+  /// show its own prompt, and waits a few seconds. True when it let us in.
+  Future<bool> askToAllow(String host);
+
   /// Returns the outcome and the scooter's prior mode (when the native side reports one).
   Future<(ProvisionOutcome, String?)> provision(String host);
   Future<ProvisionOutcome> setScooterMode(String host, String mode);
@@ -52,6 +77,15 @@ abstract class Adb {
   Future<void> installMultiple(List<String> apkPaths, List<String> options, {void Function(int sent, int total)? onProgress});
   Future<void> push(String localPath, String remotePath, {void Function(int sent, int total)? onProgress});
   Future<void> pull(String remotePath, String localPath);
+
+  /// Copies a log to the phone and answers its size there; [onBytes] says how
+  /// much has come. With [gzip], a line that writes the file to its output
+  /// compressed, that comes over and is unpacked and checked. Throws
+  /// [LogCopyStopped] when it was given up on, [AdbFailure] on a lost link.
+  Future<int> copyLog(String remotePath, String localPath, {String? gzip, void Function(int bytes)? onBytes});
+
+  /// Stops [copyLog] without dropping the connection.
+  Future<void> cancelLog();
 
   /// Abort an in-flight [push]/[install] without dropping the connection.
   Future<void> cancelTransfer();
@@ -65,6 +99,11 @@ class PigeonAdb implements Adb, AdbEvents {
 
   final AdbHostApi api;
   void Function(int sent, int total)? _onProgress;
+  void Function(int bytes)? _onLogBytes;
+  void Function()? _onSigningIn;
+
+  @override
+  set onSigningIn(void Function()? f) => _onSigningIn = f;
 
   @override
   String? connectDetail;
@@ -80,6 +119,9 @@ class PigeonAdb implements Adb, AdbEvents {
       _ => ConnectOutcome.unreachable,
     };
   }
+
+  @override
+  Future<bool> askToAllow(String host) => api.askToAllow(host, kAdbPort);
 
   @override
   Future<ConnectOutcome> connectKnown(String host) async {
@@ -173,6 +215,26 @@ class PigeonAdb implements Adb, AdbEvents {
   }
 
   @override
+  Future<int> copyLog(String remotePath, String localPath, {String? gzip, void Function(int bytes)? onBytes}) async {
+    _onLogBytes = onBytes;
+    try {
+      return await api.copyLog(remotePath, localPath, gzip);
+    } on PlatformException catch (e) {
+      throw switch (e.code) {
+        'stalled' => LogCopyStopped(LogCopyEnd.stalled, e.message),
+        'bad_gzip' => LogCopyStopped(LogCopyEnd.badGzip, e.message),
+        'cancelled' => const LogCopyStopped(LogCopyEnd.cancelled),
+        _ => _failure(e),
+      };
+    } finally {
+      _onLogBytes = null;
+    }
+  }
+
+  @override
+  Future<void> cancelLog() => api.cancelLog();
+
+  @override
   Future<void> cancelTransfer() => api.cancelTransfer();
 
   @override
@@ -180,6 +242,12 @@ class PigeonAdb implements Adb, AdbEvents {
 
   @override
   void installProgress(int sent, int total) => _onProgress?.call(sent, total);
+
+  @override
+  void logProgress(int bytes) => _onLogBytes?.call(bytes);
+
+  @override
+  void connectSigningIn() => _onSigningIn?.call();
 
   AdbFailure _failure(PlatformException e) => e.code == 'not_connected'
       ? const AdbFailure('Not connected to the scooter.', linkWasUp: false)

@@ -498,6 +498,12 @@ interface AdbHostApi {
   fun networkState(): NetworkState
   /** The app's own screen is showing. */
   fun appInForeground(): Boolean
+  /**
+   * Shows the scooter's own "allow this phone?" prompt, when it has one:
+   * for a scooter that refused the key and can't be set up. True when adb
+   * answered, so the rider allowed it while this waited.
+   */
+  suspend fun askToAllow(host: String, port: Long): Boolean
   /** Asks the scooter's gRPC service to accept this phone's adb key. */
   suspend fun provision(host: String): ProvisionReply
   /** Sets `persist.ola.security.scootermode` over the scooter's gRPC service. */
@@ -517,6 +523,18 @@ interface AdbHostApi {
   suspend fun push(localPath: String, remotePath: String)
   /** Copies a file from the head unit to the phone. */
   suspend fun pull(remotePath: String, localPath: String)
+  /**
+   * Copies a log from the head unit while saying how much has come over
+   * ([AdbEvents.logProgress]), and answers its size on the phone. With
+   * [gzipCommand], a line that writes the file to its output as gzip, that
+   * is what comes over, unpacked and checked here; without, [remotePath] is
+   * copied as it is. Fails with 'bad_gzip' when what came is not whole
+   * gzip, 'stalled' when nothing came for a while, 'cancelled' after
+   * [cancelLog]. None of the three costs the connection.
+   */
+  suspend fun copyLog(remotePath: String, localPath: String, gzipCommand: String?): Long
+  /** Stops [copyLog] where it is. */
+  fun cancelLog()
   /**
    * Aborts an in-flight [push] or [install] without dropping the connection,
    * so the rider can stop a transfer and keep working.
@@ -622,6 +640,26 @@ interface AdbHostApi {
               AdbApiPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.askToAllow$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val hostArg = args[0] as String
+            val portArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.askToAllow(hostArg, portArg))
+              } catch (exception: Throwable) {
+                AdbApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)
@@ -762,6 +800,43 @@ interface AdbHostApi {
               }
               reply.reply(wrapped)
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.copyLog$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val remotePathArg = args[0] as String
+            val localPathArg = args[1] as String
+            val gzipCommandArg = args[2] as String?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.copyLog(remotePathArg, localPathArg, gzipCommandArg))
+              } catch (exception: Throwable) {
+                AdbApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.opendash_companion.AdbHostApi.cancelLog$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.cancelLog()
+              listOf(null)
+            } catch (exception: Throwable) {
+              AdbApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -1000,6 +1075,46 @@ class AdbEvents(private val binaryMessenger: BinaryMessenger, private val messag
       val channelName = "dev.flutter.pigeon.opendash_companion.AdbEvents.installProgress$separatedMessageChannelSuffix"
       val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
       channel.send(listOf(sentArg, totalArg)) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(AdbApiError(it[0] as String, it[1] as String, it[2] as String?))
+          } else {
+            continuation.resume(Unit)
+          }
+        } else {
+          continuation.resumeWithException(AdbApiPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
+  /** The bytes [AdbHostApi.copyLog] has written on the phone so far. */
+  suspend fun logProgress(bytesArg: Long)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.opendash_companion.AdbEvents.logProgress$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(listOf(bytesArg)) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(AdbApiError(it[0] as String, it[1] as String, it[2] as String?))
+          } else {
+            continuation.resume(Unit)
+          }
+        } else {
+          continuation.resumeWithException(AdbApiPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
+  /** [AdbHostApi.connect] found the scooter and is signing in. */
+  suspend fun connectSigningIn()
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.opendash_companion.AdbEvents.connectSigningIn$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(null) {
         if (it is List<*>) {
           if (it.size > 1) {
             continuation.resumeWithException(AdbApiError(it[0] as String, it[1] as String, it[2] as String?))

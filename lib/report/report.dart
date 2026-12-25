@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
 
 import 'package:archive/archive_io.dart';
 
@@ -245,6 +248,57 @@ String formatBytes(int b) {
   return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
+/// What sharing the logs is doing now.
+class LogProgress {
+  const LogProgress.copying(this.done, this.total, {this.waiting = false}) : text = null;
+  const LogProgress.step(String this.text) : done = 0, total = 0, waiting = false;
+
+  final int done;
+  final int total;
+
+  /// Nothing has come from the scooter for [kLogQuiet].
+  final bool waiting;
+  final String? text;
+
+  /// "Reading scooter logs, 34 of 77 MB, 44%", from the sizes the scooter
+  /// listed.
+  String get label {
+    if (text != null) return text!;
+    if (total <= 0) return 'Reading scooter logs…';
+    const mb = 1024 * 1024;
+    final (unit, name) = total < mb ? (1024, 'KB') : (mb, 'MB');
+    String n(int b) => (b / unit).toStringAsFixed(name == 'MB' && total < 10 * mb ? 1 : 0);
+    return 'Reading scooter logs, ${n(done)} of ${n(total)} $name, ${done * 100 ~/ total}%'
+        '${waiting ? '\nWaiting for the scooter…' : ''}';
+  }
+}
+
+/// No data for this long is said on screen; after [LogCopyEnd.stalled] the
+/// file is given up on.
+const kLogQuiet = Duration(seconds: 5);
+
+/// Thrown by [buildLogBundle] when the rider cancelled.
+class LogShareCancelled implements Exception {
+  const LogShareCancelled();
+}
+
+/// The rider's Cancel, for [buildLogBundle].
+class LogCancel {
+  final _asked = Completer<void>();
+  bool get asked => _asked.isCompleted;
+
+  void cancel() {
+    if (!asked) _asked.complete();
+  }
+
+  void check() {
+    if (asked) throw const LogShareCancelled();
+  }
+
+  /// [work], given up on at once when cancelled.
+  Future<T> over<T>(Future<T> work) => Future.any([work, _asked.future.then<T>((_) => throw const LogShareCancelled())]);
+}
+
 class LogBundle {
   const LogBundle(this.zip, {this.pulled = 0, this.failed = 0});
   final File zip;
@@ -254,11 +308,76 @@ class LogBundle {
   final int failed;
 }
 
+/// [logs] with each log before its own rotations, newest first. When OpenDash
+/// starts a new file halfway, what was copied moves to the next name and
+/// comes twice; the other way round a file would be missing.
+List<ScooterLog> newestFirst(List<ScooterLog> logs) {
+  final rotated = RegExp(r'\.(\d+)\.jsonl$');
+  final groups = <String, List<(int, ScooterLog)>>{};
+  for (final l in logs) {
+    final m = rotated.firstMatch(l.name);
+    final base = '${l.folder}/${m == null ? l.name : l.name.replaceFirst(rotated, '.jsonl')}';
+    (groups[base] ??= []).add((m == null ? 0 : int.parse(m[1]!), l));
+  }
+  return [
+    for (final g in groups.values) ...[for (final e in g..sort((a, b) => a.$1.compareTo(b.$1))) e.$2],
+  ];
+}
+
+/// The line that writes [path] to its output as gzip, by [tools] (what
+/// `command -v gzip nice` answered); null when it can't be. At the lowest
+/// priority where there is `nice`: the dashboard draws on the same processor.
+String? gzipLine(String path, String tools) {
+  bool has(String t) => tools.split('\n').any((l) => l.trim() == t || l.trim().endsWith('/$t'));
+  if (!has('gzip') || !RegExp(r'^[\w./-]+$').hasMatch(path)) return null;
+  return "${has('nice') ? 'nice -n 19 ' : ''}gzip -c '$path' 2>/dev/null";
+}
+
+/// Copies one log, compressed when [tools] can and as it is when what came
+/// was in any doubt. The size on the phone.
+Future<({int bytes, bool gzip})> _copyLog(
+  Adb adb,
+  ScooterLog l,
+  String to,
+  String tools,
+  AppLog log,
+  LogCancel cancel,
+  void Function(int bytes) onBytes,
+) async {
+  final gzip = gzipLine(l.remotePath, tools);
+  if (gzip != null) {
+    try {
+      return (bytes: await adb.copyLog(l.remotePath, to, gzip: gzip, onBytes: onBytes), gzip: true);
+    } on LogCopyStopped catch (e) {
+      if (e.why != LogCopyEnd.badGzip) rethrow;
+      log.add('log copy: compressed ${l.kind?.name} file refused (${e.detail}); copying it as it is');
+    }
+    cancel.check();
+    onBytes(0);
+  }
+  return (bytes: await adb.copyLog(l.remotePath, to, onBytes: onBytes), gzip: false);
+}
+
+/// Cuts a line the scooter was still writing off the end of [f].
+Future<void> _dropHalfLine(File f) async {
+  final file = await f.open(mode: FileMode.append);
+  try {
+    final size = await file.length();
+    final from = max(0, size - 1024 * 1024);
+    await file.setPosition(from);
+    final end = (await file.read(size - from)).lastIndexOf(10);
+    if (end >= 0) await file.truncate(from + end + 1);
+  } finally {
+    await file.close();
+  }
+}
+
 /// Zips the chosen [kinds] into [dir] (cleared first, so only the newest
 /// bundle is kept): this app's log, and from [remote] (the scooter's listing)
-/// the files of the chosen kinds, pulled over [adb]. A file that can't be
-/// pulled is left out and counted in [LogBundle.failed]. The scooter's crash
-/// records go in a file of their own, and can't fail the bundle.
+/// the files of the chosen kinds, copied over [adb]. A file that can't be
+/// copied is left out, counted in [LogBundle.failed] and named in
+/// [summary]'s file. The scooter's crash records go in a file of their own,
+/// and can't fail the bundle.
 Future<LogBundle> buildLogBundle(
   AppLog log,
   Directory dir, {
@@ -266,57 +385,152 @@ Future<LogBundle> buildLogBundle(
   List<ScooterLog> remote = const [],
   Set<LogKind> kinds = const {LogKind.companion, LogKind.openDash},
   String? summary,
-  void Function(int done, int total)? onProgress,
+  void Function(LogProgress)? onProgress,
+  LogCancel? cancel,
+  Duration quiet = kLogQuiet,
 }) async {
+  final stop = cancel ?? LogCancel();
   if (dir.existsSync()) await dir.delete(recursive: true);
   final work = await Directory('${dir.path}/work').create(recursive: true);
-
-  if (kinds.contains(LogKind.companion)) await File('${work.path}/companion.log').writeAsString(log.read());
-  if (summary != null) await File('${work.path}/summary.txt').writeAsString('$summary\n');
-
-  final wanted = adb == null
-      ? const <ScooterLog>[]
-      : [
-          for (final l in remote)
-            if (kinds.contains(l.kind)) l,
-        ];
-  var pulled = 0, failed = 0;
-  onProgress?.call(0, wanted.length);
-  for (final (i, l) in wanted.indexed) {
-    final sub = Directory('${work.path}/${l.folder}');
-    await sub.create();
-    try {
-      await adb!.pull(l.remotePath, '${sub.path}/${l.name}');
-      pulled++;
-    } on AdbFailure {
-      failed++;
+  try {
+    final notes = <String>[];
+    final wanted = adb == null ? const <ScooterLog>[] : newestFirst([for (final l in remote) if (kinds.contains(l.kind)) l]);
+    var pulled = 0, failed = 0;
+    if (wanted.isNotEmpty) {
+      var total = wanted.fold(0, (a, l) => a + l.bytes), before = 0, now = 0, waiting = false;
+      final all = Stopwatch()..start();
+      void show() => onProgress?.call(LogProgress.copying(before + now, total, waiting: waiting));
+      show();
+      final tools = await stop.over(
+        adb!.shell('command -v gzip; command -v nice').timeout(const Duration(seconds: 10)).then((r) => r.output, onError: (_) => ''),
+      );
+      final still = Stopwatch()..start();
+      final watch = Timer.periodic(quiet ~/ 5, (_) {
+        // Again until it lands: the copy may not have begun when it was asked.
+        if (stop.asked) unawaited(adb.cancelLog());
+        if (!waiting && still.elapsed >= quiet) {
+          waiting = true;
+          show();
+        }
+      });
+      unawaited(stop._asked.future.then((_) => adb.cancelLog()));
+      var copied = 0;
+      try {
+        for (final (i, l) in wanted.indexed) {
+          stop.check();
+          final to = File('${(await Directory('${work.path}/${l.folder}').create()).path}/${l.name}');
+          final took = Stopwatch()..start();
+          String? why;
+          now = 0;
+          still.reset();
+          try {
+            final r = await _copyLog(adb, l, to.path, tools, log, stop, (bytes) {
+              // One being written to grows past the size it was listed with.
+              now = min(bytes, l.bytes);
+              waiting = false;
+              still.reset();
+              show();
+            });
+            if (r.bytes > l.bytes) await _dropHalfLine(to);
+            pulled++;
+            copied += r.bytes;
+            log.add(
+              'log copy: ${l.kind?.name} file ${i + 1} of ${wanted.length}: ${formatBytes(r.bytes)} in ${seconds(took.elapsed)}'
+              '${r.gzip ? ', compressed' : ''}',
+            );
+            if (r.bytes != l.bytes && RegExp(r'\.\d+\.jsonl$').hasMatch(l.name)) {
+              notes.add('${l.folder}/${l.name}: replaced while it was read, so some lines may be there twice');
+            }
+          } on LogCopyStopped catch (e) {
+            if (e.why == LogCopyEnd.cancelled) throw const LogShareCancelled();
+            why = 'the scooter stopped sending it';
+          } on AdbFailure {
+            why = 'could not be read';
+          }
+          stop.check();
+          if (why != null) {
+            failed++;
+            if (to.existsSync()) await to.delete();
+            notes.add('missing: ${l.folder}/${l.name} (${formatBytes(l.bytes)}), $why');
+            log.add('log copy: ${l.kind?.name} file ${i + 1} of ${wanted.length} given up on after ${seconds(took.elapsed)}: $why');
+            total -= l.bytes;
+          } else {
+            before += l.bytes;
+          }
+          now = 0;
+          waiting = false;
+          show();
+          // Not another half minute for each file of a scooter that is gone.
+          if (why != null && !await stop.over(answers(adb))) {
+            for (final m in wanted.skip(i + 1)) {
+              failed++;
+              notes.add('missing: ${m.folder}/${m.name} (${formatBytes(m.bytes)}), the scooter stopped answering');
+            }
+            log.add('log copy: the scooter stopped answering, ${wanted.length - i - 1} left out');
+            break;
+          }
+        }
+      } finally {
+        watch.cancel();
+      }
+      log.add('log copy: $pulled of ${wanted.length} files, ${formatBytes(copied)} in ${seconds(all.elapsed)}');
     }
-    onProgress?.call(i + 1, wanted.length);
-  }
-  if (adb != null && kinds.contains(LogKind.scooterCrashes)) {
-    final crashes = await readCrashRecords(adb);
-    if (crashes != null && crashes.entries > 0) {
-      final sub = await Directory('${work.path}/scooter').create();
-      await File('${sub.path}/system-crashes.txt').writeAsString(crashes.text);
+    ({String text, int entries})? crashes;
+    final wantCrashes = adb != null && kinds.contains(LogKind.scooterCrashes);
+    if (wantCrashes) {
+      onProgress?.call(const LogProgress.step("Reading the scooter's crash records…"));
+      crashes = await stop.over(readCrashRecords(adb));
+      if (crashes != null && crashes.entries > 0) {
+        final sub = await Directory('${work.path}/scooter').create();
+        await File('${sub.path}/system-crashes.txt').writeAsString(crashes.text);
+      }
     }
     if (summary != null) {
-      await File('${work.path}/summary.txt').writeAsString(
-        'scooter crash records: ${crashes == null ? 'could not be read' : crashes.entries == 0 ? 'none' : '${crashes.entries} entries'}\n',
-        mode: FileMode.append,
-      );
+      await File('${work.path}/summary.txt').writeAsString([
+        summary,
+        ...notes,
+        if (wantCrashes)
+          'scooter crash records: ${crashes == null ? 'could not be read' : crashes.entries == 0 ? 'none' : '${crashes.entries} entries'}',
+        '',
+      ].join('\n'));
     }
-  }
-  for (final d in work.listSync().whereType<Directory>()) {
-    if (d.listSync().isEmpty) await d.delete();
-  }
+    // Last, so it tells how the copying went.
+    if (kinds.contains(LogKind.companion)) await File('${work.path}/companion.log').writeAsString(log.read());
 
-  final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
-  final zip = File('${dir.path}/opendash-companion-logs-$stamp.zip');
-  final enc = ZipFileEncoder()..create(zip.path);
-  for (final f in work.listSync(recursive: true).whereType<File>()) {
-    await enc.addFile(f, f.path.substring(work.path.length + 1));
+    final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
+    final zip = File('${dir.path}/opendash-companion-logs-$stamp.zip');
+    onProgress?.call(const LogProgress.step('Making the zip…'));
+    final zipping = Stopwatch()..start();
+    await _makeZip(zip.path, {
+      for (final f in work.listSync(recursive: true).whereType<File>()) f.path.substring(work.path.length + 1): f.path,
+    }, stop);
+    log.add('log zip: ${formatBytes(await zip.length())} in ${seconds(zipping.elapsed)}');
+    return LogBundle(zip, pulled: pulled, failed: failed);
+  } finally {
+    if (work.existsSync()) await work.delete(recursive: true);
+  }
+}
+
+/// Zips [files] (path in the zip to path on the phone) away from the screen's
+/// own thread: tens of megabytes would stop it for seconds.
+Future<void> _makeZip(String to, Map<String, String> files, LogCancel stop) async {
+  final done = ReceivePort();
+  final worker = await Isolate.spawn(_zipFiles, (done.sendPort, to, files), onError: done.sendPort, onExit: done.sendPort);
+  try {
+    final end = await stop.over(done.first);
+    if (end != true) throw FileSystemException("couldn't make the zip${end is List ? ': ${end.first}' : ''}");
+  } finally {
+    worker.kill(priority: Isolate.immediate);
+    done.close();
+  }
+}
+
+Future<void> _zipFiles((SendPort, String, Map<String, String>) job) async {
+  final (done, to, files) = job;
+  final enc = ZipFileEncoder()..create(to);
+  for (final MapEntry(key: name, value: path) in files.entries) {
+    await enc.addFile(File(path), name);
   }
   await enc.close();
-  await work.delete(recursive: true);
-  return LogBundle(zip, pulled: pulled, failed: failed);
+  done.send(true);
 }

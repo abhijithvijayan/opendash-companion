@@ -2,7 +2,7 @@
 
 const kBundledCatalogJson = r'''{
   "schema": 1,
-  "issued": 27,
+  "issued": 29,
   "apps": [
     {
       "id": "openauto",
@@ -354,6 +354,38 @@ const kBundledCatalogJson = r'''{
         "type": "link",
         "label": "Open Telegram",
         "url": "https://t.me/opendash_official"
+      }
+    },
+    {
+      "id": "unofficial-ritdash-1-0-0-beta-0",
+      "kind": "warning",
+      "title": "RITDASH is an unofficial copy of OpenDash",
+      "body": "RITDASH is OpenDash renamed by someone else, and it gets no fixes. Its phone link has no password: anyone on your Wi-Fi can lock the scooter or open the boot. For the real OpenDash, uninstall RITDASH Companion from your phone, install the OpenDash Companion and connect.",
+      "minVersion": "1.0.0-beta.0",
+      "maxVersion": "1.0.0-beta.0",
+      "repeat": "untilVersion",
+      "fixedIn": "1.0.0",
+      "qr": {
+        "url": "https://apps.opendash.abhijithvijayan.in/companion",
+        "caption": "Get OpenDash Companion"
+      },
+      "action": {
+        "type": "link",
+        "label": "OpenDash community",
+        "url": "https://t.me/opendash_official"
+      }
+    },
+    {
+      "id": "unofficial-dashboard-phone",
+      "kind": "warning",
+      "title": "Your scooter runs an unofficial OpenDash copy",
+      "body": "The dashboard on your scooter is not an official OpenDash build, and it gets no fixes. Uninstall RITDASH Companion if you have it, then install the OpenDash Companion and connect to the scooter: it offers to put the real OpenDash in its place.",
+      "show": "both",
+      "maxVersion": "0.0.1",
+      "action": {
+        "type": "link",
+        "label": "Get the Companion",
+        "url": "https://apps.opendash.abhijithvijayan.in/companion"
       }
     }
   ],

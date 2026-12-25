@@ -50,6 +50,21 @@ class FakeAdb implements Adb {
   @override
   String? get connectDetail => null;
 
+  void Function()? signingIn;
+
+  @override
+  set onSigningIn(void Function()? f) => signingIn = f;
+
+  /// Whether the rider allows the phone on the scooter's own prompt.
+  bool allowsWhenAsked = false;
+  int asked = 0;
+
+  @override
+  Future<bool> askToAllow(String host) async {
+    asked++;
+    return allowsWhenAsked;
+  }
+
   @override
   Future<(ProvisionOutcome, String?)> provision(String host) async {
     provisionCalls++;
@@ -114,6 +129,25 @@ class FakeAdb implements Adb {
     if (c == null) throw const AdbFailure('Lost the connection to the scooter.');
     await File(localPath).writeAsString(c);
   }
+
+  /// Answers a [copyLog] before [files] does: throws, reports progress, hangs.
+  Future<int?> Function(String remotePath, String localPath, String? gzip, void Function(int bytes)? onBytes)? onCopyLog;
+  int logCancels = 0;
+
+  @override
+  Future<int> copyLog(String remotePath, String localPath, {String? gzip, void Function(int bytes)? onBytes}) async {
+    log.add('${gzip == null ? 'pull' : 'gzip'} $remotePath');
+    final scripted = await onCopyLog?.call(remotePath, localPath, gzip, onBytes);
+    if (scripted != null) return scripted;
+    final c = files[remotePath];
+    if (c == null) throw const AdbFailure('Lost the connection to the scooter.');
+    await File(localPath).writeAsString(c);
+    onBytes?.call(c.length);
+    return c.length;
+  }
+
+  @override
+  Future<void> cancelLog() async => logCancels++;
 
   @override
   Future<void> cancelTransfer() async {}

@@ -72,6 +72,12 @@ abstract class AdbHostApi {
   /// The app's own screen is showing.
   bool appInForeground();
 
+  /// Shows the scooter's own "allow this phone?" prompt, when it has one:
+  /// for a scooter that refused the key and can't be set up. True when adb
+  /// answered, so the rider allowed it while this waited.
+  @async
+  bool askToAllow(String host, int port);
+
   /// Asks the scooter's gRPC service to accept this phone's adb key.
   @async
   ProvisionReply provision(String host);
@@ -100,6 +106,19 @@ abstract class AdbHostApi {
   /// Copies a file from the head unit to the phone.
   @async
   void pull(String remotePath, String localPath);
+
+  /// Copies a log from the head unit while saying how much has come over
+  /// ([AdbEvents.logProgress]), and answers its size on the phone. With
+  /// [gzipCommand], a line that writes the file to its output as gzip, that
+  /// is what comes over, unpacked and checked here; without, [remotePath] is
+  /// copied as it is. Fails with 'bad_gzip' when what came is not whole
+  /// gzip, 'stalled' when nothing came for a while, 'cancelled' after
+  /// [cancelLog]. None of the three costs the connection.
+  @async
+  int copyLog(String remotePath, String localPath, String? gzipCommand);
+
+  /// Stops [copyLog] where it is.
+  void cancelLog();
 
   /// Aborts an in-flight [push] or [install] without dropping the connection,
   /// so the rider can stop a transfer and keep working.
@@ -140,4 +159,10 @@ abstract class AdbHostApi {
 @FlutterApi()
 abstract class AdbEvents {
   void installProgress(int sent, int total);
+
+  /// The bytes [AdbHostApi.copyLog] has written on the phone so far.
+  void logProgress(int bytes);
+
+  /// [AdbHostApi.connect] found the scooter and is signing in.
+  void connectSigningIn();
 }

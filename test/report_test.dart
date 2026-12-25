@@ -85,7 +85,7 @@ void main() {
         ..files['$kOpenDashLogDir/opendash.jsonl'] = '{"e":1}'
         ..files['$kOpenDashLogDir/opendash.1.jsonl'] = '{"e":0}';
       final remote = [
-        for (final n in ['opendash.jsonl', 'opendash.1.jsonl', 'bus-1.jsonl', 'raw-2.jsonl']) ScooterLog(n, 10),
+        for (final n in ['opendash.jsonl', 'opendash.1.jsonl', 'bus-1.jsonl', 'raw-2.jsonl']) ScooterLog(n, 7),
       ];
       final b = await buildLogBundle(log, Directory('${tmp.path}/reports'), adb: adb, remote: remote, summary: 'OpenDash: 0.3.1');
       expect(b.pulled, 2);
@@ -280,22 +280,29 @@ drwxrws--- 2 10224 1078  4096 2026-11-25 17:30 old
       expect(b.pulled, 3);
     });
 
-    test('progress counts each file pulled', () async {
+    test('progress goes from nothing to all of the listed bytes, then to the zip', () async {
       final remote = parseScooterLogs(listing);
       final adb = FakeAdb();
       for (final l in remote) {
-        adb.files['$kOpenDashLogDir/${l.name}'] = 'x';
+        adb.files['$kOpenDashLogDir/${l.name}'] = 'x' * l.bytes;
       }
-      final seen = <String>[];
+      final seen = <LogProgress>[];
       await buildLogBundle(
         AppLog(File('${tmp.path}/c.log')),
         Directory('${tmp.path}/reports'),
         adb: adb,
         remote: remote,
         kinds: LogKind.values.toSet(),
-        onProgress: (done, total) => seen.add('$done/$total'),
+        onProgress: seen.add,
       );
-      expect(seen, ['0/5', '1/5', '2/5', '3/5', '4/5', '5/5']);
+      final copying = seen.where((p) => p.text == null).toList();
+      final all = remote.fold(0, (a, l) => a + l.bytes);
+      expect(copying.map((p) => p.total).toSet(), {all});
+      expect(copying.first.done, 0);
+      expect(copying.last.done, all);
+      expect(copying.map((p) => p.done), orderedEquals([...copying.map((p) => p.done)]..sort()));
+      expect(copying.last.label, endsWith('100%'));
+      expect(seen.last.label, 'Making the zip…');
     });
 
     test("OpenAuto's and OpenPlay's logs are listed from their own folders and zipped under their names", () async {
