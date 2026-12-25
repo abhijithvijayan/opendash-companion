@@ -9,7 +9,7 @@ import '../adb/adb_api.g.dart';
 import '../releases/release.dart';
 import '../releases/verify.dart' show sha256OfFile;
 import 'app_install.dart' show validPackageName;
-import 'catalog_format.dart' show versionHeld;
+import 'catalog_format.dart' show versionHeld, versionParts;
 import 'ids.dart';
 import 'known_apps.dart' show SignerCheck;
 import 'mozilla_archive.dart';
@@ -272,7 +272,9 @@ Release? pickRelease(ProjectionApp app, Map gh, {String? pin, bool api = true, L
   final tag = gh['tag_name'];
   if (tag is! String) return null;
   final version = tag.replaceFirst(RegExp('^v'), '');
-  if (!app.previews && (gh['prerelease'] == true || version.contains('-'))) return null;
+  // A pre-release by its label, as OpenDash judges it: Organic Maps' tags
+  // (2026.12.23-1-android) carry a dash and are full releases.
+  if (!app.previews && (gh['prerelease'] == true || versionParts(version).pre.isNotEmpty)) return null;
   if (app.releaseTitle.isNotEmpty && !RegExp(app.releaseTitle).hasMatch('${gh['name'] ?? ''}')) return null;
   if (app.holds.isNotEmpty && versionHeld(app.holds, version)) return null;
   final assets = gh['assets'];

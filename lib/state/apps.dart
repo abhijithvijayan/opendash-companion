@@ -51,7 +51,9 @@ class CatalogReleases extends Notifier<Map<String, Release>> {
       _foundAt[id] = now;
     }
     if (found.isNotEmpty) state = {...state, ...found};
-    ref.read(appLogProvider).add('apps: releases found for ${found.length} of ${todo.length}');
+    final missing = [for (final a in todo) if (!found.containsKey(a.id)) a.id];
+    ref.read(appLogProvider).add('apps: releases found for ${found.length} of ${todo.length}'
+        '${missing.isEmpty ? '' : ', none for ${missing.join(', ')}'}');
   }
 
   /// For an install on a scooter that supports [abis]: [app]'s newest
@@ -73,10 +75,16 @@ class CatalogReleases extends Notifier<Map<String, Release>> {
 final catalogReleasesProvider = NotifierProvider<CatalogReleases, Map<String, Release>>(CatalogReleases.new);
 
 /// The OpenDash build the catalogue's offers are judged by: the newest of
-/// the scooter connected and those seen before.
+/// the scooter connected and those seen before. A phone that has seen no
+/// scooter yet browses as if it had the newest OpenDash release, which is
+/// what it would install: otherwise every app that needs a newer OpenDash
+/// (OpenAuto, OpenPlay, Firefox Focus, the how-to guides) is hidden.
 int appsOpenDashBuild(Ref ref) {
   final status = ref.watch(connectionProvider).status;
-  return max(CompanionCatalog.openDashBuild(ref.read(prefsProvider)), status?.trustedBuild ?? 0);
+  final seen = max(CompanionCatalog.openDashBuild(ref.read(prefsProvider)), status?.trustedBuild ?? 0);
+  if (seen > 0 || status != null) return seen;
+  final release = ref.watch(openDashReleaseProvider).value;
+  return release is ReleaseFound ? release.release.build : 0;
 }
 
 /// What the Apps tab shows now.

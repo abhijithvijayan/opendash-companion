@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:opendash_companion/adb/adb_api.g.dart';
 import 'package:opendash_companion/releases/release.dart';
 import 'package:opendash_companion/scooter/apps_sections.dart';
@@ -60,6 +61,20 @@ Map<String, Object?> _gh(String tag, String asset, {String body = '', int size =
 void main() {
   setUp(() => CompanionCatalog.useBundledForTest(kBundledCatalogJson));
   tearDown(() => CompanionCatalog.useBundledForTest(File('test/fixtures/catalog/bundled.json').readAsStringSync()));
+
+  test('a phone that has seen no scooter browses as the newest OpenDash release', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = Prefs(await SharedPreferences.getInstance());
+    final c = ProviderContainer(overrides: [
+      prefsProvider.overrideWithValue(prefs),
+      openDashReleaseProvider.overrideWith((ref) async => ReleaseFound(Release(
+          version: '0.6.4', build: 60400, sha256: '', apkUrl: 'https://dl/o.apk', apkName: 'o.apk'))),
+    ]);
+    addTearDown(c.dispose);
+    await c.read(openDashReleaseProvider.future);
+    final ids = {for (final a in [...c.read(appsSectionsProvider).fromOpenDash, ...c.read(appsSectionsProvider).more]) a.id};
+    expect(ids, containsAll(['openauto', 'openplay', 'firefox-focus', 'google-maps', 'waze', 'maps']));
+  });
 
   group('sections', () {
     test("not connected: OpenDash's own apps apart from the rest, nothing hidden, pulled or for a newer OpenDash", () {
@@ -223,6 +238,9 @@ void main() {
       final titled = installableApp({...e, 'releaseTitle': r'^Release v'})!;
       expect(pickRelease(titled, gh('v6.2.2', names, title: 'Nightly')), isNull);
       expect(pickRelease(titled, gh('v6.2.2', names, title: 'Release v6.2.2')), isNotNull);
+      // Organic Maps tags full releases with a dash; a labelled beta stays out.
+      expect(pickRelease(app, gh('2026.12.23-1-android', names)), isNotNull);
+      expect(pickRelease(app, gh('v6.3.0-beta.1', names)), isNull);
       final focus = installableApp(CompanionCatalog.entries['org.mozilla.focus']!)!;
       expect(focus.host, ReleaseHost.mozillaArchive);
       expect(focus.repo, 'focus');
