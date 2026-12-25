@@ -66,7 +66,7 @@ void main() {
 
     final makeOwn = find.byKey(const ValueKey('make-own'));
     await revealThemeItem(t, makeOwn);
-    expect(find.text('BETA'), findsOneWidget);
+    expect(find.text('BETA'), findsNothing);
     await t.tap(makeOwn);
     await t.pumpAndSettle();
     expect(find.text('Create a wallpaper theme'), findsOneWidget);
@@ -104,14 +104,13 @@ void main() {
       await t.tap(find.widgetWithText(OutlinedButton, 'Connect'));
       await t.pumpAndSettle();
 
-      await revealThemeItem(t, find.text('Connected to your scooter'));
-      expect(find.text('Connected to your scooter'), findsOneWidget);
+      expect(find.text('Connected to your scooter'), findsNothing);
+      expect(find.widgetWithText(ActionChip, 'Connected'), findsOneWidget);
       await revealThemeItem(t, find.text('Send Apex to scooter'));
       expect(find.text('Send Apex to scooter'), findsOneWidget);
-      await revealThemeItem(t, find.text('Manage'));
-      await t.tap(find.text('Manage'));
+      await t.tap(find.byKey(const ValueKey('connection-chip')));
       await t.pumpAndSettle();
-      expect(find.text('Your scooter'), findsOneWidget);
+      expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     },
   );
 }

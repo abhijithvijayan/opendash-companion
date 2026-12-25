@@ -14,6 +14,7 @@ import '../state/official_build.dart';
 import '../state/providers.dart';
 import 'notice_cards.dart';
 import 'scooter_preview_screen.dart';
+import 'tab_header.dart';
 import 'theme_picker.dart';
 import 'theme_send.dart' show offersWallpaperRemoval, removeOldWallpapers;
 import 'theme_store_card.dart';
@@ -83,8 +84,12 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
 
     return Scaffold(
       bottomNavigationBar: bottomNavigationBar,
-      appBar: AppBar(
-        title: const Text('Themes'),
+      appBar: TabHeader(
+        title: 'Themes',
+        chip: ConnectionChip(
+          onConnect: connection.busy ? null : onConnect,
+          onOpenScooter: onManageScooter,
+        ),
         actions: [
           if (ref.watch(themeRatingsEnabledProvider))
             IconButton(
@@ -109,18 +114,6 @@ class _ThemesScreenState extends ConsumerState<ThemesScreen> {
           MakeThemeHero(onConnect: onConnectForEdit, onManageScooter: onManageForEdit),
           const SizedBox(height: 16),
           if (connection.connected && status != null) ...[
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.link_rounded, color: cs.primary),
-                title: const Text('Connected to your scooter'),
-                subtitle: Text(connection.host ?? ''),
-                trailing: TextButton(
-                  onPressed: onManageScooter,
-                  child: const Text('Manage'),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
             // Choosing, sending and rating come first: what the rider came for.
             if (!offers)
               const UnofficialCompanionCard()

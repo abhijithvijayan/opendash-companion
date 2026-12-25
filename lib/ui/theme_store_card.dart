@@ -61,32 +61,6 @@ class ThemeStoreCard extends ConsumerWidget {
   }
 }
 
-class _BetaTag extends StatelessWidget {
-  const _BetaTag();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        child: Text(
-          'BETA',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: colors.onSecondaryContainer,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// First on the Themes screen, before the themes to choose from: riders
 /// did not find Make a theme under them (owner, 2026-12-13).
 class MakeThemeHero extends StatelessWidget {
@@ -123,7 +97,6 @@ class MakeThemeHero extends StatelessWidget {
                     style: t.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w800),
                   ),
                 ),
-                const _BetaTag(),
               ],
             ),
             const SizedBox(height: 8),

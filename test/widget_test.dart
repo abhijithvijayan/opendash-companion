@@ -309,7 +309,7 @@ void main() {
     await t.tap(choose);
     await t.pumpAndSettle();
     expect(picker.calls, 2);
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
   });
 
   testWidgets('first launch shows the acknowledgement; accepting it opens Connect', (t) async {
@@ -371,13 +371,13 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.5');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('scooter-about')));
     await t.pumpAndSettle();
     expect(find.byType(AboutScreen), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('scooter-disconnect')));
+    await t.tap(find.byKey(const ValueKey('status-switch-scooter')));
     await t.pumpAndSettle();
     expect(find.text('Connect to your scooter'), findsOneWidget);
   });
@@ -390,7 +390,7 @@ void main() {
     expect(find.text('Set up access'), findsOneWidget);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     expect(find.text('Set up access'), findsNothing);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
@@ -565,7 +565,7 @@ void main() {
     expect(find.text("10.1.1.5 isn't ready yet"), findsOneWidget);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
   });
 
   testWidgets('a scooter still starting is shown as not ready, not as lost and not as "not an Ola head unit"', (t) async {
@@ -603,7 +603,7 @@ void main() {
     await t.enterText(find.byType(TextField), '10.1.1.5');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     expect(find.text('Restart OpenDash'), findsNothing);
   });
 

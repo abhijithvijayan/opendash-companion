@@ -16,6 +16,7 @@ import 'actions.dart';
 import 'unofficial_card.dart';
 import 'low_memory_card.dart';
 import 'release_notes_sheet.dart';
+import 'tab_header.dart';
 import 'theme_picker.dart';
 import '../scooter/theme_handoff.dart';
 import 'report_actions.dart';
@@ -144,12 +145,10 @@ class ScooterScreen extends ConsumerWidget {
       },
       child: Scaffold(
         bottomNavigationBar: bottomNavigationBar,
-        appBar: AppBar(
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Your scooter', maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(conn.host ?? '',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
+        appBar: TabHeader(
+          key: const ValueKey('scooter-header'),
+          title: 'Scooter',
+          chip: const ConnectionChip(),
           actions: [
             IconButton(
               tooltip: 'Refresh',
@@ -167,25 +166,31 @@ class ScooterScreen extends ConsumerWidget {
               icon: const Icon(Icons.info_outline_rounded),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())),
             ),
-            if (!asRoute)
-              IconButton(
-                key: const ValueKey('scooter-disconnect'),
-                tooltip: 'Switch scooter',
-                icon: const Icon(Icons.link_off_rounded),
-                onPressed: (ref.watch(operationProvider)?.running ?? false)
-                    ? null
-                    : () => ref.read(connectionProvider.notifier).disconnect(),
-              ),
           ],
         ),
         body: switch (status) {
-          null when conn.busy => const Center(child: CircularProgressIndicator()),
+          // Switch scooter lives with the scooter's details below; while
+          // connecting there are none yet, so it is offered here.
+          null when conn.busy => Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const CircularProgressIndicator(),
+                if (!asRoute) ...[
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    key: const ValueKey('connecting-switch-scooter'),
+                    icon: const Icon(Icons.link_off_rounded, size: 18),
+                    label: const Text('Switch scooter'),
+                    onPressed: () => ref.read(connectionProvider.notifier).disconnect(),
+                  ),
+                ],
+              ]),
+            ),
           null => ListView(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
+              padding: EdgeInsets.fromLTRB(20, 8, 20, bottomPadding),
               children: [_Lost(host: conn.host, error: conn.error, starting: conn.outcome == ConnectOutcome.busy, canSwitch: !asRoute)],
             ),
           ScooterStatus(isOlaHeadUnit: false) => ListView(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding),
+              padding: EdgeInsets.fromLTRB(20, 8, 20, bottomPadding),
               children: [Notice(
                 icon: Icons.block_rounded,
                 color: cs.error,
@@ -331,7 +336,7 @@ class _Body extends ConsumerWidget {
           const NoticeCards(),
           LowMemoryCard(active: enabled && !lost),
           const _BackgroundSend(),
-          _StatusCard(status: status, latest: latest, canSwitch: canSwitch && !lost),
+          _StatusCard(status: status, latest: latest, host: host, canSwitch: canSwitch && !lost),
           if (unofficial)
             Padding(
               padding: const EdgeInsets.only(top: 16),
@@ -567,9 +572,10 @@ class _BackgroundSend extends ConsumerWidget {
 }
 
 class _StatusCard extends ConsumerWidget {
-  const _StatusCard({required this.status, required this.latest, this.canSwitch = true});
+  const _StatusCard({required this.status, required this.latest, this.host, this.canSwitch = true});
   final ScooterStatus status;
   final Release? latest;
+  final String? host;
   final bool canSwitch;
 
   @override
@@ -612,18 +618,26 @@ class _StatusCard extends ConsumerWidget {
           InfoRow('Home screen', status.openDashIsHome ? 'OpenDash' : 'Stock dashboard'),
           InfoRow('Latest release', latest?.version ?? '—'),
           const _FirmwareBlockRow(),
-          if (canSwitch)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                key: const ValueKey('status-switch-scooter'),
-                icon: const Icon(Icons.link_off_rounded, size: 18),
-                label: const Text('Switch scooter'),
-                onPressed: (ref.watch(operationProvider)?.running ?? false)
-                    ? null
-                    : () => ref.read(connectionProvider.notifier).disconnect(),
+          // The address the title bar used to carry, beside the way to leave it.
+          if (host != null || canSwitch)
+            Row(children: [
+              Expanded(
+                child: Text(host ?? '',
+                    key: const ValueKey('status-host'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ),
-            ),
+              if (canSwitch)
+                TextButton.icon(
+                  key: const ValueKey('status-switch-scooter'),
+                  icon: const Icon(Icons.link_off_rounded, size: 18),
+                  label: const Text('Switch scooter'),
+                  onPressed: (ref.watch(operationProvider)?.running ?? false)
+                      ? null
+                      : () => ref.read(connectionProvider.notifier).disconnect(),
+                ),
+            ]),
         ]),
       ),
     );
