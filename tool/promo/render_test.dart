@@ -167,7 +167,7 @@ void main() {
     await film(0.4);
     await tap(find.text('Connect'));
     await film(2.2);
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     await film(1.2);
 
     await tap(find.text('Install OpenDash $version'));

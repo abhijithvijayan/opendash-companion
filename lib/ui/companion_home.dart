@@ -155,7 +155,12 @@ class _CompanionHomeState extends ConsumerState<CompanionHome> {
             )
           : ConnectScreen(bottomNavigationBar: navigationBar);
     }
-    if (_tab == kAppsTab) return AppsScreen(bottomNavigationBar: navigationBar);
+    if (_tab == kAppsTab) {
+      return AppsScreen(
+        bottomNavigationBar: navigationBar,
+        onOpenScooter: () => setState(() => _tab = kScooterTab),
+      );
+    }
     return ThemesScreen(
       onConnect: _connectFromThemes,
       onConnectForEdit: _connectFromEditor,

@@ -13,6 +13,7 @@ import 'about_screen.dart';
 import 'report_actions.dart' show shareLogs, shareProject;
 import 'notice_cards.dart';
 import 'scooter_screen.dart' show BetaUpdatesTile;
+import 'tab_header.dart';
 import 'update_notices.dart';
 import 'widgets.dart';
 
@@ -128,8 +129,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     final notReady = conn.outcome == ConnectOutcome.busy && !conn.busy;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('OpenDash Companion'),
+      // Opened from another tab to connect, it has a way back instead of the
+      // chip: it is the connection.
+      appBar: TabHeader(
+        title: 'Scooter',
+        chip: widget.bottomNavigationBar == null ? null : const ConnectionChip(),
         actions: [
           if (CompanionCatalog.current.projectPage != null)
             IconButton(

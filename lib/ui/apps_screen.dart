@@ -14,6 +14,7 @@ import '../state/providers.dart';
 import 'actions.dart' show installNow;
 import 'apps_actions.dart';
 import 'report_actions.dart' show openUrl;
+import 'tab_header.dart';
 import 'unofficial_card.dart';
 import 'widgets.dart';
 import '../releases/release.dart';
@@ -25,8 +26,11 @@ const kAppsShown = 4;
 /// connected its updates, the apps that need the rider and the rest of what
 /// is installed. Installing, updating or removing connects first when needed.
 class AppsScreen extends ConsumerStatefulWidget {
-  const AppsScreen({super.key, this.bottomNavigationBar});
+  const AppsScreen({super.key, this.bottomNavigationBar, this.onOpenScooter});
   final Widget? bottomNavigationBar;
+
+  /// Opens the Scooter tab, where the connection is managed.
+  final VoidCallback? onOpenScooter;
 
   @override
   ConsumerState<AppsScreen> createState() => _AppsScreenState();
@@ -65,19 +69,13 @@ class _AppsScreenState extends ConsumerState<AppsScreen> {
 
     return Scaffold(
       bottomNavigationBar: widget.bottomNavigationBar,
-      appBar: AppBar(
-        title: const Text('Apps'),
+      appBar: TabHeader(
+        title: 'Apps',
+        chip: ConnectionChip(
+          onConnect: busy ? null : () => ref.read(appsConnectProvider)(context),
+          onOpenScooter: widget.onOpenScooter,
+        ),
         actions: [
-          if (s.connected)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Chip(
-                key: const ValueKey('apps-connected-chip'),
-                avatar: Icon(Icons.circle, size: 10, color: conn.connected ? cs.primary : cs.outline),
-                label: Text(conn.connected ? 'Connected' : 'Not connected'),
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh_rounded),
@@ -91,7 +89,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> {
           key: const ValueKey('apps-list'),
           // Built whole, so a notice's Review can scroll to an app far down.
           scrollCacheExtent: const ScrollCacheExtent.pixels(10000),
-          padding: EdgeInsets.fromLTRB(20, 4, 20, widget.bottomNavigationBar == null ? 32 : 112),
+          padding: EdgeInsets.fromLTRB(20, 8, 20, widget.bottomNavigationBar == null ? 32 : 112),
           children: [
             Align(
               alignment: Alignment.centerLeft,

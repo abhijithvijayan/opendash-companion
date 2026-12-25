@@ -226,7 +226,7 @@ void main() {
     await t.enterText(find.byType(TextField), '192.168.1.42');
     await t.tap(find.text('Connect'));
     await settle();
-    expect(find.text('Your scooter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scooter-header')), findsOneWidget);
     await shot('scooter');
     await t.scrollUntilVisible(find.text('Release channel'), 300, scrollable: find.byType(Scrollable).first);
     await t.drag(find.byType(Scrollable).first, const Offset(0, -120));
