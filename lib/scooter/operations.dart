@@ -904,19 +904,21 @@ Operation rebootScooterOps(
           );
         }
       } on TimeoutException {
-        throw const StepWarning(
-          'The scooter did not answer the restart command. Wait for it to finish starting, then reconnect. Wait for the scooter to finish starting, then reconnect.',
-        );
+        // How a restart that worked looks: the head unit goes down holding
+        // the line open.
+        step.detail = kRestartSent;
+        changed();
       } on AdbFailure catch (e) {
         // Not connected at all: `reboot` never went out.
         if (!e.linkWasUp) rethrow;
-        throw const StepWarning(
-          'The connection closed while restarting. Wait for the scooter to finish starting, then reconnect.',
-        );
+        step.detail = kRestartSent;
+        changed();
       }
     },
   ),
 ]);
+
+const kRestartSent = 'Sent. Wait for the scooter to finish starting, then reconnect.';
 
 const kAlreadyRemoved = 'It was already removed.';
 

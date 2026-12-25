@@ -213,6 +213,18 @@ void main() {
       expect(steps.firstWhere((s) => s.id == 'launch').state, StepState.done);
     });
 
+    test('a service Android drops once as the update finishes is put back', () async {
+      final keeps = _settings(''), drops = _settings('', keep: false);
+      var puts = 0;
+      final adb = _Adb(onShell: (cmd) {
+        if (cmd.startsWith('settings put secure enabled')) puts++;
+        return puts < 2 ? drops(cmd) : keeps(cmd);
+      });
+      final steps = await installOps(adb, withHelper, makeHome: false).run().last;
+      expect(puts, 2);
+      expect(steps.firstWhere((s) => s.id == 'helper').state, StepState.done);
+    });
+
     test('a service that does not stay on the list is a warning, and the install goes on', () async {
       final adb = _Adb(onShell: _settings('', keep: false));
       final steps = await installOps(adb, withHelper, makeHome: false).run().last;

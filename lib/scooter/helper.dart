@@ -17,6 +17,10 @@ const kHelperExpectMs = 180000;
 
 const kHelperNotBundled = 'This OpenDash carries no helper.';
 const kHelperInstallFailed = "Couldn't install OpenDash Helper. OpenDash offers it when it starts.";
+/// How often its service is put on the list before giving up, and the wait between.
+const kHelperOnTries = 4;
+Duration helperOnAgainAfter = const Duration(seconds: 1);
+
 const kHelperNotOn = "Couldn't switch on OpenDash Helper. OpenDash offers it when it starts.";
 const kHelperNotRemoved = "Couldn't remove OpenDash Helper. Uninstall it in Android's settings, Apps.";
 
@@ -113,15 +117,22 @@ Future<void> tellHelper(Adb adb, String phase, {int? expectMs}) async {
         throw const StepWarning(kHelperInstallFailed);
       }
       try {
-        final current = await adb.shell('settings get secure enabled_accessibility_services');
-        if (current.exitCode != 0) throw const StepWarning(kHelperNotOn);
-        final next = withHelperService(current.output);
-        if (next != null) {
-          await adb.shell("settings put secure enabled_accessibility_services '$next'");
+        // Android takes an updated app's service off the list as it finishes
+        // the update, which can be just after it was put there: it reads as
+        // not kept, and stays once put back (owner, 2026-12-25).
+        for (var i = 0; ; i++) {
+          final current = await adb.shell('settings get secure enabled_accessibility_services');
+          if (current.exitCode != 0) throw const StepWarning(kHelperNotOn);
+          final next = withHelperService(current.output);
+          if (next != null) {
+            await adb.shell("settings put secure enabled_accessibility_services '$next'");
+          }
+          await adb.shell('settings put secure accessibility_enabled 1');
+          final after = await adb.shell('settings get secure enabled_accessibility_services');
+          if (withHelperService(after.output) == null) break;
+          if (i == kHelperOnTries - 1) throw const StepWarning(kHelperNotOn);
+          await Future<void>.delayed(helperOnAgainAfter);
         }
-        await adb.shell('settings put secure accessibility_enabled 1');
-        final after = await adb.shell('settings get secure enabled_accessibility_services');
-        if (withHelperService(after.output) != null) throw const StepWarning(kHelperNotOn);
       } on StepWarning {
         rethrow;
       } catch (e) {
