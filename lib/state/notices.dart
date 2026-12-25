@@ -113,7 +113,8 @@ class PhoneNotices extends Notifier<PhoneNoticesState> {
   /// has gone are forgotten; and leaves the dashboard the ids it has not
   /// got, for an OpenDash that reads them.
   Future<void> sync(ScooterStatus status, Adb adb) async {
-    if (!status.isOlaHeadUnit) return;
+    // A warning is forgotten when its app is gone, not when it is unread.
+    if (!status.isOlaHeadUnit || !status.appsChecked) return;
     final prefs = ref.read(prefsProvider);
     final scooter = noticeScooter(prefs, status);
     if (scooter != null && status.openDashInstalled) await prefs.setNoticeScooterJson(jsonEncode(scooter.toJson()));
@@ -178,7 +179,8 @@ final phoneNoticeQueueProvider = Provider<List<CatalogNotice>>((ref) {
         n,
         now: now,
         scooter: scooter,
-        flagged: status?.isOlaHeadUnit == true ? status!.flaggedIds : null,
+        // Unknown until every app is checked.
+        flagged: status?.isOlaHeadUnit == true && status!.appsChecked ? status.flaggedIds : null,
         beta: beta,
       );
   final handled = {...state.handled}..removeAll(state.opened);

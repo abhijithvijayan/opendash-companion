@@ -4,6 +4,8 @@ import '../adb/adb.dart';
 import '../adb/adb_api.g.dart';
 import '../state/prefs.dart';
 import 'apk_signer.dart';
+import 'app_install.dart' show validPackageName;
+import 'package_batch.dart';
 import 'catalog.dart';
 import 'catalog_format.dart' show flaggedFor;
 import 'diagnostics.dart';
@@ -1038,24 +1040,6 @@ Operation uninstallOtherOps(Adb adb, String pkg) {
   ]);
 }
 
-/// Certificates read per installed APK, by its path, which Android makes
-/// new on every install: a status is read after every operation, and an
-/// APK's signers don't change until it is replaced.
-final _signerCache = <String, List<String>>{};
-
-Future<List<String>?> _signersOf(
-  Future<ShellReply> Function(String) sh,
-  String pkg,
-  int? sdk,
-) async {
-  final path = (await sh('pm path $pkg')).output.trim();
-  final cached = _signerCache[path];
-  if (path.isNotEmpty && cached != null) return cached;
-  final certs = await installedSigners(sh, pkg, sdk: sdk);
-  if (path.isNotEmpty && certs != null) _signerCache[path] = certs;
-  return certs;
-}
-
 class OtherApp {
   const OtherApp(
     this.package,
@@ -1065,8 +1049,36 @@ class OtherApp {
     this.isHelper = false,
     this.flag,
     this.label,
+    this.checking = false,
+    this.known,
   });
   final String package;
+
+  /// What OpenDash offered under this name when it was found, while
+  /// [checking]: a list fetched meanwhile must not drop the check.
+  final KnownApp? known;
+
+  /// Its signer hasn't been read yet ([checkApps]): [signer] is null and
+  /// [flag] may still come. Unknown until then, never taken as genuine.
+  final bool checking;
+
+  /// This app once its signer's [certs] are read; null when they couldn't be.
+  OtherApp checked(List<String>? certs) {
+    final known = checking ? this.known : knownApps[package];
+    return OtherApp(
+      package,
+      versionName,
+      isOpenDash: isOpenDash,
+      isHelper: isHelper,
+      label: label,
+      flag: isHelper ? null : flag ?? flaggedFor(CompanionCatalog.flagged, package, certs),
+      signer: !isHelper && known != null && known.signer.isNotEmpty
+          ? checkSigner(known, certs)
+          : (isHelper || fromOpenDashDeveloper) && certs != null
+          ? openDashKeyIn(certs)
+          : null,
+    );
+  }
 
   /// The name the app gives itself, read only for an OpenDash signed by
   /// another key: a clone under OpenDash's package that the rider should see
@@ -1187,7 +1199,29 @@ class ScooterStatus {
     this.accepts,
     this.stagedBuild,
     this.noticesHandled,
+    this.read,
   });
+
+  /// This status with its [otherApps] checked.
+  ScooterStatus withApps(List<OtherApp> apps) => ScooterStatus(
+    isOlaHeadUnit: isOlaHeadUnit,
+    openDashVersion: openDashVersion,
+    openDashBuild: openDashBuild,
+    openDashIsHome: openDashIsHome,
+    density: density,
+    otherApps: apps,
+    accepts: accepts,
+    stagedBuild: stagedBuild,
+    noticesHandled: noticesHandled,
+    read: read,
+  );
+
+  /// The read it came from: the same before and after its apps are checked.
+  final Object? read;
+
+  /// Every app's signer has been read, or couldn't be. Until then
+  /// [flaggedIds] may be short of one.
+  bool get appsChecked => !otherApps.any((a) => a.checking);
 
   final bool isOlaHeadUnit;
   final String? openDashVersion;
@@ -1250,34 +1284,126 @@ String statusLineKind(String cmd) => cmd
     .take(3)
     .join(' ');
 
+/// How long each kind of status line took, for the app's log.
+class LineTimes {
+  final _kinds = <String, ({int lines, Duration took})>{};
+
+  void add(String kind, Duration took) {
+    final had = _kinds[kind];
+    _kinds[kind] = (lines: (had?.lines ?? 0) + 1, took: (had?.took ?? Duration.zero) + took);
+  }
+
+  @override
+  String toString() => [
+    for (final e in _kinds.entries) '${e.key} ${seconds(e.value.took)}${e.value.lines > 1 ? ' (${e.value.lines})' : ''}',
+  ].join(', ');
+}
+
+String seconds(Duration d) => '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
+
+/// Whether [certs] hold OpenDash's release key.
+SignerCheck openDashKeyIn(List<String> certs) =>
+    certs.contains(openDashCertDigest) ? SignerCheck.genuine : SignerCheck.mismatch;
+
+/// A status, with the apps whose signers are still to be read.
+class StatusRead {
+  const StatusRead(this.status, {this.facts = const {}, this.sdk});
+  final ScooterStatus status;
+  final Map<String, PackageFacts> facts;
+  final int? sdk;
+
+  /// How many are left to read.
+  int get pending => status.otherApps.where((a) => a.checking).length;
+}
+
+/// Whether the scooter still answers a line, asked for at most 5 s.
+Future<bool> answers(Adb adb, [Duration within = const Duration(seconds: 5)]) async {
+  const most = Duration(seconds: 5);
+  try {
+    await adb.shell('echo ok').timeout(within < most ? within : most);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+typedef _Sh = Future<ShellReply> Function(String cmd);
+
 /// [timeout] is for each line. A status line answers in a second or two, and
 /// the link's own timeout is minutes long (an install needs that): a line
-/// that takes longer is on a dead link, which is dropped at once. [prefs]
-/// keeps the app list's entries of the apps found ([CompanionCatalog.remember]).
+/// that takes longer is on a dead link, which is dropped at once, unless
+/// nobody is waiting for it any more ([stopped]).
+///
+/// [behind]: it runs behind the screen, where another transfer can have the
+/// link busy. A line that is late is then left unanswered, and the link kept,
+/// as long as the scooter still answers at all.
+_Sh _statusShell(Adb adb, Duration timeout, LineTimes? times, [bool Function()? stopped, bool behind = false]) => (cmd) async {
+  // The link may be another connect's by now.
+  if (stopped?.call() ?? false) throw const AdbFailure('Stopped.');
+  final clock = Stopwatch()..start();
+  try {
+    return await adb
+        .shell(cmd)
+        .timeout(
+          timeout,
+          onTimeout: () async {
+            if (behind && !(stopped?.call() ?? false) && await answers(adb, timeout)) {
+              return ShellReply(output: '', exitCode: 1);
+            }
+            if (!(stopped?.call() ?? false)) await adb.disconnect();
+            throw AdbFailure(
+              'Lost the connection to the scooter.',
+              cause: 'a status line got no answer (${statusLineKind(cmd)})',
+            );
+          },
+        );
+  } finally {
+    times?.add(statusLineKind(cmd), clock.elapsed);
+  }
+};
+
+/// The signer of [pkg]: remembered for this very APK, else read and
+/// remembered.
+Future<List<String>?> _signersOf(_Sh sh, String pkg, PackageFacts? facts, int? sdk, Prefs? prefs) async {
+  final key = facts?.signerKey(sdk);
+  final had = key == null ? null : prefs?.signersOf(key);
+  if (had != null) return had;
+  final certs = await installedSigners(sh, pkg, sdk: sdk, apk: facts?.path);
+  if (key != null && certs != null) await prefs?.rememberSigners(key, certs);
+  return certs;
+}
+
+/// Everything about the scooter: [readScooter], then [checkApps].
 Future<ScooterStatus> readStatus(
   Adb adb, {
   Prefs? prefs,
   Duration timeout = const Duration(seconds: 20),
 }) async {
-  Future<ShellReply> sh(String cmd) => adb
-      .shell(cmd)
-      .timeout(
-        timeout,
-        onTimeout: () async {
-          await adb.disconnect();
-          throw AdbFailure(
-            'Lost the connection to the scooter.',
-            cause: 'a status line got no answer (${statusLineKind(cmd)})',
-          );
-        },
-      );
+  final read = await readScooter(adb, prefs: prefs, timeout: timeout);
+  return (await checkApps(adb, read, prefs: prefs, timeout: timeout))!;
+}
+
+/// What connecting waits for: OpenDash (its signer too, which every
+/// decision about it goes by), the apps and their versions. An app whose
+/// signer is not remembered is [OtherApp.checking]; [checkApps] reads those.
+/// [onApps] counts the apps read. [prefs] keeps the app list's entries of
+/// the apps found ([CompanionCatalog.remember]) and the signers read.
+Future<StatusRead> readScooter(
+  Adb adb, {
+  Prefs? prefs,
+  Duration timeout = const Duration(seconds: 20),
+  void Function(int done, int total)? onApps,
+  LineTimes? times,
+  bool Function()? stopped,
+}) async {
+  final sh = _statusShell(adb, timeout, times, stopped);
   final stock = await sh('pm path $kStockPackage');
   if (!stock.output.contains('package:')) {
     // No stock dashboard is only a finding when the package manager is
     // answering: after a restart it isn't yet, and every package is missing.
     final any = await sh('pm path android');
     if (!any.output.contains('package:')) throw const ScooterNotReady();
-    return const ScooterStatus(isOlaHeadUnit: false);
+    return const StatusRead(ScooterStatus(isOlaHeadUnit: false));
   }
   final od = parseDumpsysVersion(
     (await sh('dumpsys package $kOpenDashPackage')).output,
@@ -1290,20 +1416,34 @@ Future<ScooterStatus> readStatus(
   final density = parseDensity((await sh('wm density')).output);
   final listed = (await sh('pm list packages -3')).output;
   final pkgs = parseThirdPartyPackages(listed);
-  final others = <OtherApp>[];
   final sdk = await androidSdk(sh);
-  Future<SignerCheck?> openDashKey(String pkg) async {
-    final certs = await installedSigners(sh, pkg, sdk: sdk);
-    if (certs == null) return null;
-    return certs.contains(openDashCertDigest)
-        ? SignerCheck.genuine
-        : SignerCheck.mismatch;
+  // Left out of the apps below, which are what can be removed; shown so the
+  // rider knows what it is.
+  final helper = listed.split('\n').any((l) => l.trim() == 'package:$kHelperPackage');
+  final all = [if (helper) kHelperPackage, ...pkgs];
+
+  final facts = <String, PackageFacts>{};
+  onApps?.call(0, all.length);
+  for (var i = 0; i < all.length; i += kPackageBatch) {
+    final batch = all.skip(i).take(kPackageBatch).toList();
+    final askable = batch.where(validPackageName).toList();
+    if (askable.isNotEmpty) {
+      final mark = newBatchMark();
+      facts.addAll(parsePackageBatch((await sh(packageBatchCommand(askable, mark))).output, mark));
+    }
+    for (final pkg in batch) {
+      if (facts.containsKey(pkg) || pkg == kOpenDashPackage) continue;
+      facts[pkg] = PackageFacts(versionName: parseDumpsysVersion((await sh('dumpsys package $pkg')).output).versionName);
+    }
+    onApps?.call(i + batch.length, all.length);
   }
 
-  for (final pkg in pkgs) {
+  final others = <OtherApp>[];
+  for (final pkg in all) {
     if (pkg == kOpenDashPackage) {
       // Anyone can build an APK under OpenDash's name: the key says whose it is.
-      final signer = await openDashKey(pkg);
+      final certs = await _signersOf(sh, pkg, facts[pkg], sdk, prefs);
+      final signer = certs == null ? null : openDashKeyIn(certs);
       others.add(
         OtherApp(
           pkg,
@@ -1319,47 +1459,22 @@ Future<ScooterStatus> readStatus(
               : null,
         ),
       );
-    } else {
-      final v = parseDumpsysVersion((await sh('dumpsys package $pkg')).output);
-      final known = knownApps[pkg];
-      final flagged = CompanionCatalog.flagged;
-      // A package name matches without reading the APK; a certificate,
-      // for any app, needs it read ([_signersOf] keeps it).
-      var flag = flaggedFor(flagged, pkg, null);
-      if (flag == null && flagged.any((f) => f['signers'] is List)) {
-        flag = flaggedFor(flagged, pkg, await _signersOf(sh, pkg, sdk));
-      }
-      others.add(
-        OtherApp(
-          pkg,
-          v.versionName,
-          isOpenDash: false,
-          flag: flag,
-          signer: known != null && known.signer.isNotEmpty
-              ? checkSigner(known, await _signersOf(sh, pkg, sdk))
-              : byOpenDashDeveloper(pkg)
-              ? await openDashKey(pkg)
-              : null,
-        ),
-      );
+      continue;
     }
-  }
-  // Left out of the list above, which is what can be removed; shown so the
-  // rider knows what it is.
-  if (listed.split('\n').any((l) => l.trim() == 'package:$kHelperPackage')) {
-    final v = parseDumpsysVersion(
-      (await sh('dumpsys package $kHelperPackage')).output,
-    );
-    others.insert(
-      0,
-      OtherApp(
-        kHelperPackage,
-        v.versionName,
-        isOpenDash: false,
-        isHelper: true,
-        signer: await openDashKey(kHelperPackage),
-      ),
-    );
+    final isHelper = pkg == kHelperPackage;
+    final flagged = CompanionCatalog.flagged;
+    // A package name matches without reading the APK; a certificate, for any
+    // app, needs it read.
+    final flag = isHelper ? null : flaggedFor(flagged, pkg, null);
+    final app = OtherApp(pkg, facts[pkg]?.versionName, isOpenDash: false, isHelper: isHelper, flag: flag, checking: true, known: knownApps[pkg]);
+    final wanted =
+        isHelper ||
+        byOpenDashDeveloper(pkg) ||
+        (app.known?.signer.isNotEmpty ?? false) ||
+        (flag == null && flagged.any((f) => f['signers'] is List));
+    final key = facts[pkg]?.signerKey(sdk);
+    final had = key == null ? null : prefs?.signersOf(key);
+    others.add(!wanted ? app.checked(null) : had != null ? app.checked(had) : app);
   }
   if (prefs != null) await CompanionCatalog.remember(prefs, pkgs);
   OpenDashAccepts? accepts;
@@ -1380,15 +1495,49 @@ Future<ScooterStatus> readStatus(
       );
     }
   }
-  return ScooterStatus(
-    isOlaHeadUnit: true,
-    accepts: accepts,
-    stagedBuild: staged,
-    noticesHandled: notices,
-    openDashVersion: od.versionName,
-    openDashBuild: od.versionCode,
-    openDashIsHome: home == kOpenDashActivity,
-    density: density.override ?? density.physical,
-    otherApps: others,
+  return StatusRead(
+    ScooterStatus(
+      isOlaHeadUnit: true,
+      accepts: accepts,
+      stagedBuild: staged,
+      noticesHandled: notices,
+      openDashVersion: od.versionName,
+      openDashBuild: od.versionCode,
+      openDashIsHome: home == kOpenDashActivity,
+      density: density.override ?? density.physical,
+      otherApps: others,
+      read: Object(),
+    ),
+    facts: facts,
+    sdk: sdk,
   );
+}
+
+/// [read]'s status with every signer read that was still to be. Null when
+/// [stopped] says nobody wants it any more: nothing is decided on half of it.
+Future<ScooterStatus?> checkApps(
+  Adb adb,
+  StatusRead read, {
+  Prefs? prefs,
+  Duration timeout = const Duration(seconds: 20),
+  void Function(int done, int total)? onApps,
+  LineTimes? times,
+  bool Function()? stopped,
+}) async {
+  final sh = _statusShell(adb, timeout, times, stopped, true);
+  final total = read.pending;
+  var done = 0;
+  if (total > 0) onApps?.call(0, total);
+  final apps = <OtherApp>[];
+  for (final app in read.status.otherApps) {
+    if (!app.checking) {
+      apps.add(app);
+      continue;
+    }
+    if (stopped?.call() ?? false) return null;
+    apps.add(app.checked(await _signersOf(sh, app.package, read.facts[app.package], read.sdk, prefs)));
+    if (stopped?.call() ?? false) return null;
+    onApps?.call(++done, total);
+  }
+  return read.status.withApps(apps);
 }

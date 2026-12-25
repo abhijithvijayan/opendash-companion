@@ -130,6 +130,10 @@ class AppsSections {
   /// The scooter's other apps that need nothing, OpenDash's own first.
   final List<OtherApp> onScooter;
 
+  /// Some of them still have their signer to be read: what is known of
+  /// those can change.
+  bool get checking => [...onScooter, for (final n in needsYou) n.app].any((a) => a.checking);
+
   int get installed => needsYou.length + onScooter.length;
   int get notTrusted => needsYou.where((n) => n.notTrusted).length;
 }
@@ -164,7 +168,7 @@ AppsSections buildAppsSections({
       needs.add(NeedsYou(a, NeedsKind.untrusted));
     } else if (known != null && known.revoked) {
       needs.add(NeedsYou(a, NeedsKind.revoked));
-    } else if (replacing != null) {
+    } else if (replacing != null && !a.checking) {
       needs.add(NeedsYou(a, NeedsKind.replaced, by: CatalogApp(replacing).name));
     } else {
       rest.add(a);
@@ -184,7 +188,8 @@ AppsSections buildAppsSections({
       // Only a copy signed by someone else is passed over (Android would
       // refuse it); one whose signer couldn't be read is offered, as the
       // download is held to the developer's key all the same.
-      if (entry == null || from == null || a.signer == SignerCheck.mismatch) continue;
+      // One still being checked waits for that.
+      if (entry == null || from == null || a.checking || a.signer == SignerCheck.mismatch) continue;
       final app = CatalogApp(entry);
       final r = found[app.id];
       if (app.installable == null || r == null || !versionNewer(r.version, from)) continue;

@@ -23,6 +23,7 @@ import 'report_actions.dart';
 import 'update_alerts.dart';
 import 'update_notices.dart';
 import 'notice_cards.dart';
+import 'connect_progress.dart';
 import 'widgets.dart';
 
 /// "Release channel": which OpenDash releases this app installs and offers,
@@ -173,7 +174,10 @@ class ScooterScreen extends ConsumerWidget {
           // connecting there are none yet, so it is offered here.
           null when conn.busy => Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const CircularProgressIndicator(),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 40),
+                  child: SizedBox(width: 280, child: ConnectSteps()),
+                ),
                 if (!asRoute) ...[
                   const SizedBox(height: 16),
                   TextButton.icon(
@@ -681,13 +685,14 @@ class _AppsCardState extends ConsumerState<AppsCard> {
   @override
   Widget build(BuildContext context) {
     ref.listen(appsSectionsProvider, (prev, next) {
-      if (prev?.installed != next.installed) _lookUp();
+      if (prev?.installed != next.installed || prev?.checking != next.checking) _lookUp();
     });
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final s = ref.watch(appsSectionsProvider);
     final updates = s.updates.length;
     final untrusted = s.notTrusted;
+    final check = ref.watch(appCheckProvider);
     return Card(
       child: ListTile(
         key: const ValueKey('open-apps'),
@@ -697,6 +702,7 @@ class _AppsCardState extends ConsumerState<AppsCard> {
         subtitle: Text.rich(
           TextSpan(children: [
             TextSpan(text: '${s.installed} installed'),
+            if (check != null) TextSpan(text: ' · checking ${check.done} of ${check.total}'),
             if (updates > 0) ...[
               const TextSpan(text: ' · '),
               TextSpan(

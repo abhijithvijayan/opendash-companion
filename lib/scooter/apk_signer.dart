@@ -124,16 +124,18 @@ Iterable<Uint8List> _items(Uint8List seq) sync* {
 }
 
 /// Certificate digests of [pkg] as installed, or null when they couldn't be
-/// read: no shell tools for it, a v1-only app, an unexpected file.
+/// read: no shell tools for it, a v1-only app, an unexpected file. [apk]:
+/// its path, when Android has just said it.
 Future<List<String>?> installedSigners(
   Future<ShellReply> Function(String) sh,
   String pkg, {
   int? sdk,
+  String? apk,
 }) async {
   try {
     sdk ??= await androidSdk(sh);
     if (sdk == null) return null;
-    final path = parsePmPath((await sh('pm path $pkg')).output);
+    final path = apk ?? parsePmPath((await sh('pm path $pkg')).output);
     if (path == null) return null;
     final q = "'${path.replaceAll("'", "'\\''")}'";
     Future<Uint8List?> read(String cmd) async {

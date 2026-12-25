@@ -15,6 +15,7 @@ import 'notice_cards.dart';
 import 'scooter_screen.dart' show BetaUpdatesTile;
 import 'tab_header.dart';
 import 'update_notices.dart';
+import 'connect_progress.dart';
 import 'widgets.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
@@ -192,11 +193,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             ),
             if (conn.busy) ...[
               const SizedBox(height: 14),
-              Row(children: [
-                SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: cs.primary)),
-                const SizedBox(width: 12),
-                Expanded(child: Text(conn.note ?? 'Connecting to ${conn.host}…', style: t.textTheme.bodyMedium)),
-              ]),
+              Text('Connecting to ${conn.host}…', style: t.textTheme.titleSmall),
+              const SizedBox(height: 6),
+              const ConnectSteps(),
             ],
             if (failed) ...[
               const SizedBox(height: 12),
