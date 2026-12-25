@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'services_config_file.dart' show ConfigBase, ConfigEdit;
+
 /// One reading of `som_service_config.json`: the two charge thresholds Ola's
 /// updater (HOTA) holds every download and install it starts by itself to,
 /// and the connectivity service's drive-mode switch-off (`drive_lte.dart`),
 /// which lives in the same file and is written in the same edit.
 class ServicesConfig {
-  const ServicesConfig({required this.download, required this.install, this.lteFlag, this.lteEditable = false});
+  const ServicesConfig({required this.download, required this.install, this.lteFlag, this.lteEditable = false, this.snapshots, this.snapshotsEditable = false});
   final int download;
   final int install;
 
@@ -16,6 +18,17 @@ class ServicesConfig {
   /// The key is there once, as a string: the edit can set it, and changes
   /// the one the service reads.
   final bool lteEditable;
+
+  /// `data_aggregator.enable_hf_data_packet` as the file has it, null where
+  /// it has none. On, Ola's data aggregator takes ten snapshots a second in
+  /// every state, locked included, and syncs a packet counter to the eMMC
+  /// for each (`HfePublisher.constructHFPacket`, 4.6.3, 5.0.0 and 7.1.8
+  /// alike). They are only for the recording around a fault that it sends
+  /// Ola. Read once, when that service starts.
+  final bool? snapshots;
+
+  /// The key is there once, as a plain true or false.
+  final bool snapshotsEditable;
 
   /// What the edit sets it to: a low-voltage dip then never latches the
   /// switch-off (`VehicleParserManager` keeps "FEATURE_OFF" as it is).
@@ -36,6 +49,8 @@ class ServicesConfig {
 
   static final _download = RegExp(r'("ota_download_threshold_soc"\s*:\s*)"?(\d+)"?');
   static final _install = RegExp(r'("ota_install_threshold_soc"\s*:\s*)"?(\d+)"?');
+  static final _snapshots = RegExp(r'"enable_hf_data_packet"\s*:\s*(true|false)\b');
+  static final _snapshotsKey = RegExp(r'"enable_hf_data_packet"');
   static final _lte = RegExp(r'"Drive_Mode_LTE_Disable"\s*:\s*"[^"]*"');
 
   /// The file as HOTA reads it (`SomConfigData`: `config-name` must be
@@ -54,11 +69,15 @@ class ServicesConfig {
       if (_download.allMatches(text).length != 1 || _install.allMatches(text).length != 1) return null;
       final c = doc['connectivity_service'];
       final flag = c is Map ? c['Drive_Mode_LTE_Disable'] : null;
+      final a = doc['data_aggregator'];
+      final snapshots = a is Map ? a['enable_hf_data_packet'] : null;
       return ServicesConfig(
         download: d,
         install: i,
         lteFlag: flag is String ? flag : null,
         lteEditable: flag is String && _lte.allMatches(text).length == 1,
+        snapshots: snapshots is bool ? snapshots : null,
+        snapshotsEditable: snapshots is bool && _snapshots.allMatches(text).length == 1 && _snapshotsKey.allMatches(text).length == 1,
       );
     } catch (_) {
       return null;
@@ -70,18 +89,25 @@ class ServicesConfig {
   /// timings, the nightly restart, the support number). What the head unit
   /// wrote is held to this before it replaces Ola's copy. With [lteTo] the
   /// drive-mode switch-off must read that too ([lteOff], or [lteStock] to
-  /// put it back), and is the one other thing that may differ.
-  static bool onlyBlocked(String original, String edited, {String? lteTo}) {
+  /// put it back), and may differ; with [snapshotsTo] so may the snapshots
+  /// switch, which must then read that. Without [block] (the rider has the
+  /// block off) the thresholds must be as they were.
+  static bool onlyBlocked(String original, String edited, {String? lteTo, bool? snapshotsTo, bool block = true}) {
     final after = parse(edited);
-    if (parse(original) == null || !(after?.blocked ?? false)) return false;
+    if (parse(original) == null || after == null || (block && !after.blocked)) return false;
     final lte = lteTo != null;
-    if (lte && (after!.lteFlag != lteTo || (lteTo != lteOff && lteTo != lteStock))) return false;
+    if (lte && (after.lteFlag != lteTo || (lteTo != lteOff && lteTo != lteStock))) return false;
+    if (snapshotsTo != null && after.snapshots != snapshotsTo) return false;
     String levelled(String text) {
       final doc = jsonDecode(text) as Map;
-      (doc['otam'] as Map)
-        ..['ota_download_threshold_soc'] = blockedAt
-        ..['ota_install_threshold_soc'] = blockedAt;
+      if (block) {
+        (doc['otam'] as Map)
+          ..['ota_download_threshold_soc'] = blockedAt
+          ..['ota_install_threshold_soc'] = blockedAt;
+      }
       if (lte) (doc['connectivity_service'] as Map)['Drive_Mode_LTE_Disable'] = lteTo;
+      final aggregator = doc['data_aggregator'];
+      if (snapshotsTo != null && aggregator is Map) aggregator['enable_hf_data_packet'] = snapshotsTo;
       return jsonEncode(doc);
     }
 
@@ -141,38 +167,66 @@ class FirmwareBlock {
     return 's/("Drive_Mode_LTE_Disable"[^"]*")[^"]*/\\1$to/';
   }
 
-  /// The edited copy, made beside the file and not yet in force: keeps the
-  /// original once (or marks that there was none, the Gen 3 default), copies
-  /// the file in force and raises the two thresholds in the copy, and with
-  /// [lteTo] sets the drive-mode switch-off in it too. Stopped at the first
-  /// failure. [readEditedCommand] then, and [swapCommands] only when it
-  /// reads as [ServicesConfig.onlyBlocked].
-  static List<String> editCommands(List<String> paths, {required bool dataExists, required bool saved, String? lteTo}) {
+  /// The data aggregator, which reads the snapshots switch only as it
+  /// starts: stopped once so that it does. Android starts it again by itself
+  /// (the state manager binds it with auto-create on every generation), it is
+  /// on no watchdog's list, and the services that send it data catch a dead
+  /// listener. [startAggregator] only if it did not come back.
+  static const aggregator = 'com.olaelectric.dataaggregator';
+  static const aggregatorPid = 'pidof $aggregator';
+  static const startAggregator = 'am startservice -n $aggregator/$aggregator.services.DataAggregatorService';
+
+  static String stopAggregator(int pid) {
+    if (pid < 2) throw ArgumentError.value(pid, 'pid');
+    return 'kill $pid';
+  }
+
+  static String _snapshotsSet(bool to) => 's/("enable_hf_data_packet"[^a-z]*)${!to}/\\1$to/';
+
+  /// The edited copy, made beside the file and not yet in force: [base]
+  /// with only [edit] changed. Stopped at the first failure.
+  /// [readEditedCommand] then, and [swapCommands] only when it reads as
+  /// [ServicesConfig.onlyBlocked].
+  static List<String> editCommands(List<String> paths, {required ConfigBase base, required ConfigEdit edit}) {
     final data = _data(paths);
-    final dir = data.substring(0, data.lastIndexOf('/'));
+    final sets = [
+      if (edit.block) ...[_raise('ota_download_threshold_soc'), _raise('ota_install_threshold_soc')],
+      if (edit.lteTo != null) _lteSet(edit.lteTo!),
+      if (edit.snapshotsTo != null) _snapshotsSet(edit.snapshotsTo!),
+    ];
+    if (sets.isEmpty) throw ArgumentError.value(edit, 'edit', 'changes nothing');
     return [
-      if (!dataExists) 'mkdir -p $dir',
-      // -n: never over a kept original, whatever [saved] says (a blocked
-      // copy once overwrote it on the emulator when told it was not kept).
-      if (dataExists && !saved) 'cp -np $data ${FirmwareBlock.saved(data)}',
-      if (!dataExists && !saved) 'touch ${absent(data)}',
-      'cp ${dataExists ? data : paths[1]} ${edited(data)}',
-      'toybox sed -i -E -e ${_raise('ota_download_threshold_soc')} -e ${_raise('ota_install_threshold_soc')}${lteTo == null ? '' : ' -e ${_lteSet(lteTo)}'} ${edited(data)}',
+      if (base == ConfigBase.factory) 'mkdir -p ${data.substring(0, data.lastIndexOf('/'))}',
+      'cp ${switch (base) { ConfigBase.inForce => data, ConfigBase.factory => paths[1], ConfigBase.kept => saved(data) }} ${edited(data)}',
+      'toybox sed -i -E ${sets.map((s) => '-e $s').join(' ')} ${edited(data)}',
     ];
   }
 
   static String readEditedCommand(List<String> paths) => 'cat ${edited(_data(paths))}';
 
   /// Puts the edited copy in force, unlocked ([unlockCommand] first);
-  /// [lockCommand] after.
-  static List<String> swapCommands(List<String> paths) {
+  /// [lockCommand] after. Stopped at the first failure: with [keep] the file
+  /// is only replaced once its original is kept, with [mark] once it is
+  /// marked that there was none (the Gen 3 default).
+  static List<String> swapCommands(List<String> paths, {bool keep = false, bool mark = false, bool dropKept = false, bool dropMark = false}) {
     final data = _data(paths);
     return [
+      // -n: never over a kept original (a blocked copy once overwrote it on
+      // the emulator when told it was not kept).
+      if (keep) 'cp -np $data ${saved(data)}',
+      if (mark) 'touch ${absent(data)}',
       // HOTA itself leaves the file world-readable (chmod 777).
       'chmod 777 ${edited(data)}',
       'mv ${edited(data)} $data',
+      if (dropKept) dropTraceCommand(paths, kept: true),
+      if (dropMark) dropTraceCommand(paths, kept: false),
     ];
   }
+
+  /// The kept original, or the mark that there was none, no longer needed.
+  static String dropTraceCommand(List<String> paths, {required bool kept}) => 'rm -f ${kept ? saved(_data(paths)) : absent(_data(paths))}';
+
+  static String readKeptCommand(List<String> paths) => 'cat ${saved(_data(paths))}';
 
   /// An edited copy that is not used is not left behind.
   static String dropEditedCommand(List<String> paths) => 'rm -f ${edited(_data(paths))}';
